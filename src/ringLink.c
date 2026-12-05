@@ -543,6 +543,53 @@ static u32 packet(u32 type, u32 node, u32 sequence, u32 payload)
     return word | checksum(word);
 }
 
+/* Cold diagnostic snapshot: preserves the first failure and live SIO registers
+ * in EWRAM before ring_stop() clears REG_SIOCNT. Kept outside .ring_irq. */
+static u8 ring_inferFailCode(u8 fallback, u32 word)
+{
+    if (ring_diag.failCode) return ring_diag.failCode;
+    if (fallback != RING_FAIL_INTERNAL) return fallback;
+    if (sRing.rejectionReason == 1) return RING_FAIL_QUEUE_FULL;
+    if (sRing.rejectionReason == 2) return RING_FAIL_BAD_CRC;
+    if (sRing.rejectionReason == 4) return RING_FAIL_ABORT_PACKET;
+    if (sRing.rejectionReason == 3)
+    {
+        switch (word >> 28)
+        {
+        case READY: return RING_FAIL_READY_MISMATCH;
+        case MAP_READY: return RING_FAIL_MAP_READY_INVALID;
+        case COMMIT: return RING_FAIL_COMMIT_INVALID;
+        default: return RING_FAIL_UNKNOWN_TYPE;
+        }
+    }
+    return RING_FAIL_INTERNAL;
+}
+
+static void ring_captureDiag(u8 failCode, u32 word)
+{
+    if (ring_diag.captured) return;
+    ring_diag.captured = TRUE;
+    ring_diag.failCode = ring_inferFailCode(failCode, word);
+    ring_diag.rejectedWord = word;
+    ring_diag.siocnt = REG_SIOCNT;
+    ring_diag.rcnt = REG_RCNT;
+    ring_diag.packets = sRing.packets;
+    ring_diag.rounds = sRing.rounds;
+    ring_diag.errors = sRing.errors;
+    ring_diag.timeouts = sRing.timeouts;
+    ring_diag.elapsedFrames = gSceneState.field14 - sRing.startVideoFrame;
+    ring_diag.owner = sRing.owner;
+    ring_diag.id = sRing.id;
+    ring_diag.count = sRing.count;
+    ring_diag.consoleCount = sRing.consoleCount;
+    ring_diag.sequence = sRing.sequence;
+    ring_diag.seen = sRing.seen;
+    ring_diag.readySeen = sRing.readySeen;
+    ring_diag.flags = (sRing.inFlight ? 1 : 0) | (sRing.frameStarted ? 2 : 0) |
+                      (sRing.complete ? 4 : 0) | (sRing.requested ? 8 : 0) |
+                      (sRing.ownReturned ? 16 : 0) | (sRing.commitPending ? 32 : 0);
+}
+
 static void RING_IRQ enqueue(u32 word)
 {
     u16 previousIme = REG_IME;
@@ -570,6 +617,7 @@ static u32 RING_IRQ dequeue(void)
     word = sRing.queue[sRing.head];
     sRing.head = (sRing.head + 1) & 15;
     sRing.queued--;
+    ring_diag.lastTx = word;
     return word;
 }
 
@@ -593,19 +641,19 @@ static bool32 receiveDiscovery(u32 word, u32 type, u32 payload)
      * input slots. Every console runs the same image; IDs 8..15 forward the
      * shared input vector and render the course map without submitting keys. */
     u32 racers;
-    if (!payload || payload > 16) return FALSE;
+    if (!payload || payload > 16) { ring_diag.failCode = RING_FAIL_DISCOVER_RANGE; return FALSE; }
     racers = payload < 8 ? payload : 8;
     if (type == DISCOVER)
     {
         if (sRing.owner)
         {
-            if (payload < 2) return FALSE;
+            if (payload < 2) { ring_diag.failCode = RING_FAIL_DISCOVER_OWNER; return FALSE; }
             sRing.count = racers;
             enqueue(packet(ANNOUNCE, 0, 0, payload));
         }
         else
         {
-            if (payload >= 16 || sRing.inGame) return FALSE;
+            if (payload >= 16 || sRing.inGame) { ring_diag.failCode = RING_FAIL_DISCOVER_PEER; return FALSE; }
             sRing.head = sRing.tail = sRing.queued = sRing.seen = 0;
             sRing.sequence = sRing.count = 0;
             sRing.id = payload;
@@ -615,7 +663,7 @@ static bool32 receiveDiscovery(u32 word, u32 type, u32 payload)
     }
     else
     {
-        if (payload < 2 || sRing.id >= payload) return FALSE;
+        if (payload < 2 || sRing.id >= payload) { ring_diag.failCode = RING_FAIL_ANNOUNCE_INVALID; return FALSE; }
         sRing.count = racers;
         sRing.consoleCount = payload;
         sRing.mapMask = payload > 8 ? (1 << (payload - 8)) - 1 : 0;
@@ -653,8 +701,14 @@ static void RING_IRQ receive(u32 word)
     u32 type, node, seq, payload, i;
     /* Unarmed/open neighbours shift their idle level. No valid packet uses
      * either word; COMMIT replay recovers a transient missed shift. */
-    if (!word || word == 0xFFFFFFFF)
+    if (!word)
         return;
+    if (word == 0xFFFFFFFF)
+    {
+        ring_diag.ffWords++;
+        return;
+    }
+    ring_diag.lastRx = word;
     if ((u8)word != checksum(word))
     {
         sRing.rejectedWord = word;
@@ -737,6 +791,8 @@ applyCommit:
             enqueue(word);
         break;
     case ABORT:
+        sRing.rejectedWord = word;
+        sRing.rejectionReason = 4;
         sRing.failed = TRUE;
         if (!sRing.owner)
             enqueue(word);
@@ -744,6 +800,7 @@ applyCommit:
     default:
         goto invalid;
     }
+    ring_diag.goodWords++;
     return;
 invalid:
     sRing.rejectedWord = word;
@@ -997,6 +1054,8 @@ void ring_stop(void)
 {
     if (!sRing.enabled)
         return;
+    if (sRing.failed && !ring_diag.captured)
+        ring_captureDiag(RING_FAIL_INTERNAL, sRing.rejectedWord);
     irq_updateMask(IRQ_UPDATE_MODE_AND, ~(IRQ_MASK_SIO | IRQ_MASK_TIMER2));
     REG_SIOCNT = 0;
     REG_IF = IRQ_MASK_SIO;
@@ -1020,11 +1079,15 @@ static void start(bool32 owner)
 {
     u32 i;
     u8* bytes = (u8*)&sRing;
+    u8* diagBytes = (u8*)&ring_diag;
     CpuFill32(0, ring_audioTiming, sizeof(ring_audioTiming));
     ring_audioDmaOverride = 0;
     ring_initCode();
     for (i = 0; i < sizeof(sRing); i++)
         bytes[i] = 0;
+    for (i = 0; i < sizeof(ring_diag); i++)
+        diagBytes[i] = 0;
+    ring_diag.stage = RING_STAGE_DISCOVERY;
     irq_setHandler(IRQ_ID_SIO, ring_serialHandler);
     irq_setHandler(IRQ_ID_TIMER2, ring_timerHandler);
     REG_IF = IRQ_MASK_SIO | IRQ_MASK_TIMER2;
@@ -1089,6 +1152,7 @@ bool32 ring_exchange(void)
         if (gSceneState.field14 - sRing.startVideoFrame >= (sRing.frameStarted ? 30 : 180))
         {
             sRing.timeouts++;
+            ring_captureDiag(sRing.frameStarted ? RING_FAIL_COMMIT_TIMEOUT : RING_FAIL_EXCHANGE_TIMEOUT, 0);
             sRing.failed = TRUE;
         }
         waitForLinkInterrupt();
@@ -1248,6 +1312,8 @@ static unsigned glyph(char c)
     if (c >= 'A' && c <= 'Z') return c - 'A';
     if (c >= '0' && c <= '9') return c - '0' + 26;
     if (c == '/') return 37;
+    if (c == ':') return 38;
+    if (c == '-') return 39;
     return 36;
 }
 
@@ -1319,6 +1385,115 @@ static void screen(const char* heading)
     DMA_FILL(3, 0x0808, (void*)sMenuPixels, 240 * 26, 16);
     DMA_FILL(3, 0x0909, (void*)(sMenuPixels + 120 * 26), 240 * (160 - 26), 16);
     text(12, 10, heading, 0x001F);
+}
+
+static char* ring_appendStr(char* dst, const char* src)
+{
+    while (*src) *dst++ = *src++;
+    *dst = 0;
+    return dst;
+}
+
+static char* ring_appendHex(char* dst, u32 value, u32 digits)
+{
+    static const char hex[] = "0123456789ABCDEF";
+    while (digits--) *dst++ = hex[(value >> (digits * 4)) & 15];
+    *dst = 0;
+    return dst;
+}
+
+static char* ring_appendDec(char* dst, u32 value, u32 maxDigits)
+{
+    static const u32 pow10[6] = { 100000, 10000, 1000, 100, 10, 1 };
+    u32 start = maxDigits >= 6 ? 0 : 6 - maxDigits;
+    u32 limit = start ? pow10[start - 1] : 1000000;
+    u32 i, started = 0;
+    if (value >= limit) value = limit - 1;
+    for (i = start; i < 6; i++)
+    {
+        u32 digit = 0;
+        while (value >= pow10[i])
+        {
+            value -= pow10[i];
+            digit++;
+        }
+        if (digit || started || i == 5)
+        {
+            *dst++ = '0' + digit;
+            started = 1;
+        }
+    }
+    *dst = 0;
+    return dst;
+}
+
+static const char* ring_failName(u8 code)
+{
+    switch (code)
+    {
+    case RING_FAIL_QUEUE_FULL: return "TX QUEUE OVERFLOW";
+    case RING_FAIL_BAD_CRC: return "BAD PACKET CHECKSUM";
+    case RING_FAIL_DISCOVER_RANGE: return "DISCOVER COUNT RANGE";
+    case RING_FAIL_DISCOVER_OWNER: return "DISCOVER LOOPBACK";
+    case RING_FAIL_DISCOVER_PEER: return "DISCOVER PEER STATE";
+    case RING_FAIL_ANNOUNCE_INVALID: return "ANNOUNCE INVALID";
+    case RING_FAIL_READY_MISMATCH: return "READY DATA MISMATCH";
+    case RING_FAIL_MAP_READY_INVALID: return "MAP READY INVALID";
+    case RING_FAIL_COMMIT_INVALID: return "COMMIT INVALID";
+    case RING_FAIL_UNKNOWN_TYPE: return "UNKNOWN PACKET TYPE";
+    case RING_FAIL_ABORT_PACKET: return "PEER SENT ABORT";
+    case RING_FAIL_DISCOVERY_TIMEOUT: return "DISCOVERY TIMEOUT";
+    case RING_FAIL_EXCHANGE_TIMEOUT: return "EXCHANGE TIMEOUT";
+    case RING_FAIL_COMMIT_TIMEOUT: return "COMMIT TIMEOUT";
+    case RING_FAIL_INTERNAL: return "INTERNAL STATE ERROR";
+    default: return "LINK DROPPED";
+    }
+}
+
+static const char* ring_stageName(u8 stage)
+{
+    switch (stage)
+    {
+    case RING_STAGE_DISCOVERY: return "DISC";
+    case RING_STAGE_MENU: return "MENU";
+    case RING_STAGE_RACE: return "RACE";
+    case RING_STAGE_RESULTS: return "RSLT";
+    default: return "IDLE";
+    }
+}
+
+static void drawDiscoveryScreen(u32 packets, u32 ffWords, u32 lastTx, u32 lastRx,
+                                u16 siocnt, u8 owner, u8 id)
+{
+    char line[40];
+    char* p;
+    screen("RING LINK");
+    text(12, 38, "CONNECT ALL GBAS IN A RING", 0x7FFF);
+    text(12, 52, "PRESS START ON ONE CONSOLE", 0x03FF);
+    text(12, 66, owner ? "DISCOVERING CONSOLES" : "WAITING FOR OTHER PLAYERS", 0x7FFF);
+    p = ring_appendStr(line, owner ? "ROLE:HOST ID:" : "ROLE:PEER ID:");
+    if (id == RING_INVALID) p = ring_appendStr(p, "--");
+    else p = ring_appendHex(p, id, 2);
+    p = ring_appendStr(p, " SIO:");
+    p = ring_appendHex(p, siocnt, 4);
+    p = ring_appendStr(p, " SI:");
+    *p++ = (siocnt & 4) ? '1' : '0';
+    *p = 0;
+    text(12, 88, line, 0x7FFF);
+    p = ring_appendStr(line, "PKT:");
+    p = ring_appendDec(p, packets, 6);
+    p = ring_appendStr(p, " FF:");
+    p = ring_appendDec(p, ffWords, 6);
+    p = ring_appendStr(p, " OK:");
+    p = ring_appendDec(p, ring_diag.goodWords, 4);
+    text(12, 102, line, 0x7FFF);
+    p = ring_appendStr(line, "TX:");
+    p = ring_appendHex(p, lastTx, 8);
+    p = ring_appendStr(p, " RX:");
+    p = ring_appendHex(p, lastRx, 8);
+    text(12, 116, line, 0x7FFF);
+    text(12, 140, "B BACK", 0x7FFF);
+    sMenuReady = TRUE;
 }
 
 /* Sample the stock lettering already loaded by title_init. Keeping palette
@@ -1468,6 +1643,7 @@ static void prepareRace(const u8* characters, int mode, int engine, int course, 
     state->headerTableIdx = sBattle ? (retro ? track_getRetroBattleTrack(course) : track_getBattleTrack(course)) :
                            retro ? track_getRetroTrack(course) : track_getMKSCTrack(course);
     spm_setTrackSelection(course);
+    ring_diag.stage = RING_STAGE_RACE;
     sRing.inGame = TRUE;
     scene_setMainFunc(race_main);
 }
@@ -2208,53 +2384,88 @@ bool32 ring_main(void)
     resetMenuDisplay();
     sSession = TRUE;
     for (i = 0; i < 8; i++) sRoundScores[i] = 0;
-    screen("RING LINK");
-    text(12, 42, "CONNECT ALL GBAS IN A RING", 0x7FFF);
-    text(12, 60, "PRESS START ON ONE CONSOLE", 0x03FF);
-    text(12, 78, "WAITING FOR OTHER PLAYERS", 0x7FFF);
-    text(12, 140, "B BACK", 0x7FFF);
-    sMenuReady = TRUE;
     /* Discovery polls without the normal frame loop. Continue servicing
      * MP2000 every VBlank so the last title sample cannot loop indefinitely. */
     m4aMPlayAllStop();
     sLastAudioFrame = gSceneState.field14 - 1;
     start(FALSE);
-    m4aSongNumStart(SONG_LINK);
-    while (!sRing.count && !sRing.failed)
+    poll();
     {
-        ring_serviceAudio();
+        u32 lastDrawFrame = gSceneState.field14;
+        u32 drawnPkts = sRing.packets;
+        u32 drawnFf = ring_diag.ffWords;
+        u32 drawnTx = ring_diag.lastTx;
+        u32 drawnRx = ring_diag.lastRx;
+        u16 drawnSio = REG_SIOCNT;
+        u8 drawnOwner = sRing.owner;
+        u8 drawnId = sRing.id;
+        drawDiscoveryScreen(drawnPkts, drawnFf, drawnTx, drawnRx, drawnSio, drawnOwner, drawnId);
+        m4aSongNumStart(SONG_LINK);
+        while (!sRing.count && !sRing.failed)
+        {
+            ring_serviceAudio();
 #ifdef MKSC_RING_MUSIC_SHARED
-        /* Before discovery, each standalone console has its own menu music.
-         * Once a peer learns its software ID, the chosen host owns the BGM.
-         * Stop it here rather than touching the mixer from the serial IRQ. */
-        if (!discoveryMusicStopped && sRing.id != RING_INVALID && sRing.id != 0)
-        {
-            m4aMPlayStop(gMPlayTable[0].info);
-            discoveryMusicStopped = TRUE;
-        }
+            /* Before discovery, each standalone console has its own menu music.
+             * Once a peer learns its software ID, the chosen host owns the BGM.
+             * Stop it here rather than touching the mixer from the serial IRQ. */
+            if (!discoveryMusicStopped && sRing.id != RING_INVALID && sRing.id != 0)
+            {
+                m4aMPlayStop(gMPlayTable[0].info);
+                discoveryMusicStopped = TRUE;
+            }
 #endif
-        keys = ~REG_KEYINPUT & 1023;
-        trigger = keys & ~previous;
-        previous = keys;
-        if (trigger & B_BUTTON) goto cancelled;
-        if ((trigger & START_BUTTON) && sRing.id == RING_INVALID && !sRing.monitor)
-        {
-            REG_SIOCNT = RING_CONTROL;
-            sRing.inFlight = FALSE;
-            sRing.owner = TRUE;
-            REG_TM2CNT_H = 0;
-            sRing.id = 0;
-            sRing.startVideoFrame = gSceneState.field14;
-            sRing.lastShift = REG_TM2CNT_L;
-            enqueue(packet(DISCOVER, 0, 0, 1));
+            keys = ~REG_KEYINPUT & 1023;
+            trigger = keys & ~previous;
+            previous = keys;
+            if (trigger & B_BUTTON) goto cancelled;
+            if ((trigger & START_BUTTON) && sRing.id == RING_INVALID && !sRing.monitor)
+            {
+                REG_SIOCNT = RING_CONTROL;
+                sRing.inFlight = FALSE;
+                sRing.owner = TRUE;
+                REG_TM2CNT_H = 0;
+                sRing.id = 0;
+                sRing.startVideoFrame = gSceneState.field14;
+                sRing.lastShift = REG_TM2CNT_L;
+                enqueue(packet(DISCOVER, 0, 0, 1));
+            }
+            poll();
+            if (!sMenuReady && gSceneState.field14 - lastDrawFrame >= 10)
+            {
+                u32 curPkts = sRing.packets;
+                u32 curFf = ring_diag.ffWords;
+                u32 curTx = ring_diag.lastTx;
+                u32 curRx = ring_diag.lastRx;
+                u16 curSio = REG_SIOCNT;
+                u8 curOwner = sRing.owner;
+                u8 curId = sRing.id;
+                if (curPkts != drawnPkts || curFf != drawnFf || curTx != drawnTx ||
+                    curRx != drawnRx || curSio != drawnSio || curOwner != drawnOwner ||
+                    curId != drawnId)
+                {
+                    drawnPkts = curPkts;
+                    drawnFf = curFf;
+                    drawnTx = curTx;
+                    drawnRx = curRx;
+                    drawnSio = curSio;
+                    drawnOwner = curOwner;
+                    drawnId = curId;
+                    lastDrawFrame = gSceneState.field14;
+                    drawDiscoveryScreen(drawnPkts, drawnFf, drawnTx, drawnRx, drawnSio, drawnOwner, drawnId);
+                }
+            }
+            if (gSceneState.field14 - sRing.startVideoFrame > 180 && sRing.owner)
+            {
+                sRing.timeouts++;
+                ring_captureDiag(RING_FAIL_DISCOVERY_TIMEOUT, 0);
+                sRing.failed = TRUE;
+            }
+            waitForLinkInterrupt();
         }
-        poll();
-        if (gSceneState.field14 - sRing.startVideoFrame > 180 && sRing.owner)
-            sRing.failed = TRUE;
-        waitForLinkInterrupt();
     }
     if (sRing.failed) goto lost;
 connected:
+    ring_diag.stage = RING_STAGE_MENU;
 #ifndef MKSC_RING_MUSIC_SHARED
     /* Automatic map roles are assigned after link music has started. Stop
      * that existing mixer state too; rejecting new songs alone leaves it
@@ -2498,10 +2709,81 @@ static void resetMenuDisplay(void)
 static bool32 connectionError_main(void)
 {
     u16 previous = ~REG_KEYINPUT & 1023;
+    char line[40];
+    char* p;
+    u32 nonZero = ring_diag.ffWords + ring_diag.goodWords + ring_diag.errors;
+    u32 zeroWords = ring_diag.packets > nonZero ? ring_diag.packets - nonZero : 0;
     resetMenuDisplay();
     screen("LINK CONNECTION LOST");
-    text(12, 50, "CHECK THE RING CABLES", 0x7FFF);
-    text(12, 75, "A OR B RETURNS TO THE MENU", 0x03FF);
+    p = ring_appendStr(line, "ERR: ");
+    p = ring_appendStr(p, ring_failName(ring_diag.failCode));
+    text(12, 32, line, 0x03FF);
+    p = ring_appendStr(line, "STG:");
+    p = ring_appendStr(p, ring_stageName(ring_diag.stage));
+    p = ring_appendStr(p, ring_diag.owner ? " HOST F:" : " PEER F:");
+    p = ring_appendDec(p, ring_diag.elapsedFrames, 4);
+    p = ring_appendStr(p, " SQ:");
+    p = ring_appendHex(p, ring_diag.sequence, 1);
+    text(12, 44, line, 0x7FFF);
+    p = ring_appendStr(line, "ID:");
+    if (ring_diag.id == RING_INVALID) p = ring_appendStr(p, "--");
+    else p = ring_appendHex(p, ring_diag.id, 2);
+    p = ring_appendStr(p, " CNT:");
+    p = ring_appendDec(p, ring_diag.count, 2);
+    *p++ = '/';
+    p = ring_appendDec(p, ring_diag.consoleCount, 2);
+    p = ring_appendStr(p, " RND:");
+    p = ring_appendDec(p, ring_diag.rounds, 6);
+    text(12, 56, line, 0x7FFF);
+    p = ring_appendStr(line, "PKT:");
+    p = ring_appendDec(p, ring_diag.packets, 6);
+    p = ring_appendStr(p, " Z:");
+    p = ring_appendDec(p, zeroWords, 6);
+    p = ring_appendStr(p, " FF:");
+    p = ring_appendDec(p, ring_diag.ffWords, 5);
+    text(12, 68, line, 0x7FFF);
+    p = ring_appendStr(line, "OK:");
+    p = ring_appendDec(p, ring_diag.goodWords, 5);
+    p = ring_appendStr(p, " ERR:");
+    p = ring_appendDec(p, ring_diag.errors, 3);
+    p = ring_appendStr(p, " TMO:");
+    p = ring_appendDec(p, ring_diag.timeouts, 2);
+    p = ring_appendStr(p, " FLG:");
+    p = ring_appendHex(p, ring_diag.flags, 2);
+    text(12, 80, line, 0x7FFF);
+    p = ring_appendStr(line, "TX:");
+    p = ring_appendHex(p, ring_diag.lastTx, 8);
+    p = ring_appendStr(p, " RX:");
+    p = ring_appendHex(p, ring_diag.lastRx, 8);
+    text(12, 92, line, 0x7FFF);
+    p = ring_appendStr(line, "BAD:");
+    p = ring_appendHex(p, ring_diag.rejectedWord, 8);
+    p = ring_appendStr(p, " CRC:");
+    if (ring_diag.rejectedWord)
+    {
+        p = ring_appendHex(p, ring_diag.rejectedWord & 0xFF, 2);
+        *p++ = '/';
+        p = ring_appendHex(p, checksum(ring_diag.rejectedWord), 2);
+    }
+    else
+    {
+        p = ring_appendStr(p, "--/--");
+    }
+    text(12, 104, line, ring_diag.rejectedWord ? 0x03FF : 0x7FFF);
+    p = ring_appendStr(line, "SIO:");
+    p = ring_appendHex(p, ring_diag.siocnt, 4);
+    p = ring_appendStr(p, " RCNT:");
+    p = ring_appendHex(p, ring_diag.rcnt, 4);
+    p = ring_appendStr(p, " SI:");
+    *p++ = (ring_diag.siocnt & 4) ? '1' : '0';
+    *p = 0;
+    text(12, 116, line, 0x7FFF);
+    p = ring_appendStr(line, "SEEN:");
+    p = ring_appendHex(p, ring_diag.seen, 2);
+    p = ring_appendStr(p, " RDY:");
+    p = ring_appendHex(p, ring_diag.readySeen, 2);
+    text(12, 128, line, 0x7FFF);
+    text(12, 144, "A OR B RETURNS TO THE MENU", 0x03FF);
     sMenuReady = TRUE;
     while (1)
     {
@@ -2594,6 +2876,7 @@ static bool32 results_main(void)
         for (i = 0; i < gSceneState.raceState.driverCount; i++)
             gSceneState.raceState.drivers[i]->field_48 =
                 (gSceneState.raceState.drivers[i]->field_48 & ~0x8000) | 0x2000;
+    ring_diag.stage = RING_STAGE_RESULTS;
     sRing.inGame = TRUE;
 #ifdef MKSC_RING_MUSIC_SHARED
     sMusicRacing = FALSE;

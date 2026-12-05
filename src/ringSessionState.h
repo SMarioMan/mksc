@@ -39,3 +39,61 @@ extern u32 ring_identityResident[16];
 extern u32 ring_identityFirstTile;
 
 extern u32 ring_identityUploads, ring_identitySlowPrepares;
+
+enum
+{
+    RING_FAIL_NONE = 0,
+    RING_FAIL_QUEUE_FULL,
+    RING_FAIL_BAD_CRC,
+    RING_FAIL_DISCOVER_RANGE,
+    RING_FAIL_DISCOVER_OWNER,
+    RING_FAIL_DISCOVER_PEER,
+    RING_FAIL_ANNOUNCE_INVALID,
+    RING_FAIL_READY_MISMATCH,
+    RING_FAIL_MAP_READY_INVALID,
+    RING_FAIL_COMMIT_INVALID,
+    RING_FAIL_UNKNOWN_TYPE,
+    RING_FAIL_ABORT_PACKET,
+    RING_FAIL_DISCOVERY_TIMEOUT,
+    RING_FAIL_EXCHANGE_TIMEOUT,
+    RING_FAIL_COMMIT_TIMEOUT,
+    RING_FAIL_INTERNAL
+};
+
+enum
+{
+    RING_STAGE_IDLE = 0,
+    RING_STAGE_DISCOVERY,
+    RING_STAGE_MENU,
+    RING_STAGE_RACE,
+    RING_STAGE_RESULTS
+};
+
+typedef struct
+{
+    u32 lastTx;
+    u32 lastRx;
+    u32 rejectedWord;
+    u32 packets;
+    u32 ffWords;
+    u32 goodWords;
+    u32 rounds;
+    u32 errors;
+    u32 timeouts;
+    u32 elapsedFrames;
+    u16 siocnt;
+    u16 rcnt;
+    u8 failCode;
+    u8 stage;
+    u8 owner;
+    u8 id;
+    u8 count;
+    u8 consoleCount;
+    u8 sequence;
+    u8 seen;
+    u8 readySeen;
+    u8 flags;
+    u8 captured;
+} RingDiag;
+
+extern volatile RingDiag ring_diag;
