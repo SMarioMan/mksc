@@ -30,15 +30,16 @@
 #define RING_START 0x80
 #define RING_INTERNAL 1
 #define RING_INVALID 0xFF
-/* 2560 cycles (~152 us) leaves headroom for slave VBlank/audio IRQ latency
- * and guarantees that a 2240-cycle slave resync delay lands inside the idle
- * gap between 2048-cycle (256 kHz) transfers for any bit offset 0..31. */
-#define RING_TURNAROUND 2560
-#define RING_RESYNC_DELAY 2240
+/* 1024 cycles (~61 us) keeps 8-player Battle at full speed while still leaving
+ * margin for slave SIO IRQ turnaround; a 768-cycle (12-bit) slave resync delay
+ * keeps aligned slaves (K=0) inside [0, 1024] and converges any bit offset
+ * K=1..31 into the idle gap within at most three shifts. */
+#define RING_TURNAROUND 1024
+#define RING_RESYNC_DELAY 768
 #ifdef MKSC_RING_MUSIC_SHARED
 #define RING_IDLE_TURNAROUND (RING_TURNAROUND * 2)
 #else
-#define RING_IDLE_TURNAROUND (RING_TURNAROUND * 2)
+#define RING_IDLE_TURNAROUND (RING_TURNAROUND * 4)
 #endif
 #define RING_IRQ __attribute__((section(".ring_irq")))
 
