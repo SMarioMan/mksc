@@ -30,11 +30,15 @@
 #define RING_START 0x80
 #define RING_INTERNAL 1
 #define RING_INVALID 0xFF
-#define RING_TURNAROUND 512
+/* 2560 cycles (~152 us) leaves headroom for slave VBlank/audio IRQ latency
+ * and guarantees that a 2240-cycle slave resync delay lands inside the idle
+ * gap between 2048-cycle (256 kHz) transfers for any bit offset 0..31. */
+#define RING_TURNAROUND 2560
+#define RING_RESYNC_DELAY 2240
 #ifdef MKSC_RING_MUSIC_SHARED
-#define RING_IDLE_TURNAROUND (RING_TURNAROUND * 4)
+#define RING_IDLE_TURNAROUND (RING_TURNAROUND * 2)
 #else
-#define RING_IDLE_TURNAROUND (RING_TURNAROUND * 8)
+#define RING_IDLE_TURNAROUND (RING_TURNAROUND * 2)
 #endif
 #define RING_IRQ __attribute__((section(".ring_irq")))
 
@@ -650,6 +654,7 @@ static bool32 receiveDiscovery(u32 word, u32 type, u32 payload)
         {
             if (payload < 2) { ring_diag.failCode = RING_FAIL_DISCOVER_OWNER; return FALSE; }
             sRing.count = racers;
+            ring_diag.consoleCount = payload;
             enqueue(packet(ANNOUNCE, 0, 0, payload));
         }
         else
@@ -713,11 +718,16 @@ static void RING_IRQ receive(u32 word)
     if ((u8)word != checksum(word))
     {
         sRing.rejectedWord = word;
-        sRing.rejectionReason = 2;
         sRing.errors++;
-        sRing.failed = TRUE;
+        if (!sRing.owner) ring_diag.resyncPending = TRUE;
+        if (++ring_diag.badCrcStreak >= 16)
+        {
+            sRing.rejectionReason = 2;
+            sRing.failed = TRUE;
+        }
         return;
     }
+    ring_diag.badCrcStreak = 0;
     type = word >> 28;
     node = (word >> 25) & 7;
     seq = (word >> 21) & 15;
@@ -812,14 +822,26 @@ invalid:
 
 void irq_setHandler(int id, IrqHandler handler);
 
-/* Recovery is rare; keep packet reconstruction outside the hot IWRAM
- * interrupt body while preserving the complete immutable replay vector. */
-static void replayCommit(void)
+/* Retries run at most once every sixteen shifts; keep both READY and COMMIT
+ * replay outside the tight IWRAM budget used by ordinary serial interrupts. */
+static void ring_serviceRetries(void)
 {
     u32 i;
-    for (i = 0; i < sRing.count; i++)
-        enqueue(packet(READY, i, sRing.sequence, sRing.staged[i]));
-    enqueue(packet(COMMIT, 0, sRing.sequence, 0));
+    if (sRing.count && sRing.requested && !sRing.frameStarted && !sRing.ownReturned)
+    {
+        if (sRing.monitor) enqueue(packet(MAP_READY, 0, sRing.sequence, sRing.id));
+        else enqueue(packet(READY, sRing.id, sRing.sequence, sRing.staged[sRing.id]));
+    }
+    if (sRing.owner && sRing.frameStarted && !sRing.complete &&
+        sRing.packets - sRing.commitPacket > sRing.count + 1 &&
+        sRing.queued + sRing.count < 16)
+    {
+        /* Replay the collected vector as well as COMMIT. Peers that already
+         * completed this round forward these words without applying them. */
+        for (i = 0; i < sRing.count; i++)
+            enqueue(packet(READY, i, sRing.sequence, sRing.staged[i]));
+        enqueue(packet(COMMIT, 0, sRing.sequence, 0));
+    }
 }
 
 /* Forward from serial completion IRQs, including while the main thread mixes
@@ -827,7 +849,7 @@ static void replayCommit(void)
 static void RING_IRQ ring_serialHandler(void)
 {
     u16 control = RING_CONTROL | (sRing.owner ? RING_INTERNAL : 0);
-    u32 word;
+    u32 word, delay = 0;
     if (!sRing.enabled || !sRing.inFlight) return;
     word = RING_DATA;
     sRing.inFlight = FALSE;
@@ -836,38 +858,36 @@ static void RING_IRQ ring_serialHandler(void)
     /* Idle polling clocks have no packet to decode. Avoid the decoder's
      * register saves while peers are still rendering or mixing audio. */
     if (word) receive(word);
-    if (sRing.count && sRing.requested && !sRing.frameStarted && !sRing.ownReturned && !(sRing.packets & 15))
+    if (!(sRing.packets & 15)) ring_serviceRetries();
+    if (sRing.failed) return;
+    if (!sRing.owner)
     {
-        if (sRing.monitor) enqueue(packet(MAP_READY, 0, sRing.sequence, sRing.id));
-        else enqueue(packet(READY, sRing.id, sRing.sequence, sRing.staged[sRing.id]));
+        if (ring_diag.resyncPending)
+        {
+            ring_diag.resyncPending = FALSE;
+            delay = RING_RESYNC_DELAY;
+        }
+        else
+        {
+            REG_SIOCNT = control;
+            RING_DATA = dequeue();
+            sRing.inFlight = TRUE;
+            REG_SIOCNT = control | RING_START;
+            return;
+        }
     }
-    if (sRing.owner && sRing.frameStarted && !sRing.complete &&
-        sRing.packets - sRing.commitPacket > sRing.count + 1 &&
-        sRing.queued + sRing.count < 16 && !(sRing.packets & 15))
+    else if (!sRing.complete)
     {
-        /* Replay the collected vector as well as COMMIT. Peers that already
-         * completed this round forward these words without applying them. */
-        replayCommit();
-    }
-    if (!sRing.owner && !sRing.failed)
-    {
-        REG_SIOCNT = control;
-        RING_DATA = dequeue();
-        sRing.inFlight = TRUE;
-        REG_SIOCNT = control | RING_START;
-    }
-    else if (sRing.owner && !sRing.failed && !sRing.complete)
-    {
-        u32 delay = RING_TURNAROUND;
+        delay = RING_TURNAROUND;
         /* Once our READY has circled, idle clocks only probe peers still
          * rendering. Avoid flooding their audio/physics with NOP IRQs; keep
          * full-rate forwarding whenever data or COMMIT is in circulation. */
         if (!word && !sRing.queued && sRing.count >= 5 && sRing.inGame &&
             sTickEpochStarted && sRing.ownReturned && !sRing.frameStarted)
-            /* A peer's READY can still be several hops downstream even
-             * when this input is idle. Bound its arrival delay without
-             * reducing the active forwarding guard. */
             delay = RING_IDLE_TURNAROUND;
+    }
+    if (delay)
+    {
         REG_TM2CNT_H = 0;
         REG_TM2CNT_L = 65536 - delay;
         REG_TM2CNT_H = 0xC0;
@@ -879,12 +899,8 @@ static void RING_IRQ poll(void)
     u16 control = RING_CONTROL | (sRing.owner ? RING_INTERNAL : 0);
     u16 ime = REG_IME;
     REG_IME = 0;
-    if (sRing.inFlight || sRing.failed) goto done;
-    if (sRing.owner)
-    {
-        if (sRing.complete) goto done;
-        if (REG_TM2CNT_H & 0x80) goto done;
-    }
+    if (sRing.inFlight || sRing.failed || (REG_TM2CNT_H & 0x80)) goto done;
+    if (sRing.owner && sRing.complete) goto done;
     REG_SIOCNT = control;
     RING_DATA = dequeue();
     sRing.inFlight = TRUE;
@@ -907,7 +923,7 @@ static void waitForLinkInterrupt(void)
      * SIO, and its forwarding turnaround is driven by the Timer 2 IRQ. */
     REG_IME = 0;
     if (sRing.enabled && !sRing.complete && !sRing.failed &&
-        (sRing.inFlight || (sRing.owner && (REG_TM2CNT_H & 0x80))))
+        (sRing.inFlight || (REG_TM2CNT_H & 0x80)))
         *(vu8*)0x04000301 = 0;
     REG_IME = 1;
 }
@@ -2393,16 +2409,11 @@ bool32 ring_main(void)
     poll();
     {
         u32 lastDrawFrame = gSceneState.field14;
-        u32 drawnPkts = sRing.packets;
-        u32 drawnFf = ring_diag.ffWords;
-        u32 drawnTx = ring_diag.lastTx;
-        u32 drawnRx = ring_diag.lastRx;
+        u32 lastRetryFrame = gSceneState.field14;
         u16 drawnSio = REG_SIOCNT;
-        u8 drawnOwner = sRing.owner;
-        u8 drawnId = sRing.id;
-        drawDiscoveryScreen(drawnPkts, drawnFf, drawnTx, drawnRx, drawnSio, drawnOwner, drawnId);
+        drawDiscoveryScreen(0, 0, 0, 0, drawnSio, sRing.owner, sRing.id);
         m4aSongNumStart(SONG_LINK);
-        while (!sRing.count && !sRing.failed)
+        while (!sRing.consoleCount && !sRing.failed)
         {
             ring_serviceAudio();
 #ifdef MKSC_RING_MUSIC_SHARED
@@ -2427,32 +2438,28 @@ bool32 ring_main(void)
                 REG_TM2CNT_H = 0;
                 sRing.id = 0;
                 sRing.startVideoFrame = gSceneState.field14;
+                lastRetryFrame = gSceneState.field14;
                 sRing.lastShift = REG_TM2CNT_L;
                 enqueue(packet(DISCOVER, 0, 0, 1));
             }
-            poll();
-            if (!sMenuReady && gSceneState.field14 - lastDrawFrame >= 10)
+            if (sRing.owner && !sRing.queued && gSceneState.field14 - lastRetryFrame >= 30)
             {
-                u32 curPkts = sRing.packets;
-                u32 curFf = ring_diag.ffWords;
-                u32 curTx = ring_diag.lastTx;
-                u32 curRx = ring_diag.lastRx;
+                lastRetryFrame = gSceneState.field14;
+                if (!sRing.count) enqueue(packet(DISCOVER, 0, 0, 1));
+                else enqueue(packet(ANNOUNCE, 0, 0, ring_diag.consoleCount ? ring_diag.consoleCount : sRing.count));
+            }
+            poll();
+            /* Never run DMA_FILL redraws once serial packets are moving: DMA3
+             * halts the CPU for ~19k cycles and can delay slave SIO re-arming. */
+            if (!sRing.owner && !sRing.packets && !sMenuReady &&
+                gSceneState.field14 - lastDrawFrame >= 10)
+            {
                 u16 curSio = REG_SIOCNT;
-                u8 curOwner = sRing.owner;
-                u8 curId = sRing.id;
-                if (curPkts != drawnPkts || curFf != drawnFf || curTx != drawnTx ||
-                    curRx != drawnRx || curSio != drawnSio || curOwner != drawnOwner ||
-                    curId != drawnId)
+                if (curSio != drawnSio)
                 {
-                    drawnPkts = curPkts;
-                    drawnFf = curFf;
-                    drawnTx = curTx;
-                    drawnRx = curRx;
                     drawnSio = curSio;
-                    drawnOwner = curOwner;
-                    drawnId = curId;
                     lastDrawFrame = gSceneState.field14;
-                    drawDiscoveryScreen(drawnPkts, drawnFf, drawnTx, drawnRx, drawnSio, drawnOwner, drawnId);
+                    drawDiscoveryScreen(0, 0, 0, 0, drawnSio, 0, sRing.id);
                 }
             }
             if (gSceneState.field14 - sRing.startVideoFrame > 180 && sRing.owner)

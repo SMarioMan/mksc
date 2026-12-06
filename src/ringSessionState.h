@@ -73,18 +73,20 @@ typedef struct
 {
     u32 lastTx;
     u32 lastRx;
-    u32 rejectedWord;
-    u32 packets;
     u32 ffWords;
     u32 goodWords;
+    u8 badCrcStreak;
+    u8 resyncPending;
+    u8 failCode;
+    u8 stage;
+    u32 rejectedWord;
+    u32 packets;
     u32 rounds;
     u32 errors;
     u32 timeouts;
     u32 elapsedFrames;
     u16 siocnt;
     u16 rcnt;
-    u8 failCode;
-    u8 stage;
     u8 owner;
     u8 id;
     u8 count;
