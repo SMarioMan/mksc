@@ -43,7 +43,7 @@ assert proc.returncode == 0 and not proc.stderr, proc.stderr
 result = json.loads(proc.stdout)
 frames = list(csv.DictReader(video.open()))
 for node in result['nodes']:
-    assert node['siocnt'] == 0x5082, node  # Slave armed at the normal-32 fast clock setting.
+    assert node['siocnt'] == 0x5080, node  # Slave armed at the normal-32 256 kHz clock setting.
     slot = node['slot']
     peer = [row for row in frames if int(row['player']) == slot and int(row['frame']) < 2400]
     assert len(peer) == 1200, slot

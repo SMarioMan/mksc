@@ -23,9 +23,10 @@
 /* Serial transport owns timer 2 only. Audio owns timers 0/1; stock cable
  * transports keep timer 3. All software IDs travel through the cable. */
 #define RING_DATA (*(vu32*)0x04000120)
-/* Standard normal-32 mode at 2 MHz. Keep the IRQ forwarding turnaround;
- * the slower 256 kHz clock needlessly stretched eight-player barriers. */
-#define RING_CONTROL 0x5002
+/* Standard normal-32 mode at 256 kHz. Real GBA link cables suffer single-bit
+ * errors at 2 MHz (GBATEK recommends 256 kHz for cable links); keep the IRQ
+ * forwarding turnaround so barriers stay fast while remaining hardware-safe. */
+#define RING_CONTROL 0x5000
 #define RING_START 0x80
 #define RING_INTERNAL 1
 #define RING_INVALID 0xFF
