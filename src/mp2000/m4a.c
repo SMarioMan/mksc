@@ -91,9 +91,23 @@ void m4aSoundInit(void)
 
     SoundInit(&gSoundInfo);
     MPlayExtender(gCgbChans);
+#if defined(MKSC_RING_MUSIC_RESTORE) && MKSC_RING_AUDIO_FREQ == 21024
+    m4aSoundMode(SOUND_MODE_DA_BIT_9 | SOUND_MODE_FREQ_21024 |
+                 (12 << SOUND_MODE_MASVOL_SHIFT) |
+                 (6 << SOUND_MODE_MAXCHN_SHIFT));
+#elif defined(MKSC_RING_MUSIC_RESTORE) && MKSC_RING_AUDIO_FREQ == 18157
+    m4aSoundMode(SOUND_MODE_DA_BIT_9 | SOUND_MODE_FREQ_18157 |
+                 (12 << SOUND_MODE_MASVOL_SHIFT) |
+                 (6 << SOUND_MODE_MAXCHN_SHIFT));
+#elif defined(MKSC_RING_MUSIC_RESTORE) && MKSC_RING_AUDIO_FREQ == 15768
+    m4aSoundMode(SOUND_MODE_DA_BIT_8 | SOUND_MODE_FREQ_15768 |
+                 (12 << SOUND_MODE_MASVOL_SHIFT) |
+                 (6 << SOUND_MODE_MAXCHN_SHIFT));
+#else
     m4aSoundMode(SOUND_MODE_DA_BIT_8 | SOUND_MODE_FREQ_10512 |
                  (12 << SOUND_MODE_MASVOL_SHIFT) |
                  (6 << SOUND_MODE_MAXCHN_SHIFT));
+#endif
 
     for (i = 0; i < NUM_MUSIC_PLAYERS; i++)
     {

@@ -319,6 +319,31 @@ _081DD07C:
 	sub lr, lr, r8
 	ands r2, r2, 0x3
 	moveq r2, 0x4
+.ifdef MKSC_RING_FAST_MIXER
+_081DD0A8:
+	ldr r6, [r5]
+	ldrsb r0, [r3], 0x1
+	mul r1, r10, r0
+	bic r1, r1, 0xFF0000
+	add r6, r1, r6, ror 8
+	ldrsb r0, [r3], 0x1
+	mul r1, r10, r0
+	bic r1, r1, 0xFF0000
+	add r6, r1, r6, ror 8
+	ldrsb r0, [r3], 0x1
+	mul r1, r10, r0
+	bic r1, r1, 0xFF0000
+	add r6, r1, r6, ror 8
+	ldrsb r0, [r3], 0x1
+	mul r1, r10, r0
+	bic r1, r1, 0xFF0000
+	add r6, r1, r6, ror 8
+	str r6, [r5], 0x4
+	subs r8, r8, 0x4
+	bgt _081DD0A8
+	adds r8, r8, lr
+	beq _081DD22C
+.else
 _081DD0A8:
 	ldr r6, [r5]
 _081DD0B0:
@@ -333,6 +358,7 @@ _081DD0B0:
 	bgt _081DD0A8
 	adds r8, r8, lr
 	beq _081DD22C
+.endif
 _081DD0EC:
 	ldr r6, [r5]
 _081DD0F4:
@@ -378,6 +404,35 @@ _081DD174:
 	mov r6, r6, ror r0
 	str r6, [r5], 0x4
 	b _081DD234
+.ifdef MKSC_RING_FAST_MIXER
+_081DD19C:
+	push {r4,r12}
+	ldr lr, [r4, o_SoundChannel_fw]
+	ldr r1, [r4, o_SoundChannel_freq]
+	mul r4, r12, r1
+	ldrsb r0, [r3]
+_081DD1B4:
+	ldr r6, [r5]
+_081DD1BC:
+	mul r12, r10, r0
+	bic r12, r12, 0xFF0000
+	add r6, r12, r6, ror 8
+	add lr, lr, r4
+	movs r9, lr, lsr 23
+	beq _081DD208
+	bic lr, lr, 0x3F800000
+	subs r2, r2, r9
+	ble _081DD134
+_081DD1FC:
+	ldrsb r0, [r3, r9]!
+_081DD208:
+	adds r5, r5, 0x40000000
+	bcc _081DD1BC
+	str r6, [r5], 0x4
+	subs r8, r8, 0x4
+	bgt _081DD1B4
+	pop {r4,r12}
+.else
 _081DD19C:
 	push {r4,r12}
 	ldr lr, [r4, o_SoundChannel_fw]
@@ -414,6 +469,7 @@ _081DD208:
 	bgt _081DD1B4
 	sub r3, r3, 0x1
 	pop {r4,r12}
+.endif
 _081DD228:
 	str lr, [r4, o_SoundChannel_fw]
 _081DD22C:

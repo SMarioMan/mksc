@@ -6,6 +6,6 @@
 .global ring_restoredAudioSamples
 .global ring_restoredAudioSamples_end
 ring_restoredAudioSamples:
-.incbin "build-ring/restored-audio/samples.bin"
+.incbin "data/restored-audio/samples.bin"
 ring_restoredAudioSamples_end:
 .endif

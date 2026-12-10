@@ -14,18 +14,30 @@ p.add_argument("--code-padding", type=lambda value: int(value, 0), default=0,
 music = p.add_mutually_exclusive_group()
 music.add_argument("--music", choices=("normal", "shared"), default="normal", help="Music policy; effects remain enabled")
 music.add_argument("--shared-music", dest="music", action="store_const", const="shared")
-p.add_argument("--music-restoration-ips", type=Path, help="Optional supplied Music Restore IPS: import its samples and instruments only")
+p.add_argument("--music-restoration", action="store_true",
+               help="Use bundled Music Restoration samples/instruments with fast 21,024 Hz mixer")
+p.add_argument("--music-restoration-ips", type=Path,
+               help="Optional supplied Music Restore IPS: re-import its samples and instruments into data/restored-audio")
+p.add_argument("--audio-freq", type=int, choices=(10512, 15768, 18157, 21024), default=None,
+               help="Audio mixer output rate when --music-restoration is enabled (default: 21024)")
 a = p.parse_args()
 if a.music_restoration_ips:
     a.music_restoration_ips = a.music_restoration_ips.resolve()
+    a.music_restoration = True
+audio_freq = a.audio_freq if a.audio_freq is not None else (21024 if a.music_restoration else 10512)
 if a.code_padding < 0 or a.code_padding > 65536 or a.code_padding % 4:
     p.error("Code padding must be a multiple of four from 0 to 65536 bytes")
 root = Path(__file__).resolve().parents[2]
 out = root / 'build-ring'
 out.mkdir(exist_ok=True)
 # Compiler defines are not make dependencies. Rebuild when policy changes.
-audio_hash = hashlib.sha256(a.music_restoration_ips.read_bytes()).hexdigest() if a.music_restoration_ips else "original"
-configuration = f"{int(a.boot_ring)}:{a.music}:{a.sunset_art}:{audio_hash}"
+if a.music_restoration_ips:
+    audio_hash = hashlib.sha256(a.music_restoration_ips.read_bytes()).hexdigest()
+elif a.music_restoration:
+    audio_hash = hashlib.sha256((root / 'data/restored-audio/samples.bin').read_bytes()).hexdigest()
+else:
+    audio_hash = "original"
+configuration = f"{int(a.boot_ring)}:{a.music}:{a.sunset_art}:{audio_hash}:{audio_freq}"
 stamp = out / 'ring-options.txt'
 if not stamp.exists() or stamp.read_text() != configuration:
     for obj in out.rglob('*.o'):
@@ -87,5 +99,5 @@ symbols += '\n__aeabi_idiv = __divsi3;\n__aeabi_uidiv = __udivsi3;\n'
 subprocess.run(['make', 'tools', 'libraries'], cwd=root, check=True)
 if a.music_restoration_ips:
     subprocess.run(['make', f'-j{a.jobs}'], cwd=root, check=True)
-    subprocess.run(['python3', 'tools/ring/restore_audio_assets.py', '--patch', str(a.music_restoration_ips)], cwd=root, check=True)
-subprocess.run(['make', 'RING=1', f'RING_MUSIC_RESTORE={int(bool(a.music_restoration_ips))}', f'RING_BOOT={int(a.boot_ring)}', f'RING_MUSIC={a.music}', f'RING_SUNSET_ART={a.sunset_art}', f'-j{a.jobs}', 'mksc-ring.gba', 'mksc-ring.sym'], cwd=root, check=True)
+    subprocess.run(['python3', 'tools/ring/restore_audio_assets.py', '--patch', str(a.music_restoration_ips), '--output', str(root / 'data/restored-audio')], cwd=root, check=True)
+subprocess.run(['make', 'RING=1', f'RING_MUSIC_RESTORE={int(bool(a.music_restoration))}', f'RING_AUDIO_FREQ={audio_freq}', f'RING_BOOT={int(a.boot_ring)}', f'RING_MUSIC={a.music}', f'RING_SUNSET_ART={a.sunset_art}', f'-j{a.jobs}', 'mksc-ring.gba', 'mksc-ring.sym'], cwd=root, check=True)

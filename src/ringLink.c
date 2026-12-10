@@ -1165,7 +1165,8 @@ bool32 ring_exchange(void)
     REG_IME = 1;
     do
     {
-        poll();
+        if (!sRing.inFlight && !(REG_TM2CNT_H & 0x80))
+            poll();
         ring_serviceAudio();
         if (gSceneState.field14 - sRing.startVideoFrame >= (sRing.frameStarted ? 30 : 180))
         {

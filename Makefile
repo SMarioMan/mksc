@@ -48,8 +48,12 @@ ifeq ($(RING_SUNSET_ART),japanese)
 ASFLAGS += --defsym MKSC_RING_JAPANESE_SUNSET=1
 endif
 ifeq ($(RING_MUSIC_RESTORE),1)
-CPPFLAGS += -DMKSC_RING_MUSIC_RESTORE=1
-ASFLAGS += --defsym MKSC_RING_MUSIC_RESTORE=1
+RING_AUDIO_FREQ ?= 21024
+ifeq ($(filter $(RING_AUDIO_FREQ),10512 15768 18157 21024),)
+$(error RING_AUDIO_FREQ must be 10512, 15768, 18157, or 21024)
+endif
+CPPFLAGS += -DMKSC_RING_MUSIC_RESTORE=1 -DMKSC_RING_FAST_MIXER=1 -DMKSC_RING_AUDIO_FREQ=$(RING_AUDIO_FREQ)
+ASFLAGS += --defsym MKSC_RING_MUSIC_RESTORE=1 --defsym MKSC_RING_FAST_MIXER=1
 endif
 ROM := mksc-ring.gba
 COMPARE_TARGET :=
@@ -210,8 +214,8 @@ $(ROM): $(ELF)
 
 ifeq ($(RING_MUSIC_RESTORE),1)
 ifeq ($(RING),1)
-include build-ring/restored-audio/objects.mk
-$(OBJ_DIR)/asm/ringRestoredAudio.o: build-ring/restored-audio/samples.bin
+include data/restored-audio/objects.mk
+$(OBJ_DIR)/asm/ringRestoredAudio.o: data/restored-audio/samples.bin
 endif
 endif
 
