@@ -56,6 +56,7 @@ def pixel(x, y):
     return (raw[offset] >> ((x&1)*4)) & 15
 occupied = [x for x in range(64) if any(pixel(x,y) for y in range(16))]
 assert (min(occupied), max(occupied)) == (6,58), ('Uncentered Ring Link label', occupied)
-assert all(pixel(11,y) == 6 for y in range(2,14)), 'R and I must share one continuous black outline'
-assert all(pixel(10,y) not in (0,6) and pixel(12,y) not in (0,6) for y in range(3,13)), 'R/I must have one border column, with colored ink immediately on both sides'
+assert all(pixel(12,y) == 6 for y in range(2,14)), 'R and I must share one continuous black outline'
+assert all(pixel(13,y) not in (0,6) for y in range(3,13)), 'I must have colored ink immediately right of the shared R/I border'
+assert all(pixel(11,y) not in (0,6) for y in (4,5,6,7,8,10,11,12)), 'R must retain its full 5-pixel right stem beside the shared R/I border'
 print(f'PASS: all link labels present; centered Ring Link with shared R/I border; {last - first} menu updates in 200 video frames')

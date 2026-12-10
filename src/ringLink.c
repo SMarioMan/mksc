@@ -1547,12 +1547,11 @@ static u32 titlePixel(const u16* cells, int x, int y)
 void ring_initTitleOption(void)
 {
     extern const u16* off_80D8E4C[];
-    /* R from PLAYER, ING from SINGLE, LINK from SINGLE-PAK LINK. */
-    /* PLAYER ends in a seven-column R with an outer trailing outline.
-     * Trim that column and let I replace the shared edge, rather than ORing
-     * palette indices together (which leaves a double-width black seam).
-     * The occupied columns 6..58 are centered on column 32 of the cell. */
-    static const s16 slices[3][4] = { {0,32,6,6}, {0,-33,18,11}, {5,25,25,34} };
+    /* R from PLAYER (full 5-px glyph + left outline), ING from SINGLE
+     * (sharing one black outline column at x=12), and LINK from SINGLE-PAK LINK
+     * with the stock 4-pixel word gap (x=30..33). Occupied columns 6..58 stay
+     * centered on column 32 of the cell. */
+    static const s16 slices[3][4] = { {0,32,6,6}, {0,-33,18,12}, {5,25,25,34} };
     u16 tiles[256];
     int i, row, col, x, offset;
     for (i = 0; i < 256; i++) tiles[i] = 0;
@@ -2172,23 +2171,38 @@ bool32 ring_drawNativeCharacterCursor(SpmState* menu, int slot, int x, int y)
         }
         if (ring_viewPlayerId() >= 4)
         {
-            static const char cursorDigits[4][7][7] = {
-                {"666666","611116","616666","611116","666616","611116","666666"},
-                {"666666","611116","616666","611116","616616","611116","666666"},
-                {"666666","611116","666616","666166","661666","661666","666666"},
-                {"666666","611116","616616","611116","616616","611116","666666"}
+            static const u8 cursorGlyphs[4][5] = {
+                {0xF,0x8,0xF,0x1,0xF}, /* 5 */
+                {0xF,0x8,0xF,0x9,0xF}, /* 6 */
+                {0xF,0x1,0x2,0x4,0x4}, /* 7 */
+                {0xF,0x9,0xF,0x9,0xF}  /* 8 */
             };
             static const u8 cornerPos[4][3] = { {1,2,7}, {1,8,7}, {0,2,2}, {1,8,2} };
             u32 slotIdx = ring_viewPlayerId() - 4;
+            u8 light = 16 + slotIdx * 48;
             u8 dark = 48 + slotIdx * 48;
-            u32 r, c;
+            int r, c, dr, dc;
             for (r = 0; r < 7; r++)
                 for (c = 0; c < 6; c++)
                 {
                     u32 px = cornerPos[slotIdx][1] + c;
                     u32 py = cornerPos[slotIdx][2] + r;
                     u32 dst = cornerPos[slotIdx][0] * 256 + ((py / 8) * 2 + (px / 8)) * 64 + (py & 7) * 8 + (px & 7);
-                    output[dst] = cursorDigits[slotIdx][r][c] == '1' ? 208 : dark;
+                    int ink = (r >= 1 && r <= 5 && c >= 1 && c <= 4) &&
+                              (cursorGlyphs[slotIdx][r - 1] & (8 >> (c - 1)));
+                    int edge = 0;
+                    if (output[dst] == 0 || output[dst] == 224) continue;
+                    if (output[dst] == 208 || output[dst] == dark) output[dst] = light;
+                    if (ink) { output[dst] = 208; continue; }
+                    for (dr = -1; dr <= 1; dr++)
+                        for (dc = -1; dc <= 1; dc++)
+                        {
+                            int nr = r + dr - 1, nc = c + dc - 1;
+                            if (nr >= 0 && nr < 5 && nc >= 0 && nc < 4 &&
+                                (cursorGlyphs[slotIdx][nr] & (8 >> nc)))
+                                edge = 1;
+                        }
+                    if (edge) output[dst] = dark;
                 }
         }
         CpuCopy16(output, (void*)0x06017800, sizeof(sNativeMenuExtras->extendedCursorTiles));
