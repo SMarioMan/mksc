@@ -134,7 +134,7 @@ void m4aSongNumStart(u16 n)
 #endif
     const struct MusicPlayer* mplay = &mplayTable[song->ms];
 #ifdef MKSC_RING_MUSIC_SHARED
-    if (song->ms == 0 && ring_sharedMusicMuted()) return;
+    if (song->ms == 0 && ring_sharedMusicMuted()) { m4aMPlayStop(mplay->info); return; }
     if (ring_sharedMusicActive() && n >= 10 && n <= 13) return;
 #endif
 
@@ -152,7 +152,7 @@ void m4aSongNumStartOrChange(u16 n)
 #endif
     const struct MusicPlayer* mplay = &mplayTable[song->ms];
 #ifdef MKSC_RING_MUSIC_SHARED
-    if (song->ms == 0 && ring_sharedMusicMuted()) return;
+    if (song->ms == 0 && ring_sharedMusicMuted()) { m4aMPlayStop(mplay->info); return; }
     if (ring_sharedMusicActive() && n >= 10 && n <= 13) return;
 #endif
 
@@ -180,7 +180,7 @@ void m4aSongNumStartOrContinue(u16 n)
 #endif
     const struct MusicPlayer* mplay = &mplayTable[song->ms];
 #ifdef MKSC_RING_MUSIC_SHARED
-    if (song->ms == 0 && ring_sharedMusicMuted()) return;
+    if (song->ms == 0 && ring_sharedMusicMuted()) { m4aMPlayStop(mplay->info); return; }
     if (ring_sharedMusicActive() && n >= 10 && n <= 13) return;
 #endif
 

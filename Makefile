@@ -55,6 +55,10 @@ endif
 CPPFLAGS += -DMKSC_RING_MUSIC_RESTORE=1 -DMKSC_RING_FAST_MIXER=1 -DMKSC_RING_AUDIO_FREQ=$(RING_AUDIO_FREQ)
 ASFLAGS += --defsym MKSC_RING_MUSIC_RESTORE=1 --defsym MKSC_RING_FAST_MIXER=1
 endif
+ifeq ($(RING_UNLOCK_ALL),1)
+CPPFLAGS += -DMKSC_UNLOCK_ALL=1
+ASFLAGS += --defsym MKSC_UNLOCK_ALL=1
+endif
 ROM := mksc-ring.gba
 COMPARE_TARGET :=
 OBJ_DIR := build-ring
@@ -153,10 +157,10 @@ ifeq ($(RING),1)
 RING_FAST_MODE := -mthumb
 RING_FAST_OPT := -O3
 $(C_BUILDDIR)/ringLink.o: RING_FAST_OPT := -O2
-$(C_BUILDDIR)/ringTarget.O3.o: RING_FAST_MODE := -marm
+$(C_BUILDDIR)/ringTarget.O3.o $(C_BUILDDIR)/ringColor.o: RING_FAST_MODE := -marm
 # Ring renderer/target hot paths use the optimizing toolchain.
 # The clean matching build continues to use agbcc and its native byte layout.
-$(C_BUILDDIR)/ringLink.o $(C_BUILDDIR)/ringTarget.O3.o $(C_BUILDDIR)/ringProjection.O3.o $(C_BUILDDIR)/ringSoundControl.O3.o $(C_BUILDDIR)/ringIdentity.O3.o $(C_BUILDDIR)/ringMap.O3.o $(C_BUILDDIR)/soundQueries.o $(C_BUILDDIR)/collision.o $(C_BUILDDIR)/oam.O3.o : $(C_BUILDDIR)/%.o : $(C_SUBDIR)/%.c Makefile
+$(C_BUILDDIR)/ringLink.o $(C_BUILDDIR)/ringColor.o $(C_BUILDDIR)/ringTarget.O3.o $(C_BUILDDIR)/ringProjection.O3.o $(C_BUILDDIR)/ringSoundControl.O3.o $(C_BUILDDIR)/ringIdentity.O3.o $(C_BUILDDIR)/ringMap.O3.o $(C_BUILDDIR)/soundQueries.o $(C_BUILDDIR)/collision.o $(C_BUILDDIR)/oam.O3.o : $(C_BUILDDIR)/%.o : $(C_SUBDIR)/%.c Makefile
 	@$(CPP) -MMD -MT $@ $(CPPFLAGS) $< -o $(C_BUILDDIR)/$*.i
 	$(BIN_DIR)/./$(PREFIX)gcc -mcpu=arm7tdmi $(RING_FAST_MODE) -mthumb-interwork $(RING_FAST_OPT) -fwrapv -fno-toplevel-reorder -fno-strict-aliasing -ffreestanding -std=gnu89 -Wa,--defsym,MKSC_RING=1 -x cpp-output -c $(C_BUILDDIR)/$*.i -o $@
 endif

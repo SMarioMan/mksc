@@ -76,7 +76,7 @@ for count in a.players:
             rows += [(3000, 0, 512), (3015, 0, 0)]
         inputs = a.results / (name + '.csv')
         inputs.write_text(''.join(f'{f},{i},{k:x}\n' for f, i, k in sorted(rows)))
-        proc = subprocess.run([str(a.runner), '--ring', '--ring-quantum', '2048',
+        proc = subprocess.run([str(a.runner), '--ring', '--no-gbp', '--ring-quantum', '2048',
             '--rom', str(a.rom), '--bios', str(a.bios), '--players', str(count),
             '--frames', '3250', '--input', str(inputs), '--dump', '0x06004000',
             '--dump-words', str(len(tiles) // 4), '--keys-address', hex(0x05000000 + offset),

@@ -757,6 +757,10 @@ _080020FA:
 	cmp r0, #0
 	beq _0800210C
 	cmp r0, #2
+.ifdef MKSC_RING
+	beq _0800210C
+	cmp r0, #3
+.endif
 	bne _08002150
 _0800210C:
 	movs r6, #0
@@ -1576,7 +1580,11 @@ _08002768: @ jump table
 _08002780:
 	adds r0, r6, #0
 	adds r1, r4, #0
+.ifdef MKSC_RING
+	bl ring_chooseMultiPakMode
+.else
 	bl spm_chooseModeAndClass
+.endif
 	cmp r0, #0
 	beq _080027F4
 	ldr r0, [r6, #0x10]
@@ -21192,6 +21200,11 @@ _0800C408:
 sub_0800C420: @ 0x0800C420
 	str r6, [sp, #0x1c]
 _0800C422:
+.ifdef MKSC_RING
+	mov r0, r8
+	ldr r1, [sp, #0x1c]
+	bl ring_updateNativeBattleRetro
+.endif
 	mov r0, r8
 	bl spm_loadOtherGfx
 	cmp r0, #0

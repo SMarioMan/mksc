@@ -20,6 +20,8 @@ p.add_argument("--music-restoration-ips", type=Path,
                help="Optional supplied Music Restore IPS: re-import its samples and instruments into data/restored-audio")
 p.add_argument("--audio-freq", type=int, choices=(10512, 15768, 18157, 21024), default=None,
                help="Audio mixer output rate when --music-restoration is enabled (default: 21024)")
+p.add_argument("--unlock-all", action="store_true",
+               help="Unlock all Special and Extra (SNES) cups by default even on a fresh save")
 a = p.parse_args()
 if a.music_restoration_ips:
     a.music_restoration_ips = a.music_restoration_ips.resolve()
@@ -37,7 +39,7 @@ elif a.music_restoration:
     audio_hash = hashlib.sha256((root / 'data/restored-audio/samples.bin').read_bytes()).hexdigest()
 else:
     audio_hash = "original"
-configuration = f"{int(a.boot_ring)}:{a.music}:{a.sunset_art}:{audio_hash}:{audio_freq}"
+configuration = f"{int(a.boot_ring)}:{a.music}:{a.sunset_art}:{audio_hash}:{audio_freq}:{int(bool(a.unlock_all))}"
 stamp = out / 'ring-options.txt'
 if not stamp.exists() or stamp.read_text() != configuration:
     for obj in out.rglob('*.o'):
@@ -47,7 +49,7 @@ if not stamp.exists() or stamp.read_text() != configuration:
 link = (root / 'ld_script.ld').read_text()
 # Native decompression scratch extends beyond the frame heap. Put counters
 # above the last native global (0x0203EC8C), outside all graphics scratch.
-link = link.replace('        gMenuState = .; . += 4;', '        gMenuState = .; . += 4;\n        . = 0x3ED00;\n        ring_audioTiming = .; . += 64;\n        ring_audioDmaOverride = .; . += 4;\n        ring_audioMenuStarts = .; . += 44;\n        . = 0x3ED80;\n        src/ringSessionState.o(.bss);\n        src/ringSessionState.o(COMMON);\n        src/ringMap.O3.o(.bss);\n        src/ringMap.O3.o(COMMON);\n        ASSERT(. <= 0x40000, "Audio counters exceed external RAM");')
+link = link.replace('        gMenuState = .; . += 4;', '        gMenuState = .; . += 4;\n        . = 0x3EC90;\n        ring_audioTiming = .; . += 64;\n        ring_audioDmaOverride = .; . += 4;\n        ring_audioMenuStarts = .; . += 44;\n        . = 0x3ED00;\n        src/ringSessionState.o(.bss);\n        src/ringSessionState.o(COMMON);\n        src/ringColor.o(.bss);\n        src/ringColor.o(COMMON);\n        src/ringMap.O3.o(.bss);\n        src/ringMap.O3.o(COMMON);\n        ASSERT(. <= 0x40000, "Audio counters exceed external RAM");')
 if a.code_padding:
     link = link.replace('        asm/crt0.o(.text);',
                         '        asm/crt0.o(.text);\n        . += %d;' % a.code_padding)
@@ -59,6 +61,8 @@ link = link.replace('        src/vcount.o(COMMON);', '''        src/vcount.o(COM
         ASSERT(. < 0x7500, "Ring state overlaps the system stack reserve");''')
 link = link.replace('        data/characterTiles.o(.rodata*);', '''        data/characterTiles.o(.rodata*);
         src/ringLink.o(.text);
+        src/ringColor.o(.text);
+        src/ringColor.o(.rodata*);
         src/ringTarget.O3.o(.text);
         src/ringProjection.O3.o(.text);
         src/ringProjection.O3.o(.rodata*);
@@ -100,4 +104,4 @@ subprocess.run(['make', 'tools', 'libraries'], cwd=root, check=True)
 if a.music_restoration_ips:
     subprocess.run(['make', f'-j{a.jobs}'], cwd=root, check=True)
     subprocess.run(['python3', 'tools/ring/restore_audio_assets.py', '--patch', str(a.music_restoration_ips), '--output', str(root / 'data/restored-audio')], cwd=root, check=True)
-subprocess.run(['make', 'RING=1', f'RING_MUSIC_RESTORE={int(bool(a.music_restoration))}', f'RING_AUDIO_FREQ={audio_freq}', f'RING_BOOT={int(a.boot_ring)}', f'RING_MUSIC={a.music}', f'RING_SUNSET_ART={a.sunset_art}', f'-j{a.jobs}', 'mksc-ring.gba', 'mksc-ring.sym'], cwd=root, check=True)
+subprocess.run(['make', 'RING=1', f'RING_MUSIC_RESTORE={int(bool(a.music_restoration))}', f'RING_AUDIO_FREQ={audio_freq}', f'RING_BOOT={int(a.boot_ring)}', f'RING_MUSIC={a.music}', f'RING_SUNSET_ART={a.sunset_art}', f'RING_UNLOCK_ALL={int(bool(a.unlock_all))}', f'-j{a.jobs}', 'mksc-ring.gba', 'mksc-ring.sym'], cwd=root, check=True)

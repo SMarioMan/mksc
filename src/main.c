@@ -9,6 +9,7 @@
 
 #ifdef MKSC_RING
 #include "dmaQueue.h"
+#include "ringColor.h"
 #define KEY_SLOTS 8
 #else
 #define KEY_SLOTS 4
@@ -76,6 +77,9 @@ void AgbMain(void)
     sio2_sMPlayerId.field_16 = 0;
     sio2_stop();
     irq_enableIme();
+#ifdef MKSC_RING
+    ring_detectHardwareColorProfile();
+#endif
 #if defined(MKSC_RING) && MKSC_RING_BOOT
     sceneState->sceneMainFunc = ring_main;
 #else
@@ -114,11 +118,14 @@ static inline void main_publishGraphics(void)
     oam_dmaCopyToHw();
     oam_reset();
     dmaq_process(dmaq_getVBlankDmaQueue());
-    pltt_copyBufferToHw();
 #ifdef MKSC_RING
-    ring_publishIdentityPalette();
-#endif
     map_copyBuffersToHw();
+    pltt_copyBufferToHw();
+    ring_publishIdentityPalette();
+#else
+    pltt_copyBufferToHw();
+    map_copyBuffersToHw();
+#endif
 }
 
 #ifdef MKSC_RING
@@ -436,6 +443,7 @@ void main_restoreVBlankCheckFlag(bool32 value)
 void main_frameProc(void)
 {
 #ifdef MKSC_RING
+    pltt_prepareHwBuffer();
     if (ring_active())
     {
         ring_profileRender();
@@ -450,6 +458,10 @@ void main_frameProc(void)
     else
 #endif
     {
+#ifdef MKSC_RING
+        if (ring_showRaceIdentity())
+            ring_prepareIdentityGraphics();
+#endif
         do
         {
             sFrameCounter = 0;

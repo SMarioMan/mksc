@@ -24049,6 +24049,10 @@ _0805DE34: .4byte 0x00000BEC
 
 	thumb_func_start sub_805DE38
 sub_805DE38: @ 0x0805DE38
+.ifdef MKSC_UNLOCK_ALL
+	movs r0, #0
+	bx lr
+.endif
 	lsls r0, r0, #0x18
 	lsrs r0, r0, #0x18
 	lsls r1, r1, #0x18
@@ -24074,6 +24078,10 @@ _0805DE64: .4byte 0x00000BEC
 
 	thumb_func_start sub_805DE68
 sub_805DE68: @ 0x0805DE68
+.ifdef MKSC_UNLOCK_ALL
+	movs r0, #0
+	bx lr
+.endif
 	lsls r0, r0, #0x18
 	lsrs r0, r0, #0x18
 	ldr r1, _0805DE80 @ =0x02032B80

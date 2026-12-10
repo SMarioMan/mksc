@@ -29,6 +29,10 @@ extern u32 sRenderStart;
 extern u32 sTickEpochFrame, sTickEpochRound;
 extern bool32 sTickEpochStarted;
 extern bool32 sBalloonArtReady;
+extern u8 sRingSpecialLockMask;
+extern u16 sRingExtraLockMask;
+extern u8 sMultiPakBattleRetro;
+extern u8 sMultiPakCountOverride;
 
 extern u16 ring_identityBackup[24][64], ring_identityTiles[24];
 extern u32 ring_identityAllocated, ring_identityOverflows, ring_identityNative8bpp;

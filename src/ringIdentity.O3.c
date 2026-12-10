@@ -316,8 +316,11 @@ void ring_publishIdentityPalette(void)
     palette = (vu16*)OBJ_PLTT;
     /* Nonzero multiples of 16 are opaque for these 8-bpp sprites, and remain
      * transparent for every native 4-bpp sprite. Wheel/kart colors stay native. */
-    for (index = 0; index < 8; index++) palette[(index + 1) * 16] = colors[index];
-    palette[144] = 0x7FFF; palette[160] = 0;
+    {
+        extern u16 ring_mapColor(u16 rgb555);
+        for (index = 0; index < 8; index++) palette[(index + 1) * 16] = ring_mapColor(colors[index]);
+        palette[144] = ring_mapColor(0x7FFF); palette[160] = 0;
+    }
     pltt_setDirtyFlag(TRUE);
     elapsed = REG_VCOUNT;
     if (elapsed < started) elapsed += 228;

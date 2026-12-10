@@ -33,6 +33,10 @@ u32 sRenderStart;
 u32 sTickEpochFrame, sTickEpochRound;
 bool32 sTickEpochStarted;
 bool32 sBalloonArtReady;
+u8 sRingSpecialLockMask;
+u16 sRingExtraLockMask;
+u8 sMultiPakBattleRetro;
+u8 sMultiPakCountOverride;
 #endif
 
 /* Surface samples at the eight authored Battle markers, for validation. */

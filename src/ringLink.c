@@ -19,6 +19,7 @@
 #include "menuQueries.h"
 #include "ringSessionState.h"
 #include "songs.h"
+#include "dmaQueue.h"
 
 /* Serial transport owns timer 2 only. Audio owns timers 0/1; stock cable
  * transports keep timer 3. All software IDs travel through the cable. */
@@ -141,7 +142,8 @@ int ring_sharedMusicActive(void)
 }
 int ring_sharedMusicMuted(void)
 {
-    return sRing.enabled && sRing.count && sRing.id != 0;
+    return (sRing.enabled && sRing.count && sRing.id != 0) ||
+           (!sRing.enabled && sio2_isConnected() && sio2_sMPlayerId.mPlayerId != 0);
 }
 /* The stock mixer dedicates players 1/2 to the local engine/voice and
  * players 3/4 to remote racers. Keeping only local channels lets eight
@@ -1194,6 +1196,73 @@ bool32 ring_exchange(void)
     return sRing.failed;
 }
 
+static bool32 ring_exchangeWord(u16 localWord, u16* outWords)
+{
+    u32 i;
+    if (!sRing.enabled || sRing.failed) return FALSE;
+    sRing.barrierWaiting = TRUE;
+    REG_IME = 0;
+    sRing.barrierWaiting = FALSE;
+    sRing.complete = FALSE;
+    sRing.requested = TRUE;
+    sRing.ownReturned = FALSE;
+    if (!sRing.monitor)
+    {
+        sRing.staged[sRing.id] = localWord & 0x1FFF;
+        sRing.seen |= 1 << sRing.id;
+        sRing.readySeen |= 1 << sRing.id;
+    }
+    sRing.frameStarted = FALSE;
+    sRing.startVideoFrame = gSceneState.field14;
+    if (sRing.count)
+    {
+        if (sRing.monitor) enqueue(packet(MAP_READY, 0, sRing.sequence, sRing.id));
+        else enqueue(packet(READY, sRing.id, sRing.sequence, sRing.staged[sRing.id]));
+    }
+    REG_IME = 1;
+    do
+    {
+        if (!sRing.inFlight && !(REG_TM2CNT_H & 0x80))
+            poll();
+        ring_serviceAudio();
+        if (gSceneState.field14 - sRing.startVideoFrame >= (sRing.frameStarted ? 30 : 180))
+        {
+            sRing.timeouts++;
+            ring_captureDiag(sRing.frameStarted ? RING_FAIL_COMMIT_TIMEOUT : RING_FAIL_EXCHANGE_TIMEOUT, 0);
+            sRing.failed = TRUE;
+        }
+        waitForLinkInterrupt();
+    } while (!sRing.complete && !sRing.failed);
+    if (sRing.failed) return FALSE;
+    for (i = 0; i < sRing.count; i++) outWords[i] = sRing.committed[i];
+    return TRUE;
+}
+
+/* Exchange each racer's 18-bit save lock mask (3-bit Special Cup + 15-bit Extra
+ * Cups) in two barrier rounds and compute the bitwise AND (= union of unlocks),
+ * matching stock Multi-Pak's sub_8013B38 / sub_8013FA0 / sub_8013FF0 rules. */
+static bool32 ring_syncUnlocks(void)
+{
+    extern u32 sub_805DE68(u32 cc);
+    extern u32 sub_805DE38(u32 cup, u32 cc);
+    u16 words[8];
+    u32 localMask = 0, sharedLo = 0x1FFF, sharedHi = 0x1F, sharedMask;
+    u32 cup, cc, i;
+    for (cc = 0; cc < 3; cc++)
+        if (sub_805DE68(cc)) localMask |= 1U << cc;
+    for (cup = 0; cup < 5; cup++)
+        for (cc = 0; cc < 3; cc++)
+            if (sub_805DE38(cup, cc)) localMask |= 1U << (3 + cup * 3 + cc);
+    if (!ring_exchangeWord((u16)(localMask & 0x1FFF), words)) return FALSE;
+    for (i = 0; i < sRing.count; i++) sharedLo &= words[i];
+    if (!ring_exchangeWord((u16)((localMask >> 13) & 0x1F), words)) return FALSE;
+    for (i = 0; i < sRing.count; i++) sharedHi &= words[i];
+    sharedMask = sharedLo | (sharedHi << 13);
+    sRingSpecialLockMask = (u8)(sharedMask & 7);
+    sRingExtraLockMask = (u16)((sharedMask >> 3) & 0x7FFF);
+    return TRUE;
+}
+
 const u16 ring_playerColors[8] = { 0x001F, 0x03E0, 0x03FF, 0x7C1F, 0x7C00, 0x021F, 0x7FE0, 0x5014 };
 
 /* Virtual identity tiles are mapped to unused OBJ memory at publication. */
@@ -1213,11 +1282,17 @@ static const u16 sBalloonCells[8][4] = {
     {1,0x80D7,0x01FC,0x47EC},{1,0x80D7,0x01FC,0x57ED},
     {1,0x80D7,0x01FC,0x67EE},{1,0x80D7,0x01FC,0x77EF}
 };
+static bool32 ring_isMultiPakBattle(void)
+{
+    return !sRing.enabled && sio2_isConnected() &&
+           gSceneState.sceneMainFunc == race_main &&
+           (gSceneState.raceState.curRaceStateUnknown & 0x800);
+}
 const u16* ring_balloonCell(Driver* driver)
 {
     extern const u16 _0807B534[];
     unsigned id = driver->playerId;
-    return sRing.enabled && id < 8 ? sBalloonCells[id] : _0807B534;
+    return (sRing.enabled || ring_isMultiPakBattle()) && id < 8 ? sBalloonCells[id] : _0807B534;
 }
 static const u16 sBalloonHudCells[8][4] = {
     {1,0x8000,0,0x03F0},{1,0x8000,0,0x13F1},
@@ -1229,15 +1304,21 @@ const u16* ring_balloonHudCell(unsigned id)
 {
     extern const u16 _0807B9A8[];
     if (sRing.enabled && id < 4) id = sBattleHudIds[id];
-    return sRing.enabled && id < 8 ? sBalloonHudCells[id] : _0807B9A8;
+    return (sRing.enabled || ring_isMultiPakBattle()) && id < 8 ? sBalloonHudCells[id] : _0807B9A8;
 }
 bool32 ring_showRaceIdentity(void)
 {
-    return sRing.enabled && sRing.inGame;
+    return (sRing.enabled && sRing.inGame) || ring_isMultiPakBattle();
 }
 u32 ring_identityWanted(void)
 {
-    u32 players = (1 << (sGame == GP_MODE ? 8 : sRing.count)) - 1;
+    u32 players;
+    if (ring_isMultiPakBattle())
+    {
+        players = (1U << sio2_sMPlayerId.playerCount) - 1;
+        return (players << 8) | (players << 16);
+    }
+    players = (1U << (sGame == GP_MODE ? 8 : sRing.count)) - 1;
     return players | (sBattle ? players << 8 : 0) | players << 16;
 }
 
@@ -1900,13 +1981,15 @@ const u16* ring_nativePlayerPalette(const u16* original)
 
 const u32* ring_nativeCountLabel(const u32* original)
 {
-    if (!sNativeMenuContext) return original;
+    if (!sNativeMenuContext)
+        return sMultiPakCountOverride >= 2 && sMultiPakCountOverride < 4 ? _080D8EBC[sMultiPakCountOverride].tiles : original;
     return sRing.count <= 4 ? _080D8EBC[sRing.count - 1].tiles : (const u32*)sNativeMenuExtras->countLabel;
 }
 
 const u16* ring_nativeCountPalette(const u16* original)
 {
-    if (!sNativeMenuContext) return original;
+    if (!sNativeMenuContext)
+        return sMultiPakCountOverride >= 2 && sMultiPakCountOverride < 4 ? _080D8EBC[sMultiPakCountOverride].palette : original;
     return sRing.count <= 4 ? _080D8EBC[sRing.count - 1].palette : sNativeMenuExtras->countPalette;
 }
 
@@ -2004,16 +2087,7 @@ void ring_nativeMenuFrame(void)
     sNativeHostKeys[2] = gKeyRepeatTriggerBuf[0];
     sNativeHostKeysSaved = TRUE;
     if (sNativeCourseMenu)
-    {
-        if (sNativeCourseMenu->gamemode == GAMEMODE_BATTLE &&
-            (gKeyTriggerBuf[0] & (L_BUTTON | R_BUTTON)))
-        {
-            ring_switchNativeBattlePage(sNativeCourseMenu);
-            gKeyTriggerBuf[0] &= ~(L_BUTTON | R_BUTTON);
-            gKeyRepeatTriggerBuf[0] &= ~(L_BUTTON | R_BUTTON);
-        }
         return;
-    }
     held = gKeyBuf[ring_viewPlayerId()];
     localTrigger = gKeyTriggerBuf[ring_viewPlayerId()];
     readyBefore = sNativeCharactersReady;
@@ -2128,7 +2202,10 @@ void ring_publishNativeMenuPalette(void)
 {
     unsigned color;
     if (!sRing.enabled || sRing.count <= 4 || !sNativeCharacterMenu || !sNativeMenuExtras->extendedCursorReady) return;
-    for (color = 0; color < 14; color++) ((vu16*)OBJ_PLTT)[(color + 1) * 16] = sExtraCursorPalette[color];
+    {
+        extern u16 ring_mapColor(u16 rgb555);
+        for (color = 0; color < 14; color++) ((vu16*)OBJ_PLTT)[(color + 1) * 16] = ring_mapColor(sExtraCursorPalette[color]);
+    }
     pltt_setDirtyFlag(TRUE);
 }
 
@@ -2303,6 +2380,22 @@ static int ring_chooseNativeCharacters(u8* characters, int mode, int engine)
 
 /* The stock engine page owns its original art, animations and selection
  * logic. Its local presentation context never contains ring player arrays. */
+bool32 ring_chooseMultiPakMode(SpmState* menu, int resume)
+{
+    extern bool32 spm_chooseModeAndClass(SpmState*, int resume);
+    s32 savedLastPlayer = menu->lastPlayer;
+    bool32 accepted;
+    if (savedLastPlayer >= 2)
+    {
+        sMultiPakCountOverride = (u8)savedLastPlayer;
+        menu->lastPlayer = 1;
+    }
+    accepted = spm_chooseModeAndClass(menu, resume);
+    menu->lastPlayer = savedLastPlayer;
+    sMultiPakCountOverride = 0;
+    return accepted;
+}
+
 static int ring_chooseNativeMode(int* mode, int* engine, bool32 chooseMode)
 {
     extern bool32 spm_chooseModeAndClass(SpmState*, int resume);
@@ -2351,36 +2444,95 @@ static int ring_chooseNativeMode(int* mode, int* engine, bool32 chooseMode)
     return TRUE;
 }
 
-/* Resolve the existing Battle thumbnail/palette widgets against the active
- * set. Outside the ring course page this remains the stock GBA lookup. */
+/* Resolve Battle thumbnail/palette widgets and Multi-Pak Battle race launch
+ * against the active GBA/SNES Battle set. */
 u32 ring_nativeBattleTrack(int arena)
 {
     extern const u32 gBattleCup[4];
-    if (sNativeCourseMenu && sNativeCourseMenu->gamemode == GAMEMODE_BATTLE &&
-        sNativeCourseMenu->trackPage) return track_getRetroBattleTrack(arena);
+    SpmState* menu = sNativeCourseMenu ? sNativeCourseMenu : *(SpmState**)0x0203EBE8;
+    if (menu && menu->gamemode == GAMEMODE_BATTLE && menu->trackPage)
+        return track_getRetroBattleTrack(arena);
     return gBattleCup[arena];
 }
 
 void ring_switchNativeBattlePage(SpmState* menu)
 {
     volatile u32* previewPhase = (volatile u32*)0x0203EBFC;
-    if (menu != sNativeCourseMenu || menu->gamemode != GAMEMODE_BATTLE) return;
+    if (!menu || menu->gamemode != GAMEMODE_BATTLE || !menu->canSelectRetro) return;
     menu->trackPage ^= 1;
+    if (menu != sNativeCourseMenu) sMultiPakBattleRetro = menu->trackPage;
     m4aSongNumStart(0x93);
+    /* Swap the native EXTRA / NORMAL badge tile at OBJ tile 0x050 (0x06010A00),
+     * matching _0800B8BE in Race Cup Select. */
+    dmaq_enqueue(dmaq_getVBlankDmaQueue(),
+                 (const void*)(menu->trackPage ? 0x02018000 : 0x02017C00),
+                 (void*)0x06010A00,
+                 0x80000100);
     /* Schedule the same two-phase preview reload as a native cursor move.
      * State 2 loads graphics, then state 1 publishes graphics and palette.
      * Calling the loader while idle (state 0) does not reload anything. */
     *previewPhase = 2;
 }
 
+/* Called at _0800C422 inside spm_chooseCourse for both Ring Link and Multi-Pak
+ * Link. Handles Battle L/R toggling and renders the native [L]/[R] + EXTRA /
+ * NORMAL prompt when Retro Battle is unlocked (menu->canSelectRetro != 0). */
+void ring_updateNativeBattleRetro(SpmState* menu, int state)
+{
+    extern u16 gKeyTriggerBuf[8], gKeyRepeatTriggerBuf[8];
+    extern const u16 _080C9010[];
+    extern const u16 _080C902C[];
+    extern Vec2s16 _080D9654;
+    extern Vec2s16 _080D9658;
+    if (!menu || menu->gamemode != GAMEMODE_BATTLE) return;
+    if (!menu->canSelectRetro)
+    {
+        menu->trackPage = 0;
+        if (menu != sNativeCourseMenu) sMultiPakBattleRetro = 0;
+        return;
+    }
+    if (state == 5)
+    {
+        if (gKeyTriggerBuf[0] & (L_BUTTON | R_BUTTON))
+        {
+            ring_switchNativeBattlePage(menu);
+            gKeyTriggerBuf[0] &= ~(L_BUTTON | R_BUTTON);
+            gKeyRepeatTriggerBuf[0] &= ~(L_BUTTON | R_BUTTON);
+        }
+        if ((*(u32*)((u8*)menu + 0x4C) & 0x2F) <= 0x1F)
+            oam_renderCellData(_080C9010, &_080D9654, 0, 0, 0, 0);
+        oam_renderCellData(_080C902C, &_080D9658, 0, 0, 0, 0);
+    }
+}
+
 bool32 ring_unlockNativeMenu(SpmState* menu)
 {
-    u32 i;
+    u32 cup, cc, i;
     if (menu != sNativeCourseMenu) return FALSE;
-    /* Native tables hold lock bits, rather than availability bits. Ring
-     * play exposes all twenty courses in either set, independent of saves. */
-    for (i = 0; i < 34; i++) menu->unlockedTracksTable[i] = 0;
-    menu->canSelectRetro = 1;
+    /* Native tables hold lock bits (1 = locked, 0 = unlocked). Mirror stock
+     * Multi-Pak _080020CC using the 2-8 player union computed by ring_syncUnlocks. */
+    for (i = 0; i < 30; i++) menu->unlockedTracksTable[i] = 0;
+    for (cc = 0; cc < 3; cc++)
+        menu->unlockedTracksTable[30 + cc] = (sRingSpecialLockMask >> cc) & 1;
+    menu->unlockedTracksTable[33] = (sRingSpecialLockMask == 7) ? 1 : 0;
+    if (menu->gamemode == GAMEMODE_GP || menu->gamemode == GAMEMODE_VS ||
+        menu->gamemode == GAMEMODE_BATTLE)
+    {
+        for (cc = 0; cc < 3; cc++)
+            menu->unlockedTracksTable[12 + cc] = (sRingSpecialLockMask >> cc) & 1;
+        for (cup = 0; cup < 5; cup++)
+            for (cc = 0; cc < 3; cc++)
+                menu->unlockedTracksTable[15 + cup * 3 + cc] =
+                    (sRingExtraLockMask >> (cup * 3 + cc)) & 1;
+    }
+    for (cc = 0; cc < 3; cc++)
+        if ((sRingSpecialLockMask >> cc) & 1)
+            for (cup = 0; cup < 5; cup++)
+                menu->unlockedTracksTable[15 + cup * 3 + cc] = 1;
+    menu->canSelectRetro = 0;
+    for (i = 15; i < 30; i++)
+        if (menu->unlockedTracksTable[i] == 0)
+            menu->canSelectRetro = 1;
     return TRUE;
 }
 
@@ -2405,13 +2557,14 @@ static int ring_chooseNativeCourse(int mode, int engine, int character,
     menu->character = character;
     menu->cup = mode == BATTLE_MODE ? 0 : *course / 4;
     menu->track = mode == BATTLE_MODE ? *course : *course % 4;
+    sNativeCourseMenu = menu;
+    ring_unlockNativeMenu(menu);
+    if (!menu->canSelectRetro) *retro = 0;
     menu->trackPage = *retro;
     menu->reenteringLinkMenu = 1;
     menu->suppressConnectionCheck = 1;
     sub_8002E08(menu, menu->cup);
     sub_8002E50(menu, menu->track);
-    sNativeCourseMenu = menu;
-    ring_unlockNativeMenu(menu);
     scene_setVBlankFunc(sub_8001DDC);
     vcount_reset();
     vcount_register(79, sub_800C680);
@@ -2531,6 +2684,7 @@ bool32 ring_main(void)
         }
     }
     if (sRing.failed) goto lost;
+    if (!ring_syncUnlocks()) goto lost;
 connected:
     ring_diag.stage = RING_STAGE_MENU;
 #ifndef MKSC_RING_MUSIC_SHARED
