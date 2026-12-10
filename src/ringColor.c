@@ -60,17 +60,7 @@ static const u8 sEncGBP[257] = {
     31,
 };
 
-/* Official Game Boy Player recognition palette (128 bytes at 0x05000000). */
-static const u8 sGbpLogoPalette[128] = {
-    0xDF, 0xFF, 0x0C, 0x64, 0x0C, 0xE4, 0x2D, 0xE4, 0x4E, 0x64, 0x4E, 0xE4, 0x6E, 0xE4, 0xAF, 0x68,
-    0xB0, 0xE8, 0xD0, 0x68, 0xF0, 0x68, 0x11, 0x69, 0x11, 0xE9, 0x32, 0x6D, 0x32, 0xED, 0x73, 0xED,
-    0x93, 0x6D, 0x94, 0xED, 0xB4, 0x6D, 0xD5, 0xF1, 0xF5, 0x71, 0xF6, 0xF1, 0x16, 0x72, 0x57, 0x72,
-    0x57, 0xF6, 0x78, 0x76, 0x78, 0xF6, 0x99, 0xF6, 0xB9, 0xF6, 0xD9, 0x76, 0xDA, 0xF6, 0x1B, 0x7B,
-    0x1B, 0xFB, 0x3C, 0xFB, 0x5C, 0x7B, 0x7D, 0x7B, 0x7D, 0xFF, 0x9D, 0x7F, 0xBE, 0x7F, 0xFF, 0x7F,
-    0x2D, 0x64, 0x8E, 0x64, 0x8F, 0xE8, 0xF1, 0xE8, 0x52, 0x6D, 0x73, 0x6D, 0xB4, 0xF1, 0x16, 0xF2,
-    0x37, 0x72, 0x98, 0x76, 0xFA, 0x7A, 0xFA, 0xFA, 0x5C, 0xFB, 0xBE, 0xFF, 0xDE, 0x7F, 0xFF, 0xFF,
-    0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
-};
+#include "ringGbpLogo.h"
 
 /* SWI 0x0D (GetBiosChecksum): returns 0xBAAE187F on GBA/SP/Micro/GBP and
  * 0xBAAE1880 on Nintendo DS / DS Lite GBA mode. */
@@ -85,10 +75,23 @@ void ring_detectHardwareColorProfile(void)
 {
     u32 i;
     bool32 gbp = FALSE;
-    u16 savedDispcnt = REG_DISPCNT;
-    u16 savedIme = REG_IME;
-    u16 savedIe = REG_IE;
-    u16 savedDispstat = REG_DISPSTAT;
+    u16 savedDispcnt, savedBg0cnt, savedBldcnt, savedMosaic;
+    u16 savedIme, savedIe, savedDispstat;
+
+    /* Nintendo DS / DS Lite cannot be a Game Boy Player; skip the GBP splash. */
+    if (ring_getBiosChecksum() == 0xBAAE1880)
+    {
+        ring_colorProfile = RING_COLOR_DS;
+        return;
+    }
+
+    savedDispcnt = REG_DISPCNT;
+    savedBg0cnt = REG_BG0CNT;
+    savedBldcnt = REG_BLDCNT;
+    savedMosaic = REG_MOSAIC;
+    savedIme = REG_IME;
+    savedIe = REG_IE;
+    savedDispstat = REG_DISPSTAT;
 
     REG_DISPCNT = DISPCNT_FORCED_BLANK;
     REG_IME = 0;
@@ -96,14 +99,24 @@ void ring_detectHardwareColorProfile(void)
     REG_IE |= IRQ_MASK_VBLANK;
     REG_IME = 1;
 
-    /* Populate the GBP detection signature in BG palette + VRAM 0x06008000..0x0600BFFF
-     * (uint16_t vram[0x4000], 0x4000 bytes). The trailing word 0xC588E3DC produces the
-     * exact MurmurHash3 0xEEDA6963 checked by mGBA GBASIOPlayerCheckScreen. */
+    /* Render the official 240x160 44-color Game Boy Player logo in Mode 0 (BG0,
+     * 8bpp, char base 2 = 0x06008000, screen base 0 = 0x06000000). This displays
+     * the exact rendered RGB555 frame required by real Game Boy Player hardware
+     * (Start-Up Disc & GBI) while matching mGBA's VRAM hash (0xEEDA6963). */
+    CpuFastFill(0, (void*)VRAM, 0x800);
     CpuFastFill(0, (void*)(VRAM + 0x8000), 0x4000);
-    *(vu32*)(VRAM + 0xBFFC) = 0xC588E3DC;
+    LZ77UnCompVram((const u32*)sGbpLogoTilesLz, (void*)VRAM);
+    LZ77UnCompVram((const u32*)sGbpLogoPixelsLz, (void*)(VRAM + 0x8000));
     CpuCopy16(sGbpLogoPalette, (void*)PLTT, sizeof(sGbpLogoPalette));
 
-    for (i = 0; i < 6; i++)
+    REG_BG0CNT = 0x0088;
+    REG_BG0HOFS = 0;
+    REG_BG0VOFS = 0;
+    REG_BLDCNT = 0;
+    REG_MOSAIC = 0;
+    REG_DISPCNT = DISPCNT_MODE_0 | DISPCNT_BG0_ON;
+
+    for (i = 0; i < 45; i++)
     {
         VBlankIntrWait();
         if (((~REG_KEYINPUT) & 0x00F0) == 0x00F0)
@@ -113,24 +126,24 @@ void ring_detectHardwareColorProfile(void)
         }
     }
 
-    /* Clear signature immediately so GBP releases its temporary key callback
-     * on the next VBlank before any title input is sampled. */
+    /* Blank and clear logo immediately so GBP / mGBA releases its temporary
+     * key callback on the next VBlank before any title input is sampled. */
+    REG_DISPCNT = DISPCNT_FORCED_BLANK;
+    CpuFastFill(0, (void*)VRAM, 0x800);
     CpuFastFill(0, (void*)(VRAM + 0x8000), 0x4000);
     CpuFastFill(0, (void*)PLTT, sizeof(sGbpLogoPalette));
     VBlankIntrWait();
 
     REG_IME = 0;
+    REG_BG0CNT = savedBg0cnt;
+    REG_BLDCNT = savedBldcnt;
+    REG_MOSAIC = savedMosaic;
     REG_DISPSTAT = savedDispstat;
     REG_IE = savedIe;
     REG_DISPCNT = savedDispcnt;
     REG_IME = savedIme;
 
-    if (gbp)
-        ring_colorProfile = RING_COLOR_GBP;
-    else if (ring_getBiosChecksum() == 0xBAAE1880)
-        ring_colorProfile = RING_COLOR_DS;
-    else
-        ring_colorProfile = RING_COLOR_AGB;
+    ring_colorProfile = gbp ? RING_COLOR_GBP : RING_COLOR_AGB;
 }
 
 /* Non-negative row-sum-1 shift-add matrices guarantee 0 <= ro, go, bo <= 256
