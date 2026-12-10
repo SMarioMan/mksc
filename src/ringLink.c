@@ -1699,116 +1699,138 @@ static void nativeLabelSetPixel(u8* tiles, int width, int x, int y, int color)
     tiles[at] = (tiles[at] & ~(15 << shift)) | color << shift;
 }
 
-/* New digits preserve the stock label's border, lettering and background.
- * Only the unavailable player/count numeral is replaced. Literal LZ blocks
- * let the original menu loaders consume the generated art without overrides. */
-/* Draw at the native pixel sizes, with consistent stems and rounded corners.
- * Resampling the connection-screen 5x7 font made the menu numerals uneven. */
-static const u8 sPlayerNumerals[4][14] = {
-    {0x7F,0xFF,0xE0,0xE0,0xE0,0xFC,0xFE,0x07,0x07,0x07,0xE7,0xE7,0x7E,0x3C},
-    {0x3C,0x7E,0xE0,0xE0,0xE0,0xFC,0xFE,0xE7,0xE7,0xE7,0xE7,0xE7,0x7E,0x3C},
-    {0xFF,0xFF,0x07,0x07,0x0E,0x0E,0x1C,0x1C,0x38,0x38,0x38,0x38,0x38,0x38},
-    {0x3C,0x7E,0xE7,0xE7,0xE7,0x7E,0x3C,0x7E,0xE7,0xE7,0xE7,0xE7,0x7E,0x3C}
+/* Pixel-accurate P5-P8 numerals and RGB555 ramps matched to the stock P1-P4
+ * banners (white bold racing digits, no dark outline), count badges (vertical
+ * gradient with navy outline), and circular-inset character markers. */
+static const char sPlayerArt[4][14][12] = {
+    {
+        ".AAAAAAAAA.", ".AAAAAAAAA.", ".AAAAAAAAA.", ".AAA.......",
+        ".AAA.......", ".AAAAAAAAB.", ".AAAAAAAAAC", ".BBBCCCAAAC",
+        ".......AAAA", ".......AAAA", ".BB....AAAA", "AAAAC.BAAAB",
+        "BAAAAAAAAAB", ".CAAAAAAAC."
+    },
+    {
+        "..CAAAAAC..", ".BAAAAAAAB.", "BAAAABAAAAC", "AAAAC.CAAAB",
+        "AAAA.......", "AAAAAAAAAB.", "AAAAAAAAAA.", "AAAAC.BAAAA",
+        "AAA....AAAA", "AAA....AAAA", "AAA....AAAA", "AAAAB.BAAAA",
+        "BAAAAAAAAAB", ".CAAAAAAAC."
+    },
+    {
+        "AAAAAAAAAAA", "AAAAAAAAAAA", "AAAAAAAAAAA", ".......AAAA",
+        "......BAAAC", "......AAAA.", ".....BAAAC.", ".....AAAA..",
+        "....BAAAC..", "....AAAA...", "...BAAAC...", "...AAAA....",
+        "...AAAA....", "...AAAA...."
+    },
+    {
+        "..CAAAAAC..", ".BAAAAAAAB.", "BAAAABAAAAB", "AAAAC.CAAAA",
+        "AAAAC.CAAAA", ".BAAAAAAAB.", "..BAAAAAB..", ".BAAAAAAAB.",
+        "AAAAC.CAAAA", "AAAA...AAAA", "AAAA...AAAA", "AAAAB.BAAAA",
+        "BAAAAAAAAAB", ".CAAAAAAAC."
+    }
 };
-static const u8 sCountNumerals[4][10] = {
-    {0x3F,0x3F,0x30,0x3E,0x3F,0x03,0x03,0x33,0x3E,0x1C},
-    {0x1E,0x3E,0x30,0x30,0x3E,0x3F,0x33,0x33,0x3F,0x1E},
-    {0x3F,0x3F,0x03,0x06,0x06,0x0C,0x0C,0x18,0x18,0x18},
-    {0x1E,0x3F,0x33,0x33,0x1E,0x1E,0x33,0x33,0x3F,0x1E}
+
+static const u16 sPlayerPalettes[4][6] = {
+    {0x7FFF,0x7F99,0x7E8D,0x7560,0x54E0,0x3480},
+    {0x7FFF,0x679F,0x32BF,0x01BF,0x0117,0x008E},
+    {0x7FFF,0x7FFA,0x77CE,0x5AE0,0x4200,0x2920},
+    {0x7FFF,0x7F5D,0x7DF7,0x74B2,0x546C,0x3427}
+};
+
+static const char sCountArt[4][12][11] = {
+    {
+        ".DFFFFFFFE", ".F1111111F", ".F1111111F", ".F222FFFFF",
+        ".F222222FE", ".F3333333F", ".DFFFF333F", "..DFFF444F",
+        ".F555F555F", ".F6666666F", ".DF77777FE", "..DFFFFFE."
+    },
+    {
+        "..DFFFFFE.", ".DF11111FE", ".F1111111F", ".F222FF22F",
+        ".F222FFFFD", ".F333333FE", ".F333F333F", ".F444F444F",
+        ".F555F555F", ".F6666666F", ".DF77777FE", "..DFFFFFE."
+    },
+    {
+        "DFFFFFFFFF", "F11111111F", "F11111111F", "F222FF222F",
+        "DFFFFF222F", ".....F333F", "....F333FD", "....F444F.",
+        "...F555FD.", "...F666F..", "...F777F..", "...EFFFF.."
+    },
+    {
+        "..DFFFFFE.", ".DF11111FE", ".F1111111F", ".F222F222F",
+        ".DF22222FE", "..F33333F.", ".DF33333FE", ".F444F444F",
+        ".F555F555F", ".F6666666F", ".DF77777FE", "..DFFFFFE."
+    }
+};
+
+static const u16 sCountPalettes[4][7] = {
+    {0x7FFF,0x7FBC,0x7F57,0x7EF1,0x7E4A,0x7DA4,0x7520},
+    {0x7FFF,0x6FBF,0x575F,0x3AFF,0x1E7F,0x09FF,0x017D},
+    {0x7FFF,0x7FFC,0x7FF7,0x7BF0,0x73A8,0x6742,0x5AC0},
+    {0x7FFF,0x7F9E,0x7F1C,0x7E7A,0x7DB7,0x7914,0x7091}
+};
+
+static const char sMarkerArt[4][9][11] = {
+    {
+        "..666666..", ".56111165.", "5561111655", "5561166655",
+        "5561111655", "5566611655", "5561111655", ".56111165.",
+        "..666666.."
+    },
+    {
+        "..666666..", ".56111165.", "5561111655", "5561166555",
+        "5561111655", "5561661655", "5561111655", ".56111165.",
+        "..666666.."
+    },
+    {
+        "..666666..", ".56111165.", "5561111655", "5566611655",
+        "5556116555", "5556116555", "5556116555", ".55611655.",
+        "..566665.."
+    },
+    {
+        "..666666..", ".56111165.", "5561661655", "5561111655",
+        "5566116655", "5561111655", "5561661655", ".56111165.",
+        "..666666.."
+    }
 };
 
 static void nativeLabelNumber(u8* tiles, int width, int number)
 {
-    u16 raster[18];
-    u16* rows = raster + 2;
-    int row, col;
-    int player = width == 64;
-    int left = player ? 39 : 7;
-    int top = player ? 2 : 3;
-    int height = player ? 14 : 10;
-    int background = player ? 13 : 12;
-    /* The stock 4 extends through x=48 and its outline through x=49.
-     * Erase the whole numeral; retain the diagonal bevel at x=47+y. */
-    for (row = player ? 1 : 2; row < (player ? 16 : 14); row++)
+    int row, col, idx = number - 5;
+    if (width == 64)
     {
-        int right = player ? (row < 3 ? 47 + row : 50) : 16;
-        for (col = player ? 37 : 6; col < right; col++)
-            nativeLabelSetPixel(tiles, width, col, row, background);
+        for (row = 0; row < 14; row++)
+            for (col = 0; col < 11; col++)
+            {
+                char c = sPlayerArt[idx][row][col];
+                int color = c == 'A' ? 10 : c == 'B' ? 11 : c == 'C' ? 12 : 13;
+                nativeLabelSetPixel(tiles, 64, 38 + col, 2 + row, color);
+            }
     }
-    /* Neighbour tests use native-size row masks, avoiding resampling and
-     * software divides while the menu audio queue is active. */
-    for (row = 0; row < 18; row++) raster[row] = 0;
-    for (row = 0; row < height; row++)
+    else
     {
-        u32 bits = player ? sPlayerNumerals[number - 5][row] :
-            sCountNumerals[number - 5][row] << (row < 4 ? 0 : row < 7 ? 1 : 2);
-        for (col = 0; col < 8; col++)
-            if (bits & (128 >> col)) rows[row] |= 1 << (col + 1);
-    }
-    /* Match the native numeral's dark outline, inner shadow and highlight. */
-    for (row = -1; row <= height; row++)
-    {
-        u32 neighbours = rows[row - 1] | rows[row] | rows[row + 1];
-        u32 outline = neighbours | neighbours << 1 | neighbours >> 1;
-        u32 shadow = rows[row - 1] << 1;
-        int ink = player ? 10 : 1 + row * 6 / (height - 1);
-        for (col = -1; col <= 8; col++)
+        for (row = 0; row < 12; row++)
         {
-            u32 pixel = 1 << (col + 1);
-            if (left + col >= (player ? 48 : 16) || top + row >= 16) continue;
-            if (outline & pixel) nativeLabelSetPixel(tiles, width, left + col, top + row, player ? 12 : 15);
-            if (shadow & pixel) nativeLabelSetPixel(tiles, width, left + col, top + row, player ? 11 : 14);
-            if (rows[row] & pixel) nativeLabelSetPixel(tiles, width, left + col, top + row, ink);
+            /* Clear the stock 4's rightmost serif pixels without touching '-P'. */
+            if (row < 5 || row > 8) nativeLabelSetPixel(tiles, 32, 16, 2 + row, 12);
+            for (col = 0; col < 10; col++)
+            {
+                char c = sCountArt[idx][row][col];
+                int color = (c >= '1' && c <= '7') ? c - '0' :
+                            c == 'D' ? 13 : c == 'E' ? 14 : c == 'F' ? 15 : 12;
+                nativeLabelSetPixel(tiles, 32, 6 + col, 2 + row, color);
+            }
         }
     }
 }
 
-/* The original marker has a shaded halo outside its white numeral.
- * Replace the complete halo, rather than leaving lines from the old 1. */
+/* Preserve the native square frame and circular badge while stamping the
+ * P5-P8 chunky bold white numeral and 1-pixel dark outline. */
 static void nativeMarkerNumber(u8* marker, int digit)
 {
-    static const u8 glyphs[4][7] = {
-        {0x3E,0x30,0x3C,0x06,0x06,0x36,0x1C},
-        {0x1C,0x30,0x3C,0x36,0x36,0x36,0x1C},
-        {0x3E,0x3E,0x06,0x0C,0x0C,0x18,0x18},
-        {0x1C,0x36,0x36,0x1C,0x36,0x36,0x1C}
-    };
-    u16 raster[11];
-    u16* rows = raster + 2;
-    int row, col;
-    for (row = 0; row < 11; row++) raster[row] = 0;
-    for (row = 0; row < 7; row++)
-        for (col = 0; col < 6; col++)
-            if (glyphs[digit - 5][row] & (32 >> col)) rows[row] |= 1 << (col + 2);
-    for (row = -1; row < 8; row++)
-    {
-        u32 neighbours = rows[row - 1] | rows[row] | rows[row + 1];
-        u32 outline = neighbours | neighbours << 1 | neighbours >> 1;
-        u32 halo = outline | outline << 1 | outline >> 1;
-        for (col = -2; col < 8; col++)
+    int row, col, idx = digit - 5;
+    for (row = 0; row < 9; row++)
+        for (col = 0; col < 10; col++)
         {
-            u32 bit = 1 << (col + 2);
-            int color = rows[row] & bit ? 1 : outline & bit ? 6 : halo & bit ? 5 : 4;
-            nativeLabelSetPixel(marker, 16, 5 + col, 4 + row, color);
+            char c = sMarkerArt[idx][row][col];
+            int color = c == '1' ? 1 : c == '6' ? 6 : c == '5' ? 5 : 4;
+            nativeLabelSetPixel(marker, 16, 3 + col, 3 + row, color);
         }
-    }
-}
-
-static void nativeTintPalette(const u16* source, u16* output, u16 color, int limit)
-{
-    int i;
-    for (i = 0; i < 16; i++)
-    {
-        u32 r = source[i] & 31, g = source[i] >> 5 & 31, b = source[i] >> 10 & 31;
-        u32 low = r < g ? r : g, high = r > g ? r : g;
-        if (i >= limit) { output[i] = source[i]; continue; }
-        if (b < low) low = b;
-        if (b > high) high = b;
-        r = low + (high - low) * (color & 31) / 31;
-        g = low + (high - low) * (color >> 5 & 31) / 31;
-        b = low + (high - low) * (color >> 10 & 31) / 31;
-        output[i] = r | g << 5 | b << 10;
-    }
 }
 
 static void nativeLabelCompress(const u8* tiles, int bytes, u8* output)
@@ -1826,25 +1848,27 @@ static void nativeLabelCompress(const u8* tiles, int bytes, u8* output)
 static void ring_initNativeLabels(SpmState* menu)
 {
     u32 raw[128];
+    int i;
     sNativeMenuContext = menu;
     sNativeMenuExtras = frmheap_calloc(&gSceneState.raceState.frameHeap, 1, sizeof(NativeMenuExtras));
     if (ring_viewPlayerId() >= 4)
     {
+        int slot = ring_viewPlayerId() - 4;
         LZ77UnCompWram(_080D8E9C[3].tiles, raw);
         nativeLabelNumber((u8*)raw, 64, ring_viewPlayerId() + 1);
         nativeLabelCompress((u8*)raw, 512, sNativeMenuExtras->playerLabel);
-        nativeTintPalette(_080D8E9C[3].palette, sNativeMenuExtras->playerPalette,
-                          ring_playerColors[ring_viewPlayerId()], 16);
+        for (i = 0; i < 10; i++) sNativeMenuExtras->playerPalette[i] = _080D8E9C[3].palette[i];
+        for (i = 0; i < 6; i++) sNativeMenuExtras->playerPalette[10 + i] = sPlayerPalettes[slot][i];
     }
     if (sRing.count > 4)
     {
+        int slot = sRing.count - 5;
         LZ77UnCompWram(_080D8EBC[3].tiles, raw);
         nativeLabelNumber((u8*)raw, 32, sRing.count);
         nativeLabelCompress((u8*)raw, 256, sNativeMenuExtras->countLabel);
-        nativeTintPalette(_080D8EBC[3].palette, sNativeMenuExtras->countPalette,
-                          ring_playerColors[sRing.count - 1], 10);
+        for (i = 0; i < 16; i++) sNativeMenuExtras->countPalette[i] = _080D8EBC[3].palette[i];
+        for (i = 0; i < 7; i++) sNativeMenuExtras->countPalette[1 + i] = sCountPalettes[slot][i];
     }
-
 }
 
 /* Native pages intentionally share their state and graphics cache. Resetting
@@ -2093,15 +2117,13 @@ static unsigned ring_animatedNativeCharacter(unsigned id)
 /* Native 4-bpp sprites never display palette-zero entries. Reserve those
  * entries for the extra 8-bpp cursors instead of borrowing animated portrait
  * colors. Each triple preserves the native highlight/body/shadow contrast. */
-#define CURSOR_RGB(r,g,b) ((r) | ((g) << 5) | ((b) << 10))
 static const u16 sExtraCursorPalette[14] = {
-    CURSOR_RGB(20,20,31),CURSOR_RGB(8,8,27),CURSOR_RGB(2,2,16),
-    CURSOR_RGB(31,25,20),CURSOR_RGB(27,17,8),CURSOR_RGB(16,9,2),
-    CURSOR_RGB(20,31,31),CURSOR_RGB(8,27,27),CURSOR_RGB(2,16,16),
-    CURSOR_RGB(27,20,27),CURSOR_RGB(20,8,20),CURSOR_RGB(11,2,11),
+    0x7F75,0x79A4,0x4082,
+    0x573F,0x09DF,0x00B1,
+    0x7FF6,0x6300,0x3160,
+    0x7EFD,0x78F3,0x444A,
     0x7FFF,0
 };
-#undef CURSOR_RGB
 void ring_publishNativeMenuPalette(void)
 {
     unsigned color;
@@ -2147,6 +2169,27 @@ bool32 ring_drawNativeCharacterCursor(SpmState* menu, int slot, int x, int y)
                 offset = pixel - 1024;
             }
             output[pixel] = lookup[(source[offset / 2] >> ((offset & 1) * 4)) & 15];
+        }
+        if (ring_viewPlayerId() >= 4)
+        {
+            static const char cursorDigits[4][7][7] = {
+                {"666666","611116","616666","611116","666616","611116","666666"},
+                {"666666","611116","616666","611116","616616","611116","666666"},
+                {"666666","611116","666616","666166","661666","661666","666666"},
+                {"666666","611116","616616","611116","616616","611116","666666"}
+            };
+            static const u8 cornerPos[4][3] = { {1,2,7}, {1,8,7}, {0,2,2}, {1,8,2} };
+            u32 slotIdx = ring_viewPlayerId() - 4;
+            u8 dark = 48 + slotIdx * 48;
+            u32 r, c;
+            for (r = 0; r < 7; r++)
+                for (c = 0; c < 6; c++)
+                {
+                    u32 px = cornerPos[slotIdx][1] + c;
+                    u32 py = cornerPos[slotIdx][2] + r;
+                    u32 dst = cornerPos[slotIdx][0] * 256 + ((py / 8) * 2 + (px / 8)) * 64 + (py & 7) * 8 + (px & 7);
+                    output[dst] = cursorDigits[slotIdx][r][c] == '1' ? 208 : dark;
+                }
         }
         CpuCopy16(output, (void*)0x06017800, sizeof(sNativeMenuExtras->extendedCursorTiles));
         sNativeMenuExtras->extendedCursorReady = TRUE;
