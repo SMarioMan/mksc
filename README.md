@@ -21,10 +21,12 @@ This README is entirely human-generated.
 - Includes optional patches to boot directly to the ring-mode link and change the music mixing to avoid redundant sounds and limit volume across systems; useful for hosting multiplayer instances on a single PC.
 - Re-enables retro SNES battle tracks hidden in the game's files. Press L or R on the Battle map select screen to switch.
 - Restores pre-existing players 5-8 Battle Mode spawn locations (they were missing direction-facing info).
-- Integrates Antimattur's [60fps patch](https://romhack.ing/database/content/entry/xlruT_gHReWVM1HtQL3Lmg/mario-kart-super-circuit-60-fps-patch).
+- Integrates Antimattur's [60fps patch](https://www.romhacking.net/hacks/9230/).
+- Integrates RunTheCoins' [Music Restoration](https://www.romhacking.net/hacks/6774/) mod for high quality music samples.
 - Restores the [original Sunset Wilds Shy Guys](https://tcrf.net/Mario_Kart:_Super_Circuit#Graphics_Changes).
 - Enables Grand Prix mode for more than 2 players, so any remaining slots can be filled by CPUs.
 - Supports a ninth console, which is used to display a full-screen mini-map of player positions.
+- Supports custom, adaptive aspect ratios using my [mGBA mod](https://github.com/SMarioMan/mgba/tree/tokenring), inspired by an equivalent enhancement in the Mario Kart: Super Circuit [recomp project](https://github.com/mstan/MarioKartSuperCircuitRecomp).
 - Makes Battle Mode balloons match player color, like other Mario Kart games, instead of all balloons being red.
 - Adds a [`Dockerfile`](Dockerfile) for easy generation of builds and patchfiles to release.
 - Attaches many optional features to compile-time flags.
@@ -34,6 +36,7 @@ This README is entirely human-generated.
   - Pre-computes certain functions into lookup tables.
   - Adds fast paths to several expensive functions.
   - Rewrites camera projection arithmetic for speed.
+  - Rewrites the audio mixer to be more efficient.
   - Improves network timings.
   - Sprite drawing optimizations, palette extensions, etc. to support the large number of sprites needed to support 8-player Balloon Battles.
   - All changes (should) preserve identical stock game logic.
@@ -48,6 +51,7 @@ This README is entirely human-generated.
 - Boot: Boot directly to the Ring Link menu instead of the title screen. Useful for hosting LAN parties with this game.
 - Shared: Custom audio mixing optimized for multiple GBAs coming out of one set of speakers. Deduplicates audio across instances and reduces volume levels for many sounds. Useful when emulating for LAN parties.
 - Japanese Sunset: Restore the original Shy Guys in Sunset Wilds.
+- Music Restoration: Use the original, higher quality sound samples at double the frequency, for less compressed sounding music.
 
 
 ## Note
@@ -57,9 +61,5 @@ It is not produced or revised for direct human consumption.
 
 ## TODO
 
-- Several player 5-8 graphics are shoddy, AI-generated standees. These assets for players 5-8 (badges, markers, tabs, etc.) need to be arted by a human to match the original style of the equivalent players 1-4 assets.
-- The spacing in "RING LINK" on the main menu is not spaced properly
 - The results screens can be a bit jarring, so some work on the flow should be done.
-- Enhancement: Custom aspect ratio support would aid in displaying the game on PC screens. Look at [MarioKartSuperCircuitRecomp](https://github.com/mstan/MarioKartSuperCircuitRecomp) for reference, while preserving both hardware GBA and emulator compatibility.
 - Enhancement: it may be possible to expand Single-Pak multiplayer to support all courses. If we are lucky, even 8-player ring links could be possible.
-- (Testing): See if we can claw back enough performance to use the high-quality audio samples provided in another mod: https://www.romhacking.net/hacks/6774/
