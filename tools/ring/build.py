@@ -77,6 +77,8 @@ link = link.replace('        data/characterTiles.o(.rodata*);', '''        data/
         src/ringTimeTrial.o(.rodata*);
         src/ringBattleAi.o(.text);
         src/ringBattleAi.o(.rodata*);
+        src/ringGhostArchive.o(.text);
+        src/ringGhostArchive.o(.rodata*);
         src/ringMirror.o(.text);
         src/ringMirror.o(.rodata*);
         src/ringSinglePak.o(.text);

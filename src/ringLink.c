@@ -263,11 +263,21 @@ static void ring_updateSharedMusic(void)
     if ((!sBattle && finished >= state->driverCount - 1) || (sBattle && alive <= 1)) return;
     fast = sBattle ? 0 : fast || sSharedFinalLap;
     music = sBattle ? 18 : track_getRaceMusic(state);
-    if (music == SONG_COURSE_RAINBOW_INTRO) music = SONG_COURSE_RAINBOW;
     /* Native timers belong to every racer, including CPUs. Star takes
      * priority over lightning until the last protected racer loses it. */
     effect = ring_raceEffectMusic(state);
     if (effect) music = effect;
+    if (music == SONG_COURSE_RAINBOW_INTRO)
+    {
+        if (sSharedSong == 0)
+        {
+            MPlayStart(gMPlayTable[0].info, gSongTable[SONG_COURSE_RAINBOW_INTRO].header);
+            sSharedSong = SONG_COURSE_RAINBOW_INTRO;
+            sSharedFinalLap = 0;
+            return;
+        }
+        music = SONG_COURSE_RAINBOW;
+    }
     if (gMPlayTable[0].info->songHeader == gSongTable[19].header &&
         (gMPlayTable[0].info->status & MUSICPLAYER_STATUS_TRACK)) return;
     if (sSharedSong != music || sSharedFinalLap != fast)

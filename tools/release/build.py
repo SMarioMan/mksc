@@ -46,6 +46,12 @@ def main():
     if hashlib.sha1(base).hexdigest() != STOCK_SHA1:
         parser.error('Expected the original US ROM, SHA-1 ' + STOCK_SHA1)
 
+    # Retail EU (AMKP) is byte-identical to US (AMKE) except 0xAF ('E'->'P') and 0xBD header complement.
+    eu_base_arr = bytearray(base)
+    eu_base_arr[0xAF] = ord('P')
+    eu_base_arr[0xBD] = (-(sum(eu_base_arr[0xA0:0xBD]) + 0x19)) & 0xFF
+    eu_base = bytes(eu_base_arr)
+
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     if any(output.iterdir()):
@@ -89,14 +95,25 @@ def main():
             if digest(reconstructed) != expected:
                 raise RuntimeError('BPS SHA-256 differs: ' + name)
             (stage / (name + '.bps')).write_bytes(patch)
+
+            # Also emit EU (AMKP) BPS1 patch targeting the identical Definitive ROM.
+            eu_patch = create_bps(eu_base, target)
+            eu_reconstructed = apply_bps(eu_base, eu_patch)
+            if eu_reconstructed != target:
+                raise RuntimeError('EU BPS reconstruction differs: ' + name)
+            verify_no_rom_leak(eu_patch, eu_base, min_run=32)
+            (stage / (name + '-eu.bps')).write_bytes(eu_patch)
+
             variants[name] = {
                 **options,
                 'bytes': len(target),
                 'sha256': expected,
                 'bps_bytes': len(patch),
                 'bps_sha256': digest(patch),
+                'eu_bps_bytes': len(eu_patch),
+                'eu_bps_sha256': digest(eu_patch),
             }
-            print('VERIFIED BPS', name, len(patch), 'bytes', expected, flush=True)
+            print('VERIFIED BPS (US+EU)', name, len(patch), '/', len(eu_patch), 'bytes', expected, flush=True)
 
         run('stock', ['make', '-j' + str(args.jobs)])
         if (work / 'mksc.gba').read_bytes() != base:
