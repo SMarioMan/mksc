@@ -21,7 +21,9 @@ p.add_argument("--music-restoration-ips", type=Path,
 p.add_argument("--audio-freq", type=int, choices=(10512, 15768, 18157, 21024), default=None,
                help="Audio mixer output rate when --music-restoration is enabled (default: 21024)")
 p.add_argument("--unlock-all", action="store_true",
-               help="Unlock all Special and Extra (SNES) cups by default even on a fresh save")
+               help="Unlock all Special, Extra (SNES), Retro Battle, and Mirror modes by default even on a fresh save")
+p.add_argument("--region", choices=("us", "eu"), default="us",
+               help="Target ROM region header (us=AMKE, eu=AMKP; EU retail ROM is byte-identical to US except game code & header checksum)")
 a = p.parse_args()
 if a.music_restoration_ips:
     a.music_restoration_ips = a.music_restoration_ips.resolve()
@@ -109,4 +111,5 @@ subprocess.run(['make', 'tools', 'libraries'], cwd=root, check=True)
 if a.music_restoration_ips:
     subprocess.run(['make', f'-j{a.jobs}'], cwd=root, check=True)
     subprocess.run(['python3', 'tools/ring/restore_audio_assets.py', '--patch', str(a.music_restoration_ips), '--output', str(root / 'data/restored-audio')], cwd=root, check=True)
-subprocess.run(['make', 'RING=1', f'RING_MUSIC_RESTORE={int(bool(a.music_restoration))}', f'RING_AUDIO_FREQ={audio_freq}', f'RING_BOOT={int(a.boot_ring)}', f'RING_MUSIC={a.music}', f'RING_SUNSET_ART={a.sunset_art}', f'RING_UNLOCK_ALL={int(bool(a.unlock_all))}', f'-j{a.jobs}', 'mksc-ring.gba', 'mksc-ring.sym'], cwd=root, check=True)
+game_code = 'AMKP' if a.region == 'eu' else 'AMKE'
+subprocess.run(['make', 'RING=1', f'GAME_CODE={game_code}', f'RING_MUSIC_RESTORE={int(bool(a.music_restoration))}', f'RING_AUDIO_FREQ={audio_freq}', f'RING_BOOT={int(a.boot_ring)}', f'RING_MUSIC={a.music}', f'RING_SUNSET_ART={a.sunset_art}', f'RING_UNLOCK_ALL={int(bool(a.unlock_all))}', f'-j{a.jobs}', 'mksc-ring.gba', 'mksc-ring.sym'], cwd=root, check=True)
