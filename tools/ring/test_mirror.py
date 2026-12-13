@@ -59,18 +59,18 @@ def main():
     # Common intro -> Title -> 1P/2P -> CHOOSE A GAME -> MARIO GP -> CHOOSE A CLASS
     base = []
     press(base, 420, 0x008)  # Start past title intro
-    press(base, 540, 0x001)  # A on Title -> 1P/2P menu
-    press(base, 620, 0x001)  # A on 1P -> CHOOSE A GAME
-    press(base, 720, 0x001)  # A on MARIO GP -> CHOOSE A CLASS
+    press(base, 540, 0x008)  # Start to open Title menu (handles 100% title screen too)
+    press(base, 660, 0x001)  # A on 1P -> CHOOSE A GAME
+    press(base, 920, 0x001)  # A on MARIO GP -> CHOOSE A CLASS
 
     with tempfile.TemporaryDirectory() as td:
         td_path = Path(td)
         # 1. Capture CC Select screen with 4th MIRROR medallion highlighted (Down x3)
         menu_ev = list(base)
-        press(menu_ev, 820, 0x080)  # Down -> 100cc
-        press(menu_ev, 860, 0x080)  # Down -> 150cc
-        press(menu_ev, 900, 0x080)  # Down -> MIRROR
-        val_menu, img_menu = run_capture(a.runner, a.bios, a.rom, menu_ev, 950, mirror_addr, td_path / 'cc')
+        press(menu_ev, 1040, 0x080) # Down -> 100cc
+        press(menu_ev, 1080, 0x080) # Down -> 150cc
+        press(menu_ev, 1120, 0x080) # Down -> MIRROR
+        val_menu, img_menu = run_capture(a.runner, a.bios, a.rom, menu_ev, 1170, mirror_addr, td_path / 'cc')
         assert (val_menu & 0xFF) == 0, 'gRingMirrorMode should still be 0 before confirming MIRROR'
         if a.out_dir:
             a.out_dir.mkdir(parents=True, exist_ok=True)
@@ -78,28 +78,28 @@ def main():
 
         # 2. Confirm MIRROR -> Character (Mario) -> Cup (Mushroom) -> OK? -> Peach Circuit
         mirror_ev = list(menu_ev)
-        press(mirror_ev, 950, 0x001)  # A on MIRROR
-        press(mirror_ev, 1080, 0x001) # A on Mario
-        press(mirror_ev, 1200, 0x001) # A on OK
-        press(mirror_ev, 1460, 0x001) # A on Mushroom Cup
-        press(mirror_ev, 1580, 0x001) # A on OK
-        press(mirror_ev, 1700, 0x001) # A on OK? -> load Peach Circuit
-        val_mir, img_mir = run_capture(a.runner, a.bios, a.rom, mirror_ev, 2300, mirror_addr, td_path / 'mir')
+        press(mirror_ev, 1170, 0x001) # A on MIRROR
+        press(mirror_ev, 1300, 0x001) # A on Mario
+        press(mirror_ev, 1420, 0x001) # A on OK
+        press(mirror_ev, 1680, 0x001) # A on Mushroom Cup
+        press(mirror_ev, 1800, 0x001) # A on OK
+        press(mirror_ev, 1920, 0x001) # A on OK? -> load Peach Circuit
+        val_mir, img_mir = run_capture(a.runner, a.bios, a.rom, mirror_ev, 2780, mirror_addr, td_path / 'mir')
         assert (val_mir & 0xFF) == 1, f'Expected gRingMirrorMode==1 after selecting MIRROR, got {val_mir & 0xFF}'
         if a.out_dir:
             img_mir.save(a.out_dir / 'mirror_race.png')
 
         # 3. Normal 150cc run (Down x2 + A) -> enter Peach Circuit for comparison
         norm_ev = list(base)
-        press(norm_ev, 820, 0x080)  # Down -> 100cc
-        press(norm_ev, 860, 0x080)  # Down -> 150cc
-        press(norm_ev, 950, 0x001)  # A on 150cc
-        press(norm_ev, 1080, 0x001) # A on Mario
-        press(norm_ev, 1200, 0x001) # A on OK
-        press(norm_ev, 1460, 0x001) # A on Mushroom Cup
-        press(norm_ev, 1580, 0x001) # A on OK
-        press(norm_ev, 1700, 0x001) # A on OK? -> load Peach Circuit
-        val_norm, img_norm = run_capture(a.runner, a.bios, a.rom, norm_ev, 2300, mirror_addr, td_path / 'norm')
+        press(norm_ev, 1040, 0x080) # Down -> 100cc
+        press(norm_ev, 1080, 0x080) # Down -> 150cc
+        press(norm_ev, 1170, 0x001) # A on 150cc
+        press(norm_ev, 1300, 0x001) # A on Mario
+        press(norm_ev, 1420, 0x001) # A on OK
+        press(norm_ev, 1680, 0x001) # A on Mushroom Cup
+        press(norm_ev, 1800, 0x001) # A on OK
+        press(norm_ev, 1920, 0x001) # A on OK? -> load Peach Circuit
+        val_norm, img_norm = run_capture(a.runner, a.bios, a.rom, norm_ev, 2780, mirror_addr, td_path / 'norm')
         assert (val_norm & 0xFF) == 0, f'Expected gRingMirrorMode==0 on 150cc, got {val_norm & 0xFF}'
         if a.out_dir:
             img_norm.save(a.out_dir / 'normal_150cc_race.png')

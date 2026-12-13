@@ -53,19 +53,19 @@ def main():
     # 1. Time Trial L+R+SELECT Quick-Restart
     ev_tt = []
     press(ev_tt, 0, 420, START, 8)
-    press(ev_tt, 0, 540, A, 8)     # Title -> menu
-    press(ev_tt, 0, 620, A, 8)     # Single Player
-    press(ev_tt, 0, 720, DOWN, 8)  # Time Trial
-    press(ev_tt, 0, 760, A, 8)     # Select Time Trial
-    press(ev_tt, 0, 900, A, 8)     # Select Mario
-    press(ev_tt, 0, 1020, A, 8)    # OK
-    press(ev_tt, 0, 1260, A, 8)    # Select Mushroom Cup
-    press(ev_tt, 0, 1380, A, 8)    # Select Peach Circuit
-    press(ev_tt, 0, 1500, A, 8)    # Select track
-    press(ev_tt, 0, 1620, A, 8)    # OK
-    press(ev_tt, 0, 1740, A, 8)    # Confirm -> enter race
-    press(ev_tt, 0, 2220, L | R | SELECT, 10)  # Quick-Restart!
-    d_tt = run_dump(a.runner, a.bios, a.rom, 2300, ev_tt, syms['gRingTtQuickRestartCount'], 1)
+    press(ev_tt, 0, 540, START, 8) # Title -> menu
+    press(ev_tt, 0, 660, A, 8)     # Single Player
+    press(ev_tt, 0, 920, DOWN, 8)  # Time Trial
+    press(ev_tt, 0, 970, A, 8)     # Select Time Trial -> submenu
+    press(ev_tt, 0, 1140, A, 8)    # Submenu: Time Trial
+    press(ev_tt, 0, 1300, A, 8)    # Select Mario
+    press(ev_tt, 0, 1420, A, 8)    # OK
+    press(ev_tt, 0, 1680, A, 8)    # Select Mushroom Cup
+    press(ev_tt, 0, 1800, A, 8)    # Select Peach Circuit
+    press(ev_tt, 0, 1920, A, 8)    # OK
+    press(ev_tt, 0, 2040, A, 8)    # Confirm -> enter race
+    press(ev_tt, 0, 2700, L | R | SELECT, 10)  # Quick-Restart!
+    d_tt = run_dump(a.runner, a.bios, a.rom, 2780, ev_tt, syms['gRingTtQuickRestartCount'], 1)
     restarts = d_tt[0][0] & 0xFF
     assert restarts == 1, f'Expected gRingTtQuickRestartCount==1 after L+R+SELECT, got {restarts}'
     print(f'PASS Time Trial Quick-Restart: gRingTtQuickRestartCount={restarts}')
@@ -73,17 +73,17 @@ def main():
     # 2. Quick Run SELECT Random/Shuffle Track Selection
     ev_qr = []
     press(ev_qr, 0, 420, START, 8)
-    press(ev_qr, 0, 540, A, 8)     # Title -> menu
-    press(ev_qr, 0, 620, A, 8)     # Single Player
-    press(ev_qr, 0, 720, DOWN, 8)  # Time Trial
-    press(ev_qr, 0, 760, DOWN, 8)  # Quick Run
-    press(ev_qr, 0, 800, A, 8)     # Select Quick Run
-    press(ev_qr, 0, 920, A, 8)     # 50cc
-    press(ev_qr, 0, 1060, A, 8)    # Mario
-    press(ev_qr, 0, 1180, A, 8)    # OK
-    press(ev_qr, 0, 1500, SELECT, 8)  # Random roll #1
-    press(ev_qr, 0, 1560, SELECT, 8)  # Random roll #2
-    d_qr = run_dump(a.runner, a.bios, a.rom, 1620, ev_qr, syms['gRingRandomRollCount'], 1)
+    press(ev_qr, 0, 540, START, 8) # Title -> menu
+    press(ev_qr, 0, 660, A, 8)     # Single Player
+    press(ev_qr, 0, 920, DOWN, 8)  # Time Trial
+    press(ev_qr, 0, 960, DOWN, 8)  # Quick Run
+    press(ev_qr, 0, 1010, A, 8)    # Select Quick Run
+    press(ev_qr, 0, 1140, A, 8)    # 50cc
+    press(ev_qr, 0, 1280, A, 8)    # Mario
+    press(ev_qr, 0, 1400, A, 8)    # OK
+    press(ev_qr, 0, 1840, SELECT, 8)  # Random roll #1
+    press(ev_qr, 0, 1900, SELECT, 8)  # Random roll #2
+    d_qr = run_dump(a.runner, a.bios, a.rom, 1960, ev_qr, syms['gRingRandomRollCount'], 1)
     rolls = d_qr[0][0]
     assert rolls == 2, f'Expected gRingRandomRollCount==2 after two SELECT presses, got {rolls}'
     print(f'PASS Random/Shuffle Track Selection: gRingRandomRollCount={rolls}')

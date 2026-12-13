@@ -66,25 +66,25 @@ def main():
         # 1. Single-Player Battle Mode (1 human + 3 CPU karts by default)
         ev = []
         press(ev, 0, 420, START)
-        press(ev, 0, 540, A)
-        press(ev, 0, 620, A)       # 1P -> CHOOSE A GAME (4 modes: GP, TT, QR, Battle)
-        press(ev, 0, 820, DOWN)    # TT
-        press(ev, 0, 855, DOWN)    # QR
-        press(ev, 0, 890, DOWN)    # Battle!
-        run_emu(a.runner, a.bios, a.rom, 1, 920, ev, screens=out_dir / 'b1p_menu')
+        press(ev, 0, 540, START)
+        press(ev, 0, 660, A)       # 1P -> CHOOSE A GAME (4 modes: GP, TT, QR, Battle)
+        press(ev, 0, 920, DOWN)    # TT
+        press(ev, 0, 955, DOWN)    # QR
+        press(ev, 0, 990, DOWN)    # Battle!
+        run_emu(a.runner, a.bios, a.rom, 1, 1020, ev, screens=out_dir / 'b1p_menu')
         Image.open(out_dir / 'b1p_menu-0.ppm').save(out_dir / 'battle_1p_menu.png')
 
-        press(ev, 0, 940, A)       # Confirm Battle -> skips CC -> Character Select
-        press(ev, 0, 1120, A)      # Mario
-        press(ev, 0, 1240, A)      # OK
-        press(ev, 0, 1500, A)      # Battle Course 1
-        press(ev, 0, 1620, A)      # OK -> enter Battle!
-        ev.append((2500, 0, A))
-        ev.append((3200, 0, 0))
+        press(ev, 0, 1040, A)      # Confirm Battle -> skips CC -> Character Select
+        press(ev, 0, 1220, A)      # Mario
+        press(ev, 0, 1340, A)      # OK
+        press(ev, 0, 1600, A)      # Battle Course 1
+        press(ev, 0, 1720, A)      # OK -> enter Battle!
+        ev.append((2600, 0, A))
+        ev.append((3300, 0, 0))
 
-        # Capture start positions around frame 2700 (countdown) and active positions at frame 3150
-        d0 = run_emu(a.runner, a.bios, a.rom, 1, 2700, ev, dump_addr=cpu_mask_addr, dump_words=1)
-        d1 = run_emu(a.runner, a.bios, a.rom, 1, 3150, ev, dump_addr=ai_ticks_addr, dump_words=1,
+        # Capture start positions around frame 2800 (countdown) and active positions at frame 3250
+        d0 = run_emu(a.runner, a.bios, a.rom, 1, 2800, ev, dump_addr=cpu_mask_addr, dump_words=1)
+        d1 = run_emu(a.runner, a.bios, a.rom, 1, 3250, ev, dump_addr=ai_ticks_addr, dump_words=1,
                      screens=out_dir / 'b1p_live')
         Image.open(out_dir / 'b1p_live-0.ppm').save(out_dir / 'battle_1p_live.png')
 
@@ -115,39 +115,39 @@ def main():
         press(ev2, 0, 812, RIGHT)   # Up to 4
         press(ev2, 0, 830, RIGHT)   # Up to 8
         press(ev2, 0, 860, B)       # Save & exit to Title
-        # P1: Title -> Multi -> Ring Link
-        press(ev2, 0, 1100, START)
-        press(ev2, 0, 1180, START)
-        press(ev2, 0, 1250, DOWN)
-        press(ev2, 0, 1275, A)
-        press(ev2, 0, 1320, DOWN)
+        # P1: Title -> Multi -> Ring Link (same 120f/100f gaps as P2)
+        press(ev2, 0, 1120, START)
+        press(ev2, 0, 1240, START)
         press(ev2, 0, 1340, DOWN)
         press(ev2, 0, 1365, A)
+        press(ev2, 0, 1410, DOWN)
+        press(ev2, 0, 1430, DOWN)
+        press(ev2, 0, 1455, A)
         # P2: Title -> Multi -> Ring Link (keeps default Off!)
         press(ev2, 1, 420, START)
-        press(ev2, 1, 500, START)
-        press(ev2, 1, 570, DOWN)
-        press(ev2, 1, 595, A)
+        press(ev2, 1, 540, START)
         press(ev2, 1, 640, DOWN)
-        press(ev2, 1, 660, DOWN)
-        press(ev2, 1, 685, A)
-        # P1 starts Ring Link -> Mode select (GP -> VS -> Battle) -> Char -> Course -> Battle!
-        press(ev2, 0, 1480, START)
-        press(ev2, 0, 1940, DOWN)   # VS -> Battle
-        press(ev2, 0, 2000, A)      # Confirm Battle
-        press(ev2, 1, 2240, RIGHT)  # P2 moves to Luigi
-        press(ev2, 0, 2280, A)      # P1 char (Mario)
-        press(ev2, 1, 2280, A)      # P2 char (Luigi)
-        press(ev2, 0, 2400, A)      # P1 OK
-        press(ev2, 1, 2400, A)      # P2 OK
-        press(ev2, 0, 2680, A)      # Battle Course 1
-        press(ev2, 0, 2800, A)      # Confirm -> Battle!
-        ev2.append((3500, 0, A))
-        ev2.append((3500, 1, A | LEFT))
-        ev2.append((4200, 0, 0))
-        ev2.append((4200, 1, 0))
+        press(ev2, 1, 665, A)
+        press(ev2, 1, 710, DOWN)
+        press(ev2, 1, 730, DOWN)
+        press(ev2, 1, 755, A)
+        # P1 starts Ring Link -> Mode select (VS -> Battle) -> Char -> Course -> Battle!
+        press(ev2, 0, 1620, START)
+        press(ev2, 0, 2100, DOWN)   # VS -> Battle
+        press(ev2, 0, 2160, A)      # Confirm Battle
+        press(ev2, 1, 2400, RIGHT)  # P2 moves to Luigi
+        press(ev2, 0, 2440, A)      # P1 char (Mario)
+        press(ev2, 1, 2440, A)      # P2 char (Luigi)
+        press(ev2, 0, 2560, A)      # P1 OK
+        press(ev2, 1, 2560, A)      # P2 OK
+        press(ev2, 0, 2840, A)      # Battle Course 1
+        press(ev2, 0, 2960, A)      # Confirm -> Battle!
+        ev2.append((3650, 0, A))
+        ev2.append((3650, 1, A | LEFT))
+        ev2.append((4350, 0, 0))
+        ev2.append((4350, 1, 0))
 
-        mp = run_emu(a.runner, a.bios, a.rom, 2, 4150, ev2, dump_addr=cpu_mask_addr, dump_words=2, ring=True)
+        mp = run_emu(a.runner, a.bios, a.rom, 2, 4300, ev2, dump_addr=cpu_mask_addr, dump_words=2, ring=True)
         p1, p2 = mp['nodes'][0], mp['nodes'][1]
         mask1, ticks1 = p1['dump'][0] & 0xFF, p1['dump'][1]
         mask2, ticks2 = p2['dump'][0] & 0xFF, p2['dump'][1]
