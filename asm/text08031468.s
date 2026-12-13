@@ -1092,6 +1092,14 @@ _08031E4A:
 	strh r0, [r1]
 	adds r1, #6
 	ldrh r0, [r2, #0xe]
+	.ifdef MKSC_RING
+	ldr r4, _08031ED8_mirror
+	ldrb r4, [r4]
+	cmp r4, #0
+	beq _08031E80_bg1
+	negs r0, r0
+_08031E80_bg1:
+	.endif
 	strh r0, [r1]
 	adds r3, #0x16
 	ldr r4, _08031EC0 @ =0x030021B0
@@ -1102,6 +1110,16 @@ _08031E4A:
 	strh r0, [r3]
 	ldr r1, _08031ED0 @ =0x04000018
 	ldrh r0, [r2, #0x12]
+	.ifdef MKSC_RING
+	push {r4}
+	ldr r4, _08031ED8_mirror
+	ldrb r4, [r4]
+	cmp r4, #0
+	beq _08031E96_bg2
+	negs r0, r0
+_08031E96_bg2:
+	pop {r4}
+	.endif
 	strh r0, [r1]
 	adds r3, #4
 	movs r1, #0
@@ -1111,6 +1129,16 @@ _08031E4A:
 	strh r0, [r3]
 	ldr r1, _08031ED4 @ =0x0400001C
 	ldrh r0, [r2, #0x16]
+	.ifdef MKSC_RING
+	push {r4}
+	ldr r4, _08031ED8_mirror
+	ldrb r4, [r4]
+	cmp r4, #0
+	beq _08031EAA_bg3
+	negs r0, r0
+_08031EAA_bg3:
+	pop {r4}
+	.endif
 	strh r0, [r1]
 	adds r3, #4
 	movs r1, #0
@@ -1131,6 +1159,9 @@ _08031EC8: .4byte 0x00007040
 _08031ECC: .4byte 0x04000050
 _08031ED0: .4byte 0x04000018
 _08031ED4: .4byte 0x0400001C
+	.ifdef MKSC_RING
+_08031ED8_mirror: .4byte gRingMirrorMode
+	.endif
 
 	thumb_func_start sub_8031ED8
 sub_8031ED8: @ 0x08031ED8

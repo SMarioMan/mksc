@@ -55177,6 +55177,15 @@ sub_804E7EC:
 	adds r0, #0x13
 	ldr r2, [r4]
 	asrs r2, r0
+	.ifdef MKSC_RING
+	ldr r1, _0804E8C0_mirror
+	ldrb r1, [r1]
+	cmp r1, #0
+	beq _0804E818_nomirror
+	movs r1, #63
+	subs r2, r1, r2
+_0804E818_nomirror:
+	.endif
 	adds r2, #0xa8
 	lsls r2, r2, #0x10
 	ldr r1, [r4, #4]
@@ -55267,6 +55276,9 @@ _0804E8B0: .4byte _080EE75C
 _0804E8B4: .4byte 0x030023A0
 _0804E8B8: .4byte _080EE74C
 _0804E8BC: .4byte 0x00000814
+	.ifdef MKSC_RING
+_0804E8C0_mirror: .4byte gRingMirrorMode
+	.endif
 
 	thumb_func_start sub_804E8C0
 sub_804E8C0: @ 0x0804E8C0

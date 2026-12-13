@@ -117,7 +117,24 @@ def main():
                 diff_flipped += abs(pm[0]-pf[0]) + abs(pm[1]-pf[1]) + abs(pm[2]-pf[2])
         print(f'Road pixel diff: vs_unflipped={diff_unflipped}, vs_hflipped={diff_flipped}')
         assert diff_flipped < diff_unflipped, 'Mirror Mode road is not horizontally flipped compared to 150cc!'
-        print('PASS Mirror Mode: 4th CC bar, gRingMirrorMode=1, and horizontally mirrored road verified!')
+
+        # 5. Verify bottom-right 64x64 HUD minimap is horizontally mirrored (x=176..239, y=96..159)
+        map_unflipped = 0
+        map_flipped = 0
+        for y in range(96, 158):
+            for dx in range(64):
+                pm = img_mir.getpixel((176 + dx, y))
+                pn = img_norm.getpixel((176 + dx, y))
+                pf = img_norm.getpixel((176 + 63 - dx, y))
+                # Focus on bright white minimap track pixels (R,G,B > 200)
+                wm = 1 if (pm[0] > 200 and pm[1] > 200 and pm[2] > 200) else 0
+                wn = 1 if (pn[0] > 200 and pn[1] > 200 and pn[2] > 200) else 0
+                wf = 1 if (pf[0] > 200 and pf[1] > 200 and pf[2] > 200) else 0
+                map_unflipped += abs(wm - wn)
+                map_flipped += abs(wm - wf)
+        print(f'Minimap track diff: vs_unflipped={map_unflipped}, vs_hflipped={map_flipped}')
+        assert map_flipped < map_unflipped // 2, 'Mirror Mode HUD minimap is not horizontally flipped!'
+        print('PASS Mirror Mode: 4th CC bar, gRingMirrorMode=1, mirrored road, and mirrored HUD minimap verified!')
 
 
 if __name__ == '__main__':

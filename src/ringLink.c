@@ -1385,7 +1385,12 @@ void sub_804E7EC(Driver* driver, int local)
         int scale = sub_8032D0C(&gSceneState.raceState) + 19;
         u32 id = driver->playerId;
         if (id >= (sGame == GP_MODE ? 8 : sRing.count)) return;
-        position.x = 168 + (driver->actor.posX >> scale);
+        {
+            extern u8 gRingMirrorMode;
+            int mx = driver->actor.posX >> scale;
+            if (gRingMirrorMode) mx = 63 - mx;
+            position.x = 168 + mx;
+        }
         position.y = 88 + (driver->actor.posY >> scale);
         cell[0] = 1;
         /* Native 8x8 marker: offset 4 plus its central pixels at 3/4.

@@ -44,15 +44,49 @@ static bool32 cacheCourseOverview(RaceState* state)
     return TRUE;
 }
 
+static u32 reverseNibbles(u32 w)
+{
+    u32 r = 0, i;
+    for (i = 0; i < 8; i++)
+        r = (r << 4) | ((w >> (i * 4)) & 0xF);
+    return r;
+}
+
+static void mirrorMapOverviewTiles(void)
+{
+    vu32* base = (vu32*)0x06002000;
+    u32 ty, tx, row;
+    for (ty = 0; ty < 8; ty++)
+    {
+        for (tx = 0; tx < 4; tx++)
+        {
+            vu32* left = base + (ty * 8 + tx) * 8;
+            vu32* right = base + (ty * 8 + (7 - tx)) * 8;
+            for (row = 0; row < 8; row++)
+            {
+                u32 w0 = left[row];
+                u32 w1 = right[row];
+                left[row] = reverseNibbles(w1);
+                right[row] = reverseNibbles(w0);
+            }
+        }
+    }
+}
+
 /* Called immediately after the stock HUD loader decompresses this course's
  * overview. A prior course's HUD cells survive heap resets, so they cannot
  * serve as evidence that the next overview has reached VRAM. */
 void ring_captureMapOverview(void)
 {
     extern bool32 ring_isMapDisplay(void);
-    if (!ring_isMapDisplay()) return;
-    if (!sMapCourseTiles && !cacheCourseOverview(&gSceneState.raceState))
-        sMapCaptureFailed = TRUE;
+    extern u8 gRingMirrorMode;
+    if (ring_isMapDisplay())
+    {
+        if (!sMapCourseTiles && !cacheCourseOverview(&gSceneState.raceState))
+            sMapCaptureFailed = TRUE;
+    }
+    if (gRingMirrorMode)
+        mirrorMapOverviewTiles();
 }
 
 /* Display the complete native course overview with one north-up affine
