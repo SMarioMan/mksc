@@ -28266,6 +28266,9 @@ singlelink_main: @ 0x0800FD18
 	subs r1, #4
 	ldr r0, _080100DC @ =_080AB63C
 	str r0, [r1]
+	.ifdef MKSC_RING
+	bl ringSinglePak_populateHandoff
+	.else
 	ldr r6, _080100E0 @ =0x0203788C
 	movs r4, #0
 	ldr r5, _080100E4 @ =gTrackDefTable
@@ -28303,6 +28306,7 @@ _0800FE1A:
 	adds r4, #1
 	cmp r4, #3
 	ble _0800FE1A
+	.endif
 	ldr r1, _080100F4 @ =0x06001000
 	movs r0, #0
 	bl map_setBufferDestination
@@ -29560,6 +29564,9 @@ _080108EC:
 	ldr r0, _08010A24 @ =0x8400D600
 	str r0, [r1, #8]
 	ldr r0, [r1, #8]
+	.ifdef MKSC_RING
+	bl ringSinglePak_patchChildEwram
+	.endif
 	ldr r1, _08010A28 @ =0x020020C8
 	movs r3, #0x96
 	lsls r3, r3, #3

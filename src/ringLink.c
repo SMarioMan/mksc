@@ -1604,6 +1604,16 @@ static void drawDiscoveryScreen(u32 packets, u32 ffWords, u32 lastTx, u32 lastRx
     p = ring_appendStr(p, " RX:");
     p = ring_appendHex(p, lastRx, 8);
     text(12, 116, line, 0x7FFF);
+    {
+        extern u8 gRingMbBootedCount;
+        if (gRingMbBootedCount)
+        {
+            p = ring_appendStr(line, "MB READY:");
+            p = ring_appendDec(p, gRingMbBootedCount, 1);
+            p = ring_appendStr(p, " - SWAP TO RING");
+            text(12, 128, line, 0x03E0);
+        }
+    }
     text(12, 140, "B BACK", 0x7FFF);
     sMenuReady = TRUE;
 }
@@ -2635,6 +2645,7 @@ bool32 ring_main(void)
     {
         u32 lastDrawFrame = gSceneState.field14;
         u32 lastRetryFrame = gSceneState.field14;
+        u32 lastMbProbeFrame = gSceneState.field14;
         u16 drawnSio = REG_SIOCNT;
         drawDiscoveryScreen(0, 0, 0, 0, drawnSio, sRing.owner, sRing.id);
         m4aSongNumStart(SONG_LINK);
@@ -2674,6 +2685,22 @@ bool32 ring_main(void)
                 else enqueue(packet(ANNOUNCE, 0, 0, ring_diag.consoleCount ? ring_diag.consoleCount : sRing.count));
             }
             poll();
+            /* Auto-detect cartless GBAs waiting in BIOS MultiBoot mode on a
+             * conventional AGB-005 cable and wave-boot them into ringBootloader. */
+            if (!sRing.owner && !ring_diag.goodWords && sRing.id == RING_INVALID && !sRing.monitor &&
+                gSceneState.field14 - lastMbProbeFrame >= 45)
+            {
+                extern u32 ringSinglePak_probeAndBoot(void);
+                u32 booted = ringSinglePak_probeAndBoot();
+                lastMbProbeFrame = gSceneState.field14;
+                start(FALSE);
+                if (booted)
+                {
+                    drawnSio = REG_SIOCNT;
+                    lastDrawFrame = gSceneState.field14;
+                    drawDiscoveryScreen(0, 0, 0, 0, drawnSio, 0, sRing.id);
+                }
+            }
             /* Never run DMA_FILL redraws once serial packets are moving: DMA3
              * halts the CPU for ~19k cycles and can delay slave SIO re-arming. */
             if (!sRing.owner && !sRing.packets && !sMenuReady &&

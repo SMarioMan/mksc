@@ -160,7 +160,7 @@ $(C_BUILDDIR)/ringLink.o: RING_FAST_OPT := -O2
 $(C_BUILDDIR)/ringTarget.O3.o $(C_BUILDDIR)/ringColor.o: RING_FAST_MODE := -marm
 # Ring renderer/target hot paths use the optimizing toolchain.
 # The clean matching build continues to use agbcc and its native byte layout.
-$(C_BUILDDIR)/ringLink.o $(C_BUILDDIR)/ringColor.o $(C_BUILDDIR)/ringSave.o $(C_BUILDDIR)/ringMirror.o $(C_BUILDDIR)/ringTarget.O3.o $(C_BUILDDIR)/ringProjection.O3.o $(C_BUILDDIR)/ringSoundControl.O3.o $(C_BUILDDIR)/ringIdentity.O3.o $(C_BUILDDIR)/ringMap.O3.o $(C_BUILDDIR)/soundQueries.o $(C_BUILDDIR)/collision.o $(C_BUILDDIR)/oam.O3.o : $(C_BUILDDIR)/%.o : $(C_SUBDIR)/%.c Makefile
+$(C_BUILDDIR)/ringLink.o $(C_BUILDDIR)/ringColor.o $(C_BUILDDIR)/ringSave.o $(C_BUILDDIR)/ringMirror.o $(C_BUILDDIR)/ringSinglePak.o $(C_BUILDDIR)/ringTarget.O3.o $(C_BUILDDIR)/ringProjection.O3.o $(C_BUILDDIR)/ringSoundControl.O3.o $(C_BUILDDIR)/ringIdentity.O3.o $(C_BUILDDIR)/ringMap.O3.o $(C_BUILDDIR)/soundQueries.o $(C_BUILDDIR)/collision.o $(C_BUILDDIR)/oam.O3.o : $(C_BUILDDIR)/%.o : $(C_SUBDIR)/%.c Makefile
 	@$(CPP) -MMD -MT $@ $(CPPFLAGS) $< -o $(C_BUILDDIR)/$*.i
 	$(BIN_DIR)/./$(PREFIX)gcc -mcpu=arm7tdmi $(RING_FAST_MODE) -mthumb-interwork $(RING_FAST_OPT) -fwrapv -fno-toplevel-reorder -fno-strict-aliasing -ffreestanding -std=gnu89 -Wa,--defsym,MKSC_RING=1 -x cpp-output -c $(C_BUILDDIR)/$*.i -o $@
 endif
@@ -190,6 +190,15 @@ $(ASM_BUILDDIR)/%.o: $(ASM_SUBDIR)/%.s
 	$(AS) $(ASFLAGS) -o $@ $<
 
 ifeq ($(RING),1)
+$(OBJ_DIR)/ringBootloader.mb: tools/ring/bootloader/crt0.s tools/ring/bootloader/main.c tools/ring/bootloader/link.ld
+	$(BIN_DIR)/./$(PREFIX)as -mcpu=arm7tdmi -o $(OBJ_DIR)/ringBootloader_crt0.o tools/ring/bootloader/crt0.s
+	$(BIN_DIR)/./$(PREFIX)gcc -mcpu=arm7tdmi -mthumb -mthumb-interwork -Os -ffreestanding -fno-builtin -c tools/ring/bootloader/main.c -o $(OBJ_DIR)/ringBootloader_main.o
+	$(BIN_DIR)/./$(PREFIX)ld -T tools/ring/bootloader/link.ld -o $(OBJ_DIR)/ringBootloader.elf $(OBJ_DIR)/ringBootloader_crt0.o $(OBJ_DIR)/ringBootloader_main.o
+	$(OBJCOPY) -O binary $(OBJ_DIR)/ringBootloader.elf $@
+	$(FIX) $@ -p -t"MKSC RING" -cAMKE -m01 -r0 --silent
+
+$(OBJ_DIR)/asm/ringBootloaderData.o: $(OBJ_DIR)/ringBootloader.mb
+
 $(OBJ_DIR)/retro-battle.stamp: baserom.gba tools/ring/restore_battle_assets.py tools/ring/fixtures/snes-battle-restoration.bps tools/ring/restore_sunset_assets.py tools/ring/fixtures/japanese-sunset-art.bps tools/ring/restore_jp_bc2.py tools/ring/fixtures/japanese-bc2-layout.bps
 	python3 tools/ring/restore_battle_assets.py --rom baserom.gba --output $(OBJ_DIR) $(if $(filter japanese,$(RING_SUNSET_ART)),--japanese-sunset) $(if $(filter 1,$(RING_JP_BC2)),--jp-bc2)
 	@touch $@
