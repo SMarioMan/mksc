@@ -110,6 +110,7 @@ def main():
     parser.add_argument('--rom', required=True, type=Path)
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--japanese-sunset', action='store_true', help='Also import the optional Japanese Sunset Wilds artwork')
+    parser.add_argument('--jp-bc2', action='store_true', help='Also import the optional Japanese Battle Course 2 layout')
     args = parser.parse_args()
     source = args.rom.read_bytes()
     restored = apply_bps(source, (Path(__file__).parent / 'fixtures/snes-battle-restoration.bps').read_bytes())
@@ -124,6 +125,9 @@ def main():
     if args.japanese_sunset:
         from restore_sunset_assets import restore as restore_sunset
         write('japanese-sunset-cover.bin', restore_sunset(courses, source))
+    if args.jp_bc2:
+        from restore_jp_bc2 import restore as restore_jp_bc2
+        restore_jp_bc2(courses, source)
     write('courseData.bin', courses)
     definitions = []
     for index, record in enumerate((47, 45, 44, 46)):

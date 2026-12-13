@@ -24,6 +24,8 @@ p.add_argument("--unlock-all", action="store_true",
                help="Unlock all Special, Extra (SNES), Retro Battle, and Mirror modes by default even on a fresh save")
 p.add_argument("--region", choices=("us", "eu"), default="us",
                help="Target ROM region header (us=AMKE, eu=AMKP; EU retail ROM is byte-identical to US except game code & header checksum)")
+p.add_argument("--jp-bc2", action="store_true",
+               help="Use the Japanese Battle Course 2 layout (course index 45) via checked BPS delta")
 a = p.parse_args()
 if a.music_restoration_ips:
     a.music_restoration_ips = a.music_restoration_ips.resolve()
@@ -41,7 +43,7 @@ elif a.music_restoration:
     audio_hash = hashlib.sha256((root / 'data/restored-audio/samples.bin').read_bytes()).hexdigest()
 else:
     audio_hash = "original"
-configuration = f"{int(a.boot_ring)}:{a.music}:{a.sunset_art}:{audio_hash}:{audio_freq}:{int(bool(a.unlock_all))}"
+configuration = f"{int(a.boot_ring)}:{a.music}:{a.sunset_art}:{audio_hash}:{audio_freq}:{int(bool(a.unlock_all))}:{int(bool(a.jp_bc2))}"
 stamp = out / 'ring-options.txt'
 if not stamp.exists() or stamp.read_text() != configuration:
     for obj in out.rglob('*.o'):
@@ -112,4 +114,4 @@ if a.music_restoration_ips:
     subprocess.run(['make', f'-j{a.jobs}'], cwd=root, check=True)
     subprocess.run(['python3', 'tools/ring/restore_audio_assets.py', '--patch', str(a.music_restoration_ips), '--output', str(root / 'data/restored-audio')], cwd=root, check=True)
 game_code = 'AMKP' if a.region == 'eu' else 'AMKE'
-subprocess.run(['make', 'RING=1', f'GAME_CODE={game_code}', f'RING_MUSIC_RESTORE={int(bool(a.music_restoration))}', f'RING_AUDIO_FREQ={audio_freq}', f'RING_BOOT={int(a.boot_ring)}', f'RING_MUSIC={a.music}', f'RING_SUNSET_ART={a.sunset_art}', f'RING_UNLOCK_ALL={int(bool(a.unlock_all))}', f'-j{a.jobs}', 'mksc-ring.gba', 'mksc-ring.sym'], cwd=root, check=True)
+subprocess.run(['make', 'RING=1', f'GAME_CODE={game_code}', f'RING_MUSIC_RESTORE={int(bool(a.music_restoration))}', f'RING_AUDIO_FREQ={audio_freq}', f'RING_BOOT={int(a.boot_ring)}', f'RING_MUSIC={a.music}', f'RING_SUNSET_ART={a.sunset_art}', f'RING_JP_BC2={int(bool(a.jp_bc2))}', f'RING_UNLOCK_ALL={int(bool(a.unlock_all))}', f'-j{a.jobs}', 'mksc-ring.gba', 'mksc-ring.sym'], cwd=root, check=True)
