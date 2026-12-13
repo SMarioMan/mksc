@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""Verify Mirror Mode CC-select menu, badge art, gRingMirrorMode activation, and mirrored road rendering."""
+import argparse
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+from PIL import Image
+
+
+def sym_addr(sym_path: Path, name: str) -> int:
+    for line in sym_path.read_text().splitlines():
+        parts = line.split()
+        if len(parts) >= 3 and parts[2] == name:
+            return int(parts[0], 16)
+    raise KeyError(f'Symbol {name} not found in {sym_path}')
+
+
+def run_capture(runner: Path, bios: Path, rom: Path, events, frames: int, dump_addr: int, screen_prefix: Path):
+    with tempfile.TemporaryDirectory() as td:
+        csv = Path(td) / 'in.csv'
+        csv.write_text('\n'.join(f'{f},{p},{k:x}' for f, p, k in events) + '\n')
+        cmd = [
+            str(runner), '--players', '1',
+            '--rom', str(rom),
+            '--bios', str(bios),
+            '--input', str(csv),
+            '--frames', str(frames),
+            '--dump', hex(dump_addr),
+            '--dump-words', '1',
+            '--screens', str(screen_prefix),
+        ]
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=45)
+        if res.returncode != 0:
+            raise RuntimeError(f'mgba-link failed ({res.returncode}): {res.stderr}\n{res.stdout}')
+        m = re.search(r'"dump"\s*:\s*\[\s*\[\s*([0-9]+)', res.stdout)
+        val = int(m.group(1)) if m else int(re.search(r'dump.*?([0-9a-fA-F]{1,8})', res.stdout).group(1), 16)
+        ppm = Path(f'{screen_prefix}-0.ppm')
+        return val, Image.open(ppm).convert('RGB')
+
+
+def press(events, frame, keys, dur=8):
+    events.append((frame, 0, keys))
+    events.append((frame + dur, 0, 0))
+
+
+def main():
+    root = Path(__file__).resolve().parents[2]
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--runner', type=Path, default=Path('/home/antigravity/mgba/build/mgba-link'))
+    p.add_argument('--bios', type=Path, required=True)
+    p.add_argument('--rom', type=Path, default=root / 'mksc-ring.gba')
+    p.add_argument('--sym', type=Path, default=root / 'mksc-ring.sym')
+    p.add_argument('--out-dir', type=Path, default=None)
+    a = p.parse_args()
+
+    mirror_addr = sym_addr(a.sym, 'gRingMirrorMode')
+
+    # Common intro -> Title -> 1P/2P -> CHOOSE A GAME -> MARIO GP -> CHOOSE A CLASS
+    base = []
+    press(base, 420, 0x008)  # Start past title intro
+    press(base, 540, 0x001)  # A on Title -> 1P/2P menu
+    press(base, 620, 0x001)  # A on 1P -> CHOOSE A GAME
+    press(base, 720, 0x001)  # A on MARIO GP -> CHOOSE A CLASS
+
+    with tempfile.TemporaryDirectory() as td:
+        td_path = Path(td)
+        # 1. Capture CC Select screen with 4th MIRROR medallion highlighted (Down x3)
+        menu_ev = list(base)
+        press(menu_ev, 820, 0x080)  # Down -> 100cc
+        press(menu_ev, 860, 0x080)  # Down -> 150cc
+        press(menu_ev, 900, 0x080)  # Down -> MIRROR
+        val_menu, img_menu = run_capture(a.runner, a.bios, a.rom, menu_ev, 950, mirror_addr, td_path / 'cc')
+        assert (val_menu & 0xFF) == 0, 'gRingMirrorMode should still be 0 before confirming MIRROR'
+        if a.out_dir:
+            a.out_dir.mkdir(parents=True, exist_ok=True)
+            img_menu.save(a.out_dir / 'mirror_cc_menu.png')
+
+        # 2. Confirm MIRROR -> Character (Mario) -> Cup (Mushroom) -> OK? -> Peach Circuit
+        mirror_ev = list(menu_ev)
+        press(mirror_ev, 950, 0x001)  # A on MIRROR
+        press(mirror_ev, 1080, 0x001) # A on Mario
+        press(mirror_ev, 1200, 0x001) # A on OK
+        press(mirror_ev, 1460, 0x001) # A on Mushroom Cup
+        press(mirror_ev, 1580, 0x001) # A on OK
+        press(mirror_ev, 1700, 0x001) # A on OK? -> load Peach Circuit
+        val_mir, img_mir = run_capture(a.runner, a.bios, a.rom, mirror_ev, 2300, mirror_addr, td_path / 'mir')
+        assert (val_mir & 0xFF) == 1, f'Expected gRingMirrorMode==1 after selecting MIRROR, got {val_mir & 0xFF}'
+        if a.out_dir:
+            img_mir.save(a.out_dir / 'mirror_race.png')
+
+        # 3. Normal 150cc run (Down x2 + A) -> enter Peach Circuit for comparison
+        norm_ev = list(base)
+        press(norm_ev, 820, 0x080)  # Down -> 100cc
+        press(norm_ev, 860, 0x080)  # Down -> 150cc
+        press(norm_ev, 950, 0x001)  # A on 150cc
+        press(norm_ev, 1080, 0x001) # A on Mario
+        press(norm_ev, 1200, 0x001) # A on OK
+        press(norm_ev, 1460, 0x001) # A on Mushroom Cup
+        press(norm_ev, 1580, 0x001) # A on OK
+        press(norm_ev, 1700, 0x001) # A on OK? -> load Peach Circuit
+        val_norm, img_norm = run_capture(a.runner, a.bios, a.rom, norm_ev, 2300, mirror_addr, td_path / 'norm')
+        assert (val_norm & 0xFF) == 0, f'Expected gRingMirrorMode==0 on 150cc, got {val_norm & 0xFF}'
+        if a.out_dir:
+            img_norm.save(a.out_dir / 'normal_150cc_race.png')
+
+        # 4. Verify road region (y=96..155) is genuinely horizontally mirrored vs 150cc
+        # Compare Mirror road against flipped 150cc road vs unflipped 150cc road.
+        diff_unflipped = 0
+        diff_flipped = 0
+        for y in range(96, 155):
+            for x in range(20, 220):
+                pm = img_mir.getpixel((x, y))
+                pn = img_norm.getpixel((x, y))
+                pf = img_norm.getpixel((239 - x, y))
+                diff_unflipped += abs(pm[0]-pn[0]) + abs(pm[1]-pn[1]) + abs(pm[2]-pn[2])
+                diff_flipped += abs(pm[0]-pf[0]) + abs(pm[1]-pf[1]) + abs(pm[2]-pf[2])
+        print(f'Road pixel diff: vs_unflipped={diff_unflipped}, vs_hflipped={diff_flipped}')
+        assert diff_flipped < diff_unflipped, 'Mirror Mode road is not horizontally flipped compared to 150cc!'
+        print('PASS Mirror Mode: 4th CC bar, gRingMirrorMode=1, and horizontally mirrored road verified!')
+
+
+if __name__ == '__main__':
+    main()

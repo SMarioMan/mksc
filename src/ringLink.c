@@ -1245,21 +1245,26 @@ static bool32 ring_syncUnlocks(void)
 {
     extern u32 sub_805DE68(u32 cc);
     extern u32 sub_805DE38(u32 cup, u32 cc);
+    extern bool32 ringMirror_isUnlocked(void);
+    extern u8 gRingMirrorUnlockedRemote;
     u16 words[8];
-    u32 localMask = 0, sharedLo = 0x1FFF, sharedHi = 0x1F, sharedMask;
+    u32 localMask = 0, sharedLo = 0x1FFF, sharedHi = 0x3F, sharedMask;
     u32 cup, cc, i;
+    gRingMirrorUnlockedRemote = 0;
     for (cc = 0; cc < 3; cc++)
         if (sub_805DE68(cc)) localMask |= 1U << cc;
     for (cup = 0; cup < 5; cup++)
         for (cc = 0; cc < 3; cc++)
             if (sub_805DE38(cup, cc)) localMask |= 1U << (3 + cup * 3 + cc);
+    if (!ringMirror_isUnlocked()) localMask |= 1U << 18;
     if (!ring_exchangeWord((u16)(localMask & 0x1FFF), words)) return FALSE;
     for (i = 0; i < sRing.count; i++) sharedLo &= words[i];
-    if (!ring_exchangeWord((u16)((localMask >> 13) & 0x1F), words)) return FALSE;
+    if (!ring_exchangeWord((u16)((localMask >> 13) & 0x3F), words)) return FALSE;
     for (i = 0; i < sRing.count; i++) sharedHi &= words[i];
     sharedMask = sharedLo | (sharedHi << 13);
     sRingSpecialLockMask = (u8)(sharedMask & 7);
     sRingExtraLockMask = (u16)((sharedMask >> 3) & 0x7FFF);
+    gRingMirrorUnlockedRemote = ((sharedMask >> 18) & 1) == 0;
     return TRUE;
 }
 

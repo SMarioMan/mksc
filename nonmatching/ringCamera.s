@@ -42,9 +42,15 @@ sub_SetHDMA:
     add r7, r7, #0x500
     add r7, r7, #0xf0
     mov r8, #96
+    ldr r11, =gRingMirrorMode
+    ldrb r11, [r11]
+    cmp r11, #0
+    orrne r8, r8, #0x80000000
 .Lring_hdma_line:
     ldr r9, [r6]
     ldr r10, [r6, #4]
+    tst r8, #0x80000000
+    rsbne r10, r10, #0
     mul r11, r10, r0
     mov ip, r11, asr #31
     add r11, r11, ip, lsr #17
@@ -77,7 +83,8 @@ sub_SetHDMA:
     sub r6, r6, #8
     sub r7, r7, #16
     sub r5, r5, #1
-    subs r8, r8, #1
+    sub r8, r8, #1
+    tst r8, #0xFF
     bne .Lring_hdma_line
     /* Match the supplied USA 60 FPS patch: leave the selected write bank
      * unchanged. The road display consumes bank zero; alternating writes

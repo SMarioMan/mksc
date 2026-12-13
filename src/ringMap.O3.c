@@ -66,11 +66,22 @@ static void mapDisplayVblank(void)
     REG_DISPSTAT_STRUCT->vcountIrq = FALSE;
     REG_IF = IRQ_MASK_VCOUNT;
     REG_BG2CNT = 0x1687;
-    REG_BG2PA = 114;
+    {
+        extern u8 gRingMirrorMode;
+        if (gRingMirrorMode)
+        {
+            REG_BG2PA = (u16)(s16)-114;
+            REG_BG2X = (64 << 8) + (48 * 114);
+        }
+        else
+        {
+            REG_BG2PA = 114;
+            REG_BG2X = -(48 * 114);
+        }
+    }
     REG_BG2PB = 0;
     REG_BG2PC = 0;
     REG_BG2PD = 114;
-    REG_BG2X = -(48 * 114);
     REG_BG2Y = -(8 * 114);
     REG_BLDCNT = 0;
     REG_WININ = REG_WINOUT = 0x3F3F;
@@ -113,11 +124,14 @@ bool32 ring_prepareMapGraphics(void)
     oam_reset();
     for (i = 0; i < state->driverCount; i++)
     {
+        extern u8 gRingMirrorMode;
         Driver* driver = state->drivers[i];
         u16 cell[4];
         Vec2s16 position;
         if (!driver) continue;
         position.x = 48 + Div(driver->actor.posX >> (minimapShift - 8), 114) - 7;
+        if (gRingMirrorMode)
+            position.x = 240 - 14 - position.x;
         position.y = 8 + Div(driver->actor.posY >> (minimapShift - 8), 114) - 13;
         cell[0] = 1;
         cell[1] = 0;

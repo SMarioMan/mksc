@@ -251,6 +251,14 @@ static void updateKeys(void)
     for (i = 0; i < KEY_SLOTS; i++)
     {
         keys = sio2_sKeyBuf[i] ^ 0x3FF;
+#ifdef MKSC_RING
+        {
+            extern bool32 ringMirror_isRaceActive(void);
+            extern u16 ringMirror_swapKeys(u16);
+            if (ringMirror_isRaceActive())
+                keys = ringMirror_swapKeys(keys);
+        }
+#endif
         ptr = &gKeyTriggerBuf[i];
         trigKeys = keys & ~gKeyBuf[i];
         *ptr = trigKeys;

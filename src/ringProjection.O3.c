@@ -49,7 +49,11 @@ void cam_CalcProjectActor(Camera* camera, Actor* actor, Vec2s16* position, s16* 
     if (camera->elevation == 0x1000000) *scale = depth >> 16;
     else *scale = depth < 0x200000 ? Div(depth * 256, camera->elevation) : Div(depth, camera->elevation / 256);
     if (*scale < 32 || *scale > 1024) goto clipped;
-    position->x = projectScreenCoordinate(screenX, *scale) + camera->screenPos.x;
+    {
+        s32 px = projectScreenCoordinate(screenX, *scale);
+        extern u8 gRingMirrorMode;
+        position->x = (gRingMirrorMode ? -px : px) + camera->screenPos.x;
+    }
     position->y = projectScreenCoordinate(screenY, *scale) + camera->screenPos.y + camera->unk380;
     *scale *= 4;
     return;
