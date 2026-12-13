@@ -238,8 +238,8 @@ $(OBJ_DIR)/ringIdentityArt.h: baserom.gba tools/ring/generate_identity_art.py to
 
 $(C_BUILDDIR)/ringIdentity.O3.o: $(OBJ_DIR)/ringIdentityArt.h
 
-$(OBJ_DIR)/ringMirrorArt.inc: tools/ring/generate_mirror_art.py
-	python3 tools/ring/generate_mirror_art.py --output $@
+$(OBJ_DIR)/ringMirrorArt.inc: data/mirrorBadge.png tools/ring/generate_mirror_art.py
+	python3 tools/ring/generate_mirror_art.py --input data/mirrorBadge.png --output $@
 
 $(C_BUILDDIR)/ringMirror.o: $(OBJ_DIR)/ringMirrorArt.inc
 endif
