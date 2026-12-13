@@ -134,7 +134,23 @@ def main():
                 map_flipped += abs(wm - wf)
         print(f'Minimap track diff: vs_unflipped={map_unflipped}, vs_hflipped={map_flipped}')
         assert map_flipped < map_unflipped // 2, 'Mirror Mode HUD minimap is not horizontally flipped!'
-        print('PASS Mirror Mode: 4th CC bar, gRingMirrorMode=1, mirrored road, and mirrored HUD minimap verified!')
+
+        # 6. Verify sky background art (y=24..70, x=36..204) is horizontally mirrored (Peach's Castle moves right)
+        sky_unflipped = 0
+        sky_flipped = 0
+        for y in range(24, 70):
+            for x in range(36, 204):
+                # Skip Lakitu/traffic light area (x=155..204) on normal side and its mirror
+                if 155 <= x <= 204 or 35 <= x <= 84:
+                    continue
+                pm = img_mir.getpixel((x, y))
+                pn = img_norm.getpixel((x, y))
+                pf = img_norm.getpixel((239 - x, y))
+                sky_unflipped += abs(pm[0]-pn[0]) + abs(pm[1]-pn[1]) + abs(pm[2]-pn[2])
+                sky_flipped += abs(pm[0]-pf[0]) + abs(pm[1]-pf[1]) + abs(pm[2]-pf[2])
+        print(f'Sky art diff: vs_unflipped={sky_unflipped}, vs_hflipped={sky_flipped}')
+        assert sky_flipped < sky_unflipped // 2, 'Mirror Mode sky background art is not horizontally flipped!'
+        print('PASS Mirror Mode: 4th CC bar, gRingMirrorMode=1, mirrored road, mirrored sky art, and mirrored HUD minimap verified!')
 
 
 if __name__ == '__main__':

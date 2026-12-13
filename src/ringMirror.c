@@ -156,4 +156,92 @@ s32 ringMirror_onSelectClass(s32 selectedValue)
     gRingMirrorMode = 0;
     return selectedValue;
 }
+
+static void flipScreenblock256(vu16* map, u32 rows)
+{
+    u32 y, x;
+    for (y = 0; y < rows; y++)
+    {
+        vu16* row = map + y * 32;
+        for (x = 0; x < 16; x++)
+        {
+            u16 a = row[x] ^ 0x0400;
+            u16 b = row[31 - x] ^ 0x0400;
+            row[x] = b;
+            row[31 - x] = a;
+        }
+    }
+}
+
+static void flipScreenblock512(vu16* left, vu16* right)
+{
+    u32 y, x;
+    for (y = 0; y < 32; y++)
+    {
+        vu16* lrow = left + y * 32;
+        vu16* rrow = right + y * 32;
+        for (x = 0; x < 32; x++)
+        {
+            u16 a = lrow[x] ^ 0x0400;
+            u16 b = rrow[31 - x] ^ 0x0400;
+            lrow[x] = b;
+            rrow[31 - x] = a;
+        }
+    }
+}
+
+/* Flip all decompressed sky BG text tilemaps in VRAM horizontally when Mirror
+ * Mode is active. Combined with HOFS_mir = 272 - HOFS (exact mod 256 and 512),
+ * both sky landmarks and parallax motion mirror pixel-for-pixel. */
+void ringMirror_flipSkyTilemaps(u8 skySize)
+{
+    if (!gRingMirrorMode)
+        return;
+    switch (skySize)
+    {
+    case 1:
+        flipScreenblock256((vu16*)0x06007800, 32);
+        flipScreenblock256((vu16*)0x06007000, 32);
+        break;
+    case 2:
+        flipScreenblock256((vu16*)0x06007800, 32);
+        flipScreenblock256((vu16*)0x06007000, 32);
+        flipScreenblock256((vu16*)0x06006800, 32);
+        break;
+    case 7:
+        flipScreenblock512((vu16*)0x06007000, (vu16*)0x06007800);
+        flipScreenblock256((vu16*)0x06006800, 32);
+        break;
+    case 4:
+        flipScreenblock256((vu16*)0x06007000, 64);
+        flipScreenblock256((vu16*)0x06006800, 32);
+        flipScreenblock256((vu16*)0x06006000, 32);
+        break;
+    case 0x20:
+        flipScreenblock512((vu16*)0x06007000, (vu16*)0x06007800);
+        flipScreenblock256((vu16*)0x06006800, 32);
+        flipScreenblock256((vu16*)0x06006000, 32);
+        break;
+    case 8:
+        flipScreenblock256((vu16*)0x06007800, 32);
+        flipScreenblock256((vu16*)0x06006800, 64);
+        flipScreenblock256((vu16*)0x06006000, 32);
+        break;
+    case 0x40:
+        flipScreenblock256((vu16*)0x06007800, 32);
+        flipScreenblock512((vu16*)0x06006800, (vu16*)0x06007000);
+        flipScreenblock256((vu16*)0x06006000, 32);
+        break;
+    case 0x10:
+        flipScreenblock256((vu16*)0x06007800, 32);
+        flipScreenblock256((vu16*)0x06007000, 32);
+        flipScreenblock256((vu16*)0x06006000, 64);
+        break;
+    case 0x80:
+        flipScreenblock256((vu16*)0x06007800, 32);
+        flipScreenblock256((vu16*)0x06007000, 32);
+        flipScreenblock512((vu16*)0x06006000, (vu16*)0x06006800);
+        break;
+    }
+}
 #endif

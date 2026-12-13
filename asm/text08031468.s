@@ -1098,6 +1098,9 @@ _08031E4A:
 	cmp r4, #0
 	beq _08031E80_bg1
 	negs r0, r0
+	movs r4, #136
+	lsls r4, r4, #1
+	adds r0, r0, r4
 _08031E80_bg1:
 	.endif
 	strh r0, [r1]
@@ -1117,6 +1120,9 @@ _08031E80_bg1:
 	cmp r4, #0
 	beq _08031E96_bg2
 	negs r0, r0
+	movs r4, #136
+	lsls r4, r4, #1
+	adds r0, r0, r4
 _08031E96_bg2:
 	pop {r4}
 	.endif
@@ -1136,6 +1142,9 @@ _08031E96_bg2:
 	cmp r4, #0
 	beq _08031EAA_bg3
 	negs r0, r0
+	movs r4, #136
+	lsls r4, r4, #1
+	adds r0, r0, r4
 _08031EAA_bg3:
 	pop {r4}
 	.endif

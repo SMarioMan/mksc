@@ -252,6 +252,12 @@ void track_loadSky(TrackDef* td)
             LZ77UnCompVram((u32*)((s32)background + background->layout_back), (void*)0x06006000);
             break;
     }
+#ifdef MKSC_RING
+    {
+        extern void ringMirror_flipSkyTilemaps(u8 skySize);
+        ringMirror_flipSkyTilemaps(background->size);
+    }
+#endif
     main_frameProc();
     return;
 }
