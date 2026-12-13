@@ -10,6 +10,7 @@
 #ifdef MKSC_RING
 #include "dmaQueue.h"
 #include "ringColor.h"
+#include "ringSettings.h"
 #define KEY_SLOTS 8
 #else
 #define KEY_SLOTS 4
@@ -88,6 +89,10 @@ void AgbMain(void)
     sceneState->byte_3002E28 = 1;
     save_805EEF4();
     save_805C8A4();
+#ifdef MKSC_RING
+    ringSettings_ensureInit();
+    ringSettings_applyAudioMode();
+#endif
     sub_80436F8();
     sub_8001B30();
     sub_8001ADC();

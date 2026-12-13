@@ -1,6 +1,7 @@
 #include "common.h"
 #ifdef MKSC_RING
 #include "ringLink.h"
+#include "ringSettings.h"
 #include "main.h"
 #include "sio2.h"
 #include "scene.h"
@@ -136,14 +137,15 @@ void ring_profileRender(void)
     ring_frameTiming[1] = ring_cycles() - sRenderStart;
 }
 
-#ifdef MKSC_RING_MUSIC_SHARED
 static u8 sMusicRacing, sSharedSong, sSharedFinalLap, sCourseMusicStarted;
 int ring_sharedMusicActive(void)
 {
-    return sRing.enabled && sRing.inGame && sMusicRacing;
+    return sRing.enabled && sRing.inGame && sMusicRacing && ringSettings_activeSharedAudio();
 }
 int ring_sharedMusicMuted(void)
 {
+    if (!ringSettings_activeSharedAudio())
+        return FALSE;
     return (sRing.enabled && sRing.count && sRing.id != 0) ||
            (!sRing.enabled && sio2_isConnected() && sio2_sMPlayerId.mPlayerId != 0);
 }
@@ -158,7 +160,8 @@ int ring_sharedAudioMuted(struct MusicPlayerInfo* player, struct SongHeader* son
     u32 i, character;
     Driver* local;
     if (!sRing.enabled) return FALSE;
-    if (sRing.monitor) return TRUE;
+    if (sRing.monitor) return !ringSettings_directorAudio();
+    if (!ringSettings_activeSharedAudio()) return FALSE;
     if (player == gMPlayTable[0].info && ring_sharedMusicActive() && !sBattle &&
         (song == gSongTable[5].header || song == gSongTable[6].header || song == gSongTable[7].header))
     {
@@ -240,10 +243,11 @@ static void ring_updateSharedMusic(void)
     if (!sCourseMusicStarted) return;
     if (state->raceOptions & 0x40) return;
     /* Physics begins during the native opening fanfare. Do not treat its
-     * first tick as permission to replace a still-playing start song. Both
-     * GP and linked races use player zero for this finite introductory cue. */
+     * first tick as permission to replace a still-playing start song or
+     * Rainbow Road's finite lead-in intro (SONG_COURSE_RAINBOW_INTRO = 36). */
     if ((gMPlayTable[0].info->songHeader == gSongTable[3].header ||
-         gMPlayTable[0].info->songHeader == gSongTable[4].header) &&
+         gMPlayTable[0].info->songHeader == gSongTable[4].header ||
+         gMPlayTable[0].info->songHeader == gSongTable[SONG_COURSE_RAINBOW_INTRO].header) &&
         (gMPlayTable[0].info->status & MUSICPLAYER_STATUS_TRACK) &&
         !(gMPlayTable[0].info->status & MUSICPLAYER_STATUS_PAUSE)) return;
     for (i = 0; i < state->driverCount; i++)
@@ -257,7 +261,7 @@ static void ring_updateSharedMusic(void)
     if ((!sBattle && finished >= state->driverCount - 1) || (sBattle && alive <= 1)) return;
     fast = sBattle ? 0 : fast || sSharedFinalLap;
     music = sBattle ? 18 : track_getRaceMusic(state);
-    if (music == 36) music = 28;
+    if (music == SONG_COURSE_RAINBOW_INTRO) music = SONG_COURSE_RAINBOW;
     /* Native timers belong to every racer, including CPUs. Star takes
      * priority over lightning until the last protected racer loses it. */
     effect = ring_raceEffectMusic(state);
@@ -282,15 +286,10 @@ static void ring_updateSharedMusic(void)
         MPlayStart(gMPlayTable[0].info, gSongTable[music].header);
     m4aMPlayTempoControl(gMPlayTable[gSongTable[music].ms].info, fast ? 320 : 256);
 }
-#endif
 
 bool32 ring_ignoreLocalMusic(void)
 {
-#ifdef MKSC_RING_MUSIC_SHARED
     return ring_sharedMusicActive() && sCourseMusicStarted;
-#else
-    return FALSE;
-#endif
 }
 
 void ring_prepareGpGrid(RaceState* state)
@@ -426,24 +425,7 @@ static void ring_mixFrameAudio(void)
         if (gap > ring_audioTiming[13]) ring_audioTiming[13] = gap;
     }
     sLastAudioFrame = frame;
-#ifdef MKSC_RING_MUSIC_SHARED
     ring_updateSharedMusic();
-#endif
-#ifdef MKSC_RING_MUSIC_SHARED
-    if (sRing.enabled && gap > 1)
-    {
-        /* A one-frame overrun still leaves the queued segment's entire
-         * playback deadline available. Advance the native mixer for
-         * that elapsed frame before preparing the current frame. */
-        u32 previous = counter + 1;
-        if (previous > sound->pcmDmaPeriod) previous = 1;
-        if (ring_mixAudioSegment(previous, frame + 1)) ring_audioTiming[14]++;
-#ifdef MKSC_RING_MUSIC_SHARED
-        ring_updateSharedMusic();
-#endif
-    }
-    ring_mixAudioSegment(counter, frame + 2);
-#else
     if (sRing.enabled && gap > 1)
     {
         u32 missing = gap - 1, offset;
@@ -453,10 +435,10 @@ static void ring_mixFrameAudio(void)
             u32 previous = counter + offset;
             if (previous > sound->pcmDmaPeriod) previous -= sound->pcmDmaPeriod;
             if (ring_mixAudioSegment(previous, frame + 3 - offset)) ring_audioTiming[14]++;
+            ring_updateSharedMusic();
         }
     }
     ring_mixAudioSegment(counter, frame + 3);
-#endif
     ring_audioDmaOverride = 0;
     ring_frameTiming[4] = ring_cycles() - started;
 }
@@ -469,15 +451,18 @@ void ring_serviceAudio(void)
     if (gSceneState.field14 != sLastAudioFrame) ring_mixFrameAudio();
 }
 
-#ifndef MKSC_RING_MUSIC_SHARED
 /* Routine mixing belongs inside the post-publication input train, where
  * serial clocks and PCM synthesis overlap. The two-segment queue still
  * requires an early rescue if rendering crosses an additional video frame. */
 void ring_serviceRenderAudio(void)
 {
+    if (ringSettings_activeSharedAudio())
+    {
+        ring_serviceAudio();
+        return;
+    }
     if (gSceneState.field14 - sLastAudioFrame > 2) ring_mixFrameAudio();
 }
-#endif
 
 static bool32 results_main(void);
 
@@ -490,7 +475,7 @@ bool32 ring_preserveRaceDisplay(void)
 bool32 ring_linkAudioBlocked(struct MusicPlayerInfo* player, struct SongHeader* song)
 {
     extern const struct Song gSongTable[];
-    if (sRing.enabled && sRing.monitor) return TRUE;
+    if (sRing.enabled && sRing.monitor && !ringSettings_directorAudio()) return TRUE;
     if (!ring_preserveRaceDisplay()) return FALSE;
     /* Coasting updates still adjust and restart the race's two engine
      * players. Results retain the moving world, with a quiet engine mix. */
@@ -962,9 +947,7 @@ void ring_extendDriverInputs(void)
         sTickEpochRound = sRing.rounds;
         sTickEpochStarted = TRUE;
     }
-#ifdef MKSC_RING_MUSIC_SHARED
     sMusicRacing = sRing.enabled && sRing.inGame;
-#endif
     for (i = sRing.enabled ? 0 : 4; i < 8; i++)
         ring_sDriverInputs[i] = sRing.enabled && i < sRing.count
             ? ring_translateInput(gKeyBuf[i], gKeyTriggerBuf[i]) : 0;
@@ -1085,6 +1068,7 @@ void ring_stop(void)
     irq_setHandler(IRQ_ID_TIMER2, main_dummyIrqHandler);
     REG_TM2CNT_H = 0;
     sRing.enabled = FALSE;
+    ringSettings_clearHostOverrides();
     sTickEpochStarted = FALSE;
     sio2_sMPlayerId.mPlayerId = -1;
     sio2_sMPlayerId.playerCount = 0;
@@ -1261,8 +1245,9 @@ static bool32 ring_syncUnlocks(void)
     if (!ringMirror_isUnlocked()) localMask |= 1U << 18;
     if (!ring_exchangeWord((u16)(localMask & 0x1FFF), words)) return FALSE;
     for (i = 0; i < sRing.count; i++) sharedLo &= words[i];
-    if (!ring_exchangeWord((u16)((localMask >> 13) & 0x3F), words)) return FALSE;
-    for (i = 0; i < sRing.count; i++) sharedHi &= words[i];
+    if (!ring_exchangeWord((u16)(((localMask >> 13) & 0x3F) | (ringSettings_packHostWord() << 6)), words)) return FALSE;
+    for (i = 0; i < sRing.count; i++) sharedHi &= (words[i] & 0x3F);
+    ringSettings_applyHostWord((u16)(words[0] >> 6));
     sharedMask = sharedLo | (sharedHi << 13);
     sRingSpecialLockMask = (u8)(sharedMask & 7);
     sRingExtraLockMask = (u16)((sharedMask >> 3) & 0x7FFF);
@@ -1725,9 +1710,7 @@ static void prepareRace(const u8* characters, int mode, int engine, int course, 
     sRoundEndGrace = 0;
     sBalloonArtReady = FALSE;
     sGpBannersInitialized = FALSE;
-#ifdef MKSC_RING_MUSIC_SHARED
     sMusicRacing = sSharedSong = sSharedFinalLap = sCourseMusicStarted = FALSE;
-#endif
     sTickEpochStarted = FALSE;
     sGame = mode; sBattle = mode == BATTLE_MODE; sEngine = engine; sCourse = course; sRetro = retro;
     if (sBattle && (course < 0 || course > 3)) { sRing.failed = TRUE; return; }
@@ -2091,9 +2074,8 @@ static void ring_animateRemoteConfirmation(unsigned id, bool32 selected)
     portraits[choice].dirty = 1;
     portraits[choice].animation = selected ? 1 : 2;
     portraits[choice].selectedStyle = selected ? 1 : 0;
-#ifndef MKSC_RING_MUSIC_SHARED
-    m4aSongNumStart(selected ? _080D92D6[choice] : 0x90);
-#endif
+    if (!ringSettings_activeSharedAudio())
+        m4aSongNumStart(selected ? _080D92D6[choice] : 0x90);
     /* Shared mixing gets this voice from the selecting console's native
      * local animation, rather than duplicating it on every remote screen. */
 }
@@ -2615,9 +2597,7 @@ bool32 ring_main(void)
     u8 characters[8], ready = 0, ignoreStart = !sResume;
     int drawnPhase = -1;
     u16 previous = 0, keys, trigger;
-#ifdef MKSC_RING_MUSIC_SHARED
     bool32 discoveryMusicStopped = FALSE;
-#endif
     u32 i;
     extern u16 gKeyTriggerBuf[8], gKeyBuf[8];
     sNativeMenuContext = sNativeCourseMenu = sNativeCharacterMenu = 0;
@@ -2652,16 +2632,11 @@ bool32 ring_main(void)
         while (!sRing.consoleCount && !sRing.failed)
         {
             ring_serviceAudio();
-#ifdef MKSC_RING_MUSIC_SHARED
-            /* Before discovery, each standalone console has its own menu music.
-             * Once a peer learns its software ID, the chosen host owns the BGM.
-             * Stop it here rather than touching the mixer from the serial IRQ. */
-            if (!discoveryMusicStopped && sRing.id != RING_INVALID && sRing.id != 0)
+            if (ringSettings_activeSharedAudio() && !discoveryMusicStopped && sRing.id != RING_INVALID && sRing.id != 0)
             {
                 m4aMPlayStop(gMPlayTable[0].info);
                 discoveryMusicStopped = TRUE;
             }
-#endif
             keys = ~REG_KEYINPUT & 1023;
             trigger = keys & ~previous;
             previous = keys;
@@ -2727,16 +2702,8 @@ bool32 ring_main(void)
     if (!ring_syncUnlocks()) goto lost;
 connected:
     ring_diag.stage = RING_STAGE_MENU;
-#ifndef MKSC_RING_MUSIC_SHARED
-    /* Automatic map roles are assigned after link music has started. Stop
-     * that existing mixer state too; rejecting new songs alone leaves it
-     * playing indefinitely in the otherwise silent display. */
-    if (sRing.monitor) m4aMPlayAllStop();
-#endif
-#ifdef MKSC_RING_MUSIC_SHARED
-    /* ANNOUNCE may finish discovery before the loop's next iteration. */
-    if (sRing.id != 0) m4aMPlayStop(gMPlayTable[0].info);
-#endif
+    if (sRing.monitor && !ringSettings_directorAudio()) m4aMPlayAllStop();
+    if (ringSettings_activeSharedAudio() && sRing.id != 0) m4aMPlayStop(gMPlayTable[0].info);
     m4aSongNumStart(SONG_MENU);
     for (i = 0; i < 8; i++) characters[i] = sResume ? sCharacters[i] : i;
     sResume = 0;
@@ -3163,9 +3130,7 @@ static bool32 results_main(void)
                 (gSceneState.raceState.drivers[i]->field_48 & ~0x8000) | 0x2000;
     ring_diag.stage = RING_STAGE_RESULTS;
     sRing.inGame = TRUE;
-#ifdef MKSC_RING_MUSIC_SHARED
     sMusicRacing = FALSE;
-#endif
     m4aMPlayStop(gMPlayTable[1].info);
     m4aMPlayStop(gMPlayTable[3].info);
     /* The display follows the same standings and input barrier while

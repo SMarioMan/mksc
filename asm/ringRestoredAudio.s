@@ -8,4 +8,5 @@
 ring_restoredAudioSamples:
 .incbin "data/restored-audio/samples.bin"
 ring_restoredAudioSamples_end:
+.include "build-ring/restored-banks.s"
 .endif

@@ -24049,9 +24049,16 @@ _0805DE34: .4byte 0x00000BEC
 
 	thumb_func_start sub_805DE38
 sub_805DE38: @ 0x0805DE38
-.ifdef MKSC_UNLOCK_ALL
+.ifdef MKSC_RING
+	push {r0, r1, lr}
+	bl ringSettings_unlockAll
+	cmp r0, #0
+	pop {r0, r1, r2}
+	mov lr, r2
+	beq 1f
 	movs r0, #0
 	bx lr
+1:
 .endif
 	lsls r0, r0, #0x18
 	lsrs r0, r0, #0x18
@@ -24078,9 +24085,16 @@ _0805DE64: .4byte 0x00000BEC
 
 	thumb_func_start sub_805DE68
 sub_805DE68: @ 0x0805DE68
-.ifdef MKSC_UNLOCK_ALL
+.ifdef MKSC_RING
+	push {r0, lr}
+	bl ringSettings_unlockAll
+	cmp r0, #0
+	pop {r0, r1}
+	mov lr, r1
+	beq 1f
 	movs r0, #0
 	bx lr
+1:
 .endif
 	lsls r0, r0, #0x18
 	lsrs r0, r0, #0x18

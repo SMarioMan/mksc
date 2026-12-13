@@ -47,7 +47,7 @@ def verify_art_only(original, japanese):
     assert japanese[new_end:] == original[old_end:]
 
 
-def restore(course_data, source):
+def restore(course_data, source, overwrite_table=True):
     assets = apply_bps(source_assets(source), FIXTURE.read_bytes())
     size = struct.unpack_from('<I', assets)[0]
     course, cover = assets[4:4 + size], assets[4 + size:]
@@ -55,8 +55,9 @@ def restore(course_data, source):
     verify_art_only(course_record(source), course)
     destination = len(course_data)
     course_data += course
-    struct.pack_into('<I', course_data, COURSE * 4, destination)
-    return cover
+    if overwrite_table:
+        struct.pack_into('<I', course_data, COURSE * 4, destination)
+    return cover, destination
 
 
 def number(value):

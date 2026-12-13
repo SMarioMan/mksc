@@ -13908,6 +13908,13 @@ _0800898E:
 	adds r0, r0, r4
 	ldr r2, [r0]
 	ldr r0, [r2, #0x24]
+.ifdef MKSC_RING
+	ldr r1, [r2]
+	cmp r1, #26
+	bne 1f
+	bl ringSettings_getSunsetCover
+1:
+.endif
 	ldr r1, _080089A4 @ =0x02004400
 	bl LZ77UnCompWram
 	b _080089D0
@@ -13922,10 +13929,17 @@ _080089A8:
 	adds r0, r0, r4
 	ldr r2, [r0]
 	ldr r1, [r2]
+.ifdef MKSC_RING
+	adds r0, r1, #0
+	bl ringSettings_getCourseOffset
+	adds r1, r0, #0
+	ldr r0, _080089E0 @ =courseData_bin
+.else
 	lsls r1, r1, #2
 	ldr r0, _080089E0 @ =courseData_bin
 	adds r1, r1, r0
 	ldr r1, [r1]
+.endif
 	adds r0, r1, r0
 	ldr r2, _080089E4 @ =courseData_bin + 0xC4
 	adds r1, r1, r2

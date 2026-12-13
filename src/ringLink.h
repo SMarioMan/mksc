@@ -23,11 +23,7 @@ u32 ring_identityWanted(void);
 void ring_waitGraphics(void);
 void ring_stop(void);
 void ring_serviceAudio(void);
-#ifdef MKSC_RING_MUSIC_SHARED
-#define ring_serviceRenderAudio ring_serviceAudio
-#else
 void ring_serviceRenderAudio(void);
-#endif
 void ring_profileRender(void);
 void ring_nativeMenuFrame(void);
 void ring_restoreNativeMenuKeys(void);

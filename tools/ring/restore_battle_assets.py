@@ -122,12 +122,15 @@ def main():
             path.write_bytes(value)
 
     courses = restore(source, restored)
-    if args.japanese_sunset:
-        from restore_sunset_assets import restore as restore_sunset
-        write('japanese-sunset-cover.bin', restore_sunset(courses, source))
-    if args.jp_bc2:
-        from restore_jp_bc2 import restore as restore_jp_bc2
-        restore_jp_bc2(courses, source)
+    from restore_sunset_assets import restore as restore_sunset
+    from restore_jp_bc2 import restore as restore_jp_bc2
+    sunset_cover, jp_sunset_off = restore_sunset(courses, source, overwrite_table=False)
+    jp_bc2_off = restore_jp_bc2(courses, source, overwrite_table=False)
+    write('japanese-sunset-cover.bin', sunset_cover)
+    write('ringCourseOffsets.inc', (
+        f'#define RING_JP_SUNSET_COURSE_OFFSET 0x{jp_sunset_off:X}u\n'
+        f'#define RING_JP_BC2_COURSE_OFFSET 0x{jp_bc2_off:X}u\n'
+    ).encode())
     write('courseData.bin', courses)
     definitions = []
     for index, record in enumerate((47, 45, 44, 46)):

@@ -1,0 +1,257 @@
+#include "common.h"
+#ifdef MKSC_RING
+#include "gba/gba.h"
+#include "gba/m4a_internal.h"
+#include "save.h"
+#include "ringSettings.h"
+#include "ringCourseOffsets.inc"
+
+extern const u8 courseData_bin[];
+extern const u8 _08091718[];
+extern const u8 ring_sunsetJapaneseCover[];
+extern void sub_805DA68(void);
+extern void m4aSoundMode(u32 mode);
+extern void stopAllSongs(void);
+
+#ifdef MKSC_RING_MUSIC_RESTORE
+typedef struct
+{
+    const void* stock;
+    const void* restored;
+} RestoredBankPair;
+
+extern const RestoredBankPair gRestoredBankRemap[];
+extern const u32 gRestoredBankRemapCount;
+#endif
+
+/* Active multiplayer host-authoritative overrides (RAM only; never saved). */
+static u8 sHostActive;
+static u8 sHostSharedAudio;
+static u8 sHostJpBc2;
+static u8 sHostBattleCpuFill;
+
+static RingSettings* settingsPtr(void)
+{
+    u8* base = (u8*)save_getSavePointer_805D9B0();
+    return (RingSettings*)(base + RING_SETTINGS_SAVE_OFFSET);
+}
+
+static u16 defaultFlags(void)
+{
+    u16 flags = RING_OPT_STEREO_PANNING | RING_OPT_TT_LAP_DELTAS;
+#ifdef MKSC_UNLOCK_ALL
+    flags |= RING_OPT_UNLOCK_ALL;
+#endif
+#ifdef MKSC_RING_MUSIC_SHARED
+    flags |= RING_OPT_SHARED_AUDIO;
+#endif
+#ifdef MKSC_RING_MUSIC_RESTORE
+    flags |= RING_OPT_RESTORED_AUDIO;
+#endif
+#ifdef MKSC_RING_JAPANESE_SUNSET
+    flags |= RING_OPT_JP_SUNSET;
+#endif
+#ifdef MKSC_RING_JP_BC2
+    flags |= RING_OPT_JP_BC2;
+#endif
+    return flags;
+}
+
+void ringSettings_ensureInit(void)
+{
+    RingSettings* s = settingsPtr();
+    int i;
+    if (s->magic == RING_SETTINGS_MAGIC && s->version == RING_SETTINGS_VERSION)
+        return;
+    s->magic = RING_SETTINGS_MAGIC;
+    s->version = RING_SETTINGS_VERSION;
+    s->battleCpuFill = RING_BATTLE_CPU_OFF;
+    s->flags = defaultFlags();
+    for (i = 0; i < 8; i++)
+        s->reserved[i] = 0;
+}
+
+void ringSettings_save(void)
+{
+    ringSettings_ensureInit();
+    sub_805DA68();
+}
+
+u16 ringSettings_getFlags(void)
+{
+    ringSettings_ensureInit();
+    return settingsPtr()->flags;
+}
+
+bool32 ringSettings_getFlag(u16 bit)
+{
+    ringSettings_ensureInit();
+    return (settingsPtr()->flags & bit) != 0;
+}
+
+void ringSettings_setFlag(u16 bit, bool32 enabled)
+{
+    RingSettings* s;
+    ringSettings_ensureInit();
+    s = settingsPtr();
+    if (enabled)
+        s->flags |= bit;
+    else
+        s->flags &= (u16)~bit;
+}
+
+u8 ringSettings_getBattleCpuFill(void)
+{
+    ringSettings_ensureInit();
+    return settingsPtr()->battleCpuFill;
+}
+
+void ringSettings_setBattleCpuFill(u8 mode)
+{
+    ringSettings_ensureInit();
+    if (mode > RING_BATTLE_CPU_8P)
+        mode = RING_BATTLE_CPU_OFF;
+    settingsPtr()->battleCpuFill = mode;
+}
+
+/* Effective runtime getters */
+
+bool32 ringSettings_unlockAll(void)
+{
+    return ringSettings_getFlag(RING_OPT_UNLOCK_ALL);
+}
+
+bool32 ringSettings_activeSharedAudio(void)
+{
+    if (sHostActive)
+        return sHostSharedAudio != 0;
+    return ringSettings_getFlag(RING_OPT_SHARED_AUDIO);
+}
+
+bool32 ringSettings_restoredAudio(void)
+{
+#ifdef MKSC_RING_MUSIC_RESTORE
+    return ringSettings_getFlag(RING_OPT_RESTORED_AUDIO);
+#else
+    return FALSE;
+#endif
+}
+
+bool32 ringSettings_stereoPanning(void)
+{
+    return ringSettings_getFlag(RING_OPT_STEREO_PANNING);
+}
+
+bool32 ringSettings_jpSunset(void)
+{
+    return ringSettings_getFlag(RING_OPT_JP_SUNSET);
+}
+
+bool32 ringSettings_activeJpBc2(void)
+{
+    if (sHostActive)
+        return sHostJpBc2 != 0;
+    return ringSettings_getFlag(RING_OPT_JP_BC2);
+}
+
+bool32 ringSettings_ttLapDeltas(void)
+{
+    return ringSettings_getFlag(RING_OPT_TT_LAP_DELTAS);
+}
+
+bool32 ringSettings_directorAudio(void)
+{
+    return ringSettings_getFlag(RING_OPT_DIRECTOR_AUDIO);
+}
+
+u8 ringSettings_activeBattleCpuFill(void)
+{
+    if (sHostActive)
+        return sHostBattleCpuFill;
+    return ringSettings_getBattleCpuFill();
+}
+
+/* Host-authoritative multiplayer sync (4 bits packed into ring_syncUnlocks) */
+
+u16 ringSettings_packHostWord(void)
+{
+    u16 bits = 0;
+    ringSettings_ensureInit();
+    if (ringSettings_getFlag(RING_OPT_SHARED_AUDIO))
+        bits |= 1u << 0;
+    if (ringSettings_getFlag(RING_OPT_JP_BC2))
+        bits |= 1u << 1;
+    bits |= (u16)((ringSettings_getBattleCpuFill() & 3u) << 2);
+    return bits;
+}
+
+void ringSettings_applyHostWord(u16 hostBits)
+{
+    u8 fill = (u8)((hostBits >> 2) & 3u);
+    if (fill > RING_BATTLE_CPU_8P)
+        fill = RING_BATTLE_CPU_OFF;
+    sHostSharedAudio = (u8)(hostBits & 1u);
+    sHostJpBc2 = (u8)((hostBits >> 1) & 1u);
+    sHostBattleCpuFill = fill;
+    sHostActive = 1;
+}
+
+void ringSettings_clearHostOverrides(void)
+{
+    sHostActive = 0;
+}
+
+bool32 ringSettings_hasHostOverrides(void)
+{
+    return sHostActive != 0;
+}
+
+/* Audio mode switching (Stock 10.5 kHz vs Restored 21.0 kHz, always fast ARM mixer) */
+
+void ringSettings_applyAudioMode(void)
+{
+    if (ringSettings_restoredAudio())
+    {
+        m4aSoundMode(SOUND_MODE_DA_BIT_9 | SOUND_MODE_FREQ_21024 |
+                     (12 << SOUND_MODE_MASVOL_SHIFT) |
+                     (6 << SOUND_MODE_MAXCHN_SHIFT));
+    }
+    else
+    {
+        m4aSoundMode(SOUND_MODE_DA_BIT_8 | SOUND_MODE_FREQ_10512 |
+                     (12 << SOUND_MODE_MASVOL_SHIFT) |
+                     (6 << SOUND_MODE_MAXCHN_SHIFT));
+    }
+}
+
+const void* ringSettings_remapToneBank(const void* tone)
+{
+#ifdef MKSC_RING_MUSIC_RESTORE
+    u32 i;
+    if (!tone || !ringSettings_restoredAudio())
+        return tone;
+    for (i = 0; i < gRestoredBankRemapCount; i++)
+    {
+        if (gRestoredBankRemap[i].stock == tone)
+            return gRestoredBankRemap[i].restored;
+    }
+#endif
+    return tone;
+}
+
+/* Runtime course & preview art routing */
+
+u32 ringSettings_getCourseOffset(u32 courseId)
+{
+    if (courseId == 26 && ringSettings_jpSunset())
+        return RING_JP_SUNSET_COURSE_OFFSET;
+    if (courseId == 45 && ringSettings_activeJpBc2())
+        return RING_JP_BC2_COURSE_OFFSET;
+    return ((const u32*)courseData_bin)[courseId];
+}
+
+const void* ringSettings_getSunsetCover(void)
+{
+    return ringSettings_jpSunset() ? (const void*)ring_sunsetJapaneseCover : (const void*)_08091718;
+}
+#endif

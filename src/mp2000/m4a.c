@@ -1,18 +1,18 @@
 #include <string.h>
 #include "gba/m4a_internal.h"
 #ifdef MKSC_RING
+#include "../songs.h"
 extern void ring_noteAudioStart(struct MusicPlayerInfo*);
 extern bool32 ring_preserveRaceDisplay(void);
 extern bool32 ring_linkAudioBlocked(struct MusicPlayerInfo*, struct SongHeader*);
-#endif
-#ifdef MKSC_RING_MUSIC_SHARED
-#include "../songs.h"
 extern int ring_sharedMusicActive(void);
 extern bool32 ring_active(void);
 extern int ring_sharedMusicMuted(void);
 extern int ring_sharedAudioMuted(struct MusicPlayerInfo*, struct SongHeader*);
 extern u16 ring_sharedMusicSong(u16 song);
 extern int ring_keepSharedRaceMusic(void);
+extern bool32 ringSettings_activeSharedAudio(void);
+extern const void* ringSettings_remapToneBank(const void* tone);
 #endif
 
 extern const u8 gCgb3Vol[];
@@ -55,8 +55,6 @@ void MPlayContinue(struct MusicPlayerInfo* mplayInfo)
 {
 #ifdef MKSC_RING
     if (ring_linkAudioBlocked(mplayInfo, mplayInfo->songHeader)) return;
-#endif
-#ifdef MKSC_RING_MUSIC_SHARED
     /* All song-number resume helpers eventually use this entry point. */
     if (mplayInfo == gMPlayTable[0].info && ring_sharedMusicMuted()) return;
 #endif
@@ -127,13 +125,13 @@ void m4aSongNumStart(u16 n)
 {
     const struct MusicPlayer* mplayTable = gMPlayTable;
     const struct Song* songTable = gSongTable;
-#ifdef MKSC_RING_MUSIC_SHARED
+#ifdef MKSC_RING
     const struct Song* song = &songTable[ring_sharedMusicSong(n)];
 #else
     const struct Song* song = &songTable[n];
 #endif
     const struct MusicPlayer* mplay = &mplayTable[song->ms];
-#ifdef MKSC_RING_MUSIC_SHARED
+#ifdef MKSC_RING
     if (song->ms == 0 && ring_sharedMusicMuted()) { m4aMPlayStop(mplay->info); return; }
     if (ring_sharedMusicActive() && n >= 10 && n <= 13) return;
 #endif
@@ -145,13 +143,13 @@ void m4aSongNumStartOrChange(u16 n)
 {
     const struct MusicPlayer* mplayTable = gMPlayTable;
     const struct Song* songTable = gSongTable;
-#ifdef MKSC_RING_MUSIC_SHARED
+#ifdef MKSC_RING
     const struct Song* song = &songTable[ring_sharedMusicSong(n)];
 #else
     const struct Song* song = &songTable[n];
 #endif
     const struct MusicPlayer* mplay = &mplayTable[song->ms];
-#ifdef MKSC_RING_MUSIC_SHARED
+#ifdef MKSC_RING
     if (song->ms == 0 && ring_sharedMusicMuted()) { m4aMPlayStop(mplay->info); return; }
     if (ring_sharedMusicActive() && n >= 10 && n <= 13) return;
 #endif
@@ -173,13 +171,13 @@ void m4aSongNumStartOrContinue(u16 n)
 {
     const struct MusicPlayer* mplayTable = gMPlayTable;
     const struct Song* songTable = gSongTable;
-#ifdef MKSC_RING_MUSIC_SHARED
+#ifdef MKSC_RING
     const struct Song* song = &songTable[ring_sharedMusicSong(n)];
 #else
     const struct Song* song = &songTable[n];
 #endif
     const struct MusicPlayer* mplay = &mplayTable[song->ms];
-#ifdef MKSC_RING_MUSIC_SHARED
+#ifdef MKSC_RING
     if (song->ms == 0 && ring_sharedMusicMuted()) { m4aMPlayStop(mplay->info); return; }
     if (ring_sharedMusicActive() && n >= 10 && n <= 13) return;
 #endif
@@ -224,7 +222,7 @@ void m4aMPlayAllStop(void)
 
 void m4aMPlayContinue(struct MusicPlayerInfo* mplayInfo)
 {
-#ifdef MKSC_RING_MUSIC_SHARED
+#ifdef MKSC_RING
     if (mplayInfo == gMPlayTable[0].info && ring_sharedMusicMuted()) return;
 #endif
     MPlayContinue(mplayInfo);
@@ -235,7 +233,7 @@ void m4aMPlayAllContinue(void)
     s32 i;
 
     for (i = 0; i < NUM_MUSIC_PLAYERS; i++)
-#ifdef MKSC_RING_MUSIC_SHARED
+#ifdef MKSC_RING
         m4aMPlayContinue(gMPlayTable[i].info);
 #else
         MPlayContinue(gMPlayTable[i].info);
@@ -261,7 +259,7 @@ void m4aMPlayFadeOutTemporarily(struct MusicPlayerInfo* mplayInfo, u16 speed)
 
 void m4aMPlayFadeIn(struct MusicPlayerInfo* mplayInfo, u16 speed)
 {
-#ifdef MKSC_RING_MUSIC_SHARED
+#ifdef MKSC_RING
     if (mplayInfo == gMPlayTable[0].info && ring_sharedMusicMuted()) return;
 #endif
     if (mplayInfo->ident == ID_NUMBER)
@@ -633,8 +631,6 @@ void MPlayStart(struct MusicPlayerInfo* mplayInfo, struct SongHeader* songHeader
 
 #ifdef MKSC_RING
     if (ring_linkAudioBlocked(mplayInfo, songHeader)) return;
-#endif
-#ifdef MKSC_RING_MUSIC_SHARED
     /* BGM belongs to P1; racer voices and engines belong to their console. */
     if (mplayInfo == gMPlayTable[0].info && ring_sharedMusicMuted()) return;
     if (ring_sharedAudioMuted(mplayInfo, songHeader)) return;
@@ -656,7 +652,11 @@ void MPlayStart(struct MusicPlayerInfo* mplayInfo, struct SongHeader* songHeader
         mplayInfo->ident++;
         mplayInfo->status = 0;
         mplayInfo->songHeader = songHeader;
+#ifdef MKSC_RING_MUSIC_RESTORE
+        mplayInfo->tone = (struct ToneData*)ringSettings_remapToneBank(songHeader->tone);
+#else
         mplayInfo->tone = songHeader->tone;
+#endif
         mplayInfo->priority = songHeader->priority;
         mplayInfo->clock = 0;
         mplayInfo->tempoD = 150;
@@ -699,9 +699,6 @@ void m4aMPlayStop(struct MusicPlayerInfo* mplayInfo)
     struct MusicPlayerTrack* track;
 #ifdef MKSC_RING
     if (mplayInfo == gMPlayTable[0].info && ring_preserveRaceDisplay()) return;
-#endif
-
-#ifdef MKSC_RING_MUSIC_SHARED
     if (mplayInfo == gMPlayTable[0].info && ring_keepSharedRaceMusic()) return;
 #endif
 
@@ -805,8 +802,8 @@ void TrkVolPitSet(struct MusicPlayerInfo* mplayInfo, struct MusicPlayerTrack* tr
         s32 y;
 
         x = (u32)(track->vol * track->volX) >> 5;
-#ifdef MKSC_RING_MUSIC_SHARED
-        if (ring_active() && mplayInfo != gMPlayTable[0].info)
+#ifdef MKSC_RING
+        if (ring_active() && ringSettings_activeSharedAudio() && mplayInfo != gMPlayTable[0].info)
         {
             /* Native coin-warning sequence 194 repeats frequently. Keep its
              * former quarter gain while all other effects use half gain. */

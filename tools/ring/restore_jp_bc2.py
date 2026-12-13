@@ -30,12 +30,14 @@ def course_record(rom):
     return rom[BASE + begin:BASE + end]
 
 
-def restore(course_data, source):
+def restore(course_data, source, overwrite_table=True):
     course = apply_bps(course_record(source), FIXTURE.read_bytes())
     assert len(course) == 4600, f'Unexpected JP Battle Course 2 size: {len(course)}'
     destination = len(course_data)
     course_data += course
-    struct.pack_into('<I', course_data, COURSE * 4, destination)
+    if overwrite_table:
+        struct.pack_into('<I', course_data, COURSE * 4, destination)
+    return destination
 
 
 def main():

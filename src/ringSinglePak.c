@@ -1,6 +1,7 @@
 #include "common.h"
 #ifdef MKSC_RING
 #include "ringSinglePak.h"
+#include "ringSettings.h"
 
 /* Embedded Resident Ring Bootloader built from src/ringBootloader/ */
 extern const u8 ring_bootloader_bin[];
@@ -93,7 +94,7 @@ void ringSinglePak_populateHandoff(void)
          * courses, fall back to the stock retro track preview slot safely. */
         int trackIdx = (cid < 20) ? track_getRetroTrack((int)cid) : track_getRetroTrack((int)i);
         const u32* trackDef = (const u32*)gTrackDefTable[trackIdx];
-        u32 recOff = courseTable[cid];
+        u32 recOff = ringSettings_getCourseOffset(cid);
         const u8* rec = courseData_bin + recOff;
         u32 overviewOff = *(const u32*)(rec + 0xC4);
 

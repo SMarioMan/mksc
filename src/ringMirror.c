@@ -4,6 +4,7 @@
 #include "scene.h"
 #include "save.h"
 #include "ringMirror.h"
+#include "ringSettings.h"
 
 #include "ringMirrorArt.inc"
 
@@ -71,9 +72,8 @@ bool32 ringMirror_isUnlocked(void)
 {
     Save* save;
     int cup;
-#ifdef MKSC_UNLOCK_ALL
-    return TRUE;
-#endif
+    if (ringSettings_unlockAll())
+        return TRUE;
     if (gRingMirrorUnlockedRemote)
         return TRUE;
     save = save_getSavePointer_805D9B0();

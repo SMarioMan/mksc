@@ -45,15 +45,21 @@ ifneq ($(filter-out original japanese,$(RING_SUNSET_ART)),)
 $(error RING_SUNSET_ART must be original or japanese)
 endif
 ifeq ($(RING_SUNSET_ART),japanese)
+CPPFLAGS += -DMKSC_RING_JAPANESE_SUNSET=1
 ASFLAGS += --defsym MKSC_RING_JAPANESE_SUNSET=1
 endif
+ifeq ($(RING_JP_BC2),1)
+CPPFLAGS += -DMKSC_RING_JP_BC2=1
+endif
+CPPFLAGS += -DMKSC_RING_FAST_MIXER=1
+ASFLAGS += --defsym MKSC_RING_FAST_MIXER=1
 ifeq ($(RING_MUSIC_RESTORE),1)
 RING_AUDIO_FREQ ?= 21024
 ifeq ($(filter $(RING_AUDIO_FREQ),10512 15768 18157 21024),)
 $(error RING_AUDIO_FREQ must be 10512, 15768, 18157, or 21024)
 endif
-CPPFLAGS += -DMKSC_RING_MUSIC_RESTORE=1 -DMKSC_RING_FAST_MIXER=1 -DMKSC_RING_AUDIO_FREQ=$(RING_AUDIO_FREQ)
-ASFLAGS += --defsym MKSC_RING_MUSIC_RESTORE=1 --defsym MKSC_RING_FAST_MIXER=1
+CPPFLAGS += -DMKSC_RING_MUSIC_RESTORE=1 -DMKSC_RING_AUDIO_FREQ=$(RING_AUDIO_FREQ)
+ASFLAGS += --defsym MKSC_RING_MUSIC_RESTORE=1
 endif
 ifeq ($(RING_UNLOCK_ALL),1)
 CPPFLAGS += -DMKSC_UNLOCK_ALL=1
@@ -160,7 +166,7 @@ $(C_BUILDDIR)/ringLink.o: RING_FAST_OPT := -O2
 $(C_BUILDDIR)/ringTarget.O3.o $(C_BUILDDIR)/ringColor.o: RING_FAST_MODE := -marm
 # Ring renderer/target hot paths use the optimizing toolchain.
 # The clean matching build continues to use agbcc and its native byte layout.
-$(C_BUILDDIR)/ringLink.o $(C_BUILDDIR)/ringColor.o $(C_BUILDDIR)/ringSave.o $(C_BUILDDIR)/ringMirror.o $(C_BUILDDIR)/ringSinglePak.o $(C_BUILDDIR)/ringTarget.O3.o $(C_BUILDDIR)/ringProjection.O3.o $(C_BUILDDIR)/ringSoundControl.O3.o $(C_BUILDDIR)/ringIdentity.O3.o $(C_BUILDDIR)/ringMap.O3.o $(C_BUILDDIR)/soundQueries.o $(C_BUILDDIR)/collision.o $(C_BUILDDIR)/oam.O3.o : $(C_BUILDDIR)/%.o : $(C_SUBDIR)/%.c Makefile
+$(C_BUILDDIR)/ringLink.o $(C_BUILDDIR)/ringColor.o $(C_BUILDDIR)/ringSave.o $(C_BUILDDIR)/ringSettings.o $(C_BUILDDIR)/ringMirror.o $(C_BUILDDIR)/ringSinglePak.o $(C_BUILDDIR)/ringTarget.O3.o $(C_BUILDDIR)/ringProjection.O3.o $(C_BUILDDIR)/ringSoundControl.O3.o $(C_BUILDDIR)/ringIdentity.O3.o $(C_BUILDDIR)/ringMap.O3.o $(C_BUILDDIR)/soundQueries.o $(C_BUILDDIR)/collision.o $(C_BUILDDIR)/oam.O3.o : $(C_BUILDDIR)/%.o : $(C_SUBDIR)/%.c Makefile
 	@$(CPP) -MMD -MT $@ $(CPPFLAGS) $< -o $(C_BUILDDIR)/$*.i
 	$(BIN_DIR)/./$(PREFIX)gcc -mcpu=arm7tdmi $(RING_FAST_MODE) -mthumb-interwork $(RING_FAST_OPT) -fwrapv -fno-toplevel-reorder -fno-strict-aliasing -ffreestanding -std=gnu89 -Wa,--defsym,MKSC_RING=1 -x cpp-output -c $(C_BUILDDIR)/$*.i -o $@
 endif
@@ -210,6 +216,7 @@ $(OBJ_DIR)/data/courseData.o: $(OBJ_DIR)/retro-battle.stamp
 	$(BIN2S) -H $(@).h $(OBJ_DIR)/courseData.bin | $(AS) -o $(@)
 
 $(OBJ_DIR)/asm/ringBattleData.o: $(OBJ_DIR)/retro-battle.stamp
+$(C_BUILDDIR)/ringSettings.o: $(OBJ_DIR)/retro-battle.stamp
 endif
 
 $(DATA_BUILDDIR)/%.o : $(DATA_SUBDIR)/%.bin
@@ -230,8 +237,9 @@ $(ROM): $(ELF)
 
 ifeq ($(RING_MUSIC_RESTORE),1)
 ifeq ($(RING),1)
-include data/restored-audio/objects.mk
-$(OBJ_DIR)/asm/ringRestoredAudio.o: data/restored-audio/samples.bin
+$(OBJ_DIR)/restored-banks.s: data/restored-audio/manifest.json tools/ring/generate_dual_audio.py
+	python3 tools/ring/generate_dual_audio.py --input-dir data/restored-audio --output $@
+$(OBJ_DIR)/asm/ringRestoredAudio.o: data/restored-audio/samples.bin $(OBJ_DIR)/restored-banks.s
 endif
 endif
 

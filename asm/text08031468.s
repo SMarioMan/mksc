@@ -85,10 +85,16 @@ _08031500:
 	adds r0, r0, r1
 	ldr r0, [r0]
 	ldr r0, [r0]
+.ifdef MKSC_RING
+	bl ringSettings_getCourseOffset
+	adds r2, r0, #0
+	ldr r1, _0803155C @ =courseData_bin
+.else
 	lsls r0, r0, #2
 	ldr r1, _0803155C @ =courseData_bin
 	adds r0, r0, r1
 	ldr r2, [r0]
+.endif
 	adds r4, r2, r1
 	ldrb r1, [r4, #3]
 	movs r0, #1
@@ -219,10 +225,16 @@ _08031614:
 	adds r0, r0, r1
 	ldr r0, [r0]
 	ldr r0, [r0]
+.ifdef MKSC_RING
+	bl ringSettings_getCourseOffset
+	adds r2, r0, #0
+	ldr r1, _08031678 @ =courseData_bin
+.else
 	lsls r0, r0, #2
 	ldr r1, _08031678 @ =courseData_bin
 	adds r0, r0, r1
 	ldr r2, [r0]
+.endif
 	adds r5, r2, r1
 	ldrb r1, [r5, #3]
 	movs r0, #4
@@ -598,10 +610,15 @@ loadtrack_8031990: @ 0x08031990
 	ldr r0, [r0]
 	mov r8, r0
 	ldr r0, [r0]
+.ifdef MKSC_RING
+	bl ringSettings_getCourseOffset
+	ldr r1, _08031AB4 @ =courseData_bin
+.else
 	lsls r0, r0, #2
 	ldr r1, _08031AB4 @ =courseData_bin
 	adds r0, r0, r1
 	ldr r0, [r0]
+.endif
 	adds r6, r0, r1
 	movs r0, #0
 	str r0, [r5]
@@ -1989,10 +2006,16 @@ sub_80324B4: @ 0x080324B4
 	adds r0, r0, r1
 	ldr r0, [r0]
 	ldr r0, [r0]
+.ifdef MKSC_RING
+	bl ringSettings_getCourseOffset
+	adds r6, r0, #0
+	ldr r1, _08032734 @ =courseData_bin
+.else
 	lsls r0, r0, #2
 	ldr r1, _08032734 @ =courseData_bin
 	adds r0, r0, r1
 	ldr r6, [r0]
+.endif
 	adds r1, r1, r6
 	mov sb, r1
 	ldr r5, [sp, #0xc]
