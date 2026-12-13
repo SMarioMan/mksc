@@ -88,6 +88,8 @@ int spm_menuCharIdxToCharId(int menuIndex);
 enum { GAME = 1, ENGINE, CHARACTERS, CUP, COURSE, ARENA };
 extern u8 sSession, sResume;
 extern u8 sEliminated;
+static u16 sRoundEndGrace;
+static u16 sRoundPrevScores[8];
 enum { VS_MODE, BATTLE_MODE, GP_MODE };
 extern int sGame, sBattle, sEngine, sCourse, sRetro;
 extern bool8 sGpBannersInitialized;
@@ -1705,6 +1707,7 @@ static void prepareRace(const u8* characters, int mode, int engine, int course, 
         sBattlePlaces[i] = 0xFF;
     }
     sEliminated = 0;
+    sRoundEndGrace = 0;
     sBalloonArtReady = FALSE;
     sGpBannersInitialized = FALSE;
 #ifdef MKSC_RING_MUSIC_SHARED
@@ -2825,9 +2828,12 @@ bool32 ring_checkRoundEnd(void)
     }
     if ((sBattle && alive <= 1) || (!sBattle && finished >= state->driverCount - 1))
     {
+        if (++sRoundEndGrace < 75)
+            return FALSE;
         state->finishState = 0;
         return TRUE;
     }
+    sRoundEndGrace = 0;
     return FALSE;
 }
 
@@ -2883,6 +2889,8 @@ bool32 ring_finishRace(void)
         else
         {
             static const u8 linkPlacePoints[8] = {10,8,6,4,3,2,1,0};
+            for (i = 0; i < 8; i++)
+                sRoundPrevScores[i] = sRoundScores[i];
             for (i = 0; i < sRing.count; i++)
                 sRoundScores[sPlaces[i]] += linkPlacePoints[i];
         }
@@ -3065,13 +3073,32 @@ static void ring_loadResultsHeading(void)
     }
 }
 
+static void ring_resultsFadeOut(void)
+{
+    u32 step;
+    if (sRing.monitor)
+        return;
+    REG_BLDCNT = 0x00FF; /* fade all layers to black */
+    for (step = 1; step <= 16; step++)
+    {
+        REG_BLDY = step;
+        oam_update();
+        main_frameProc();
+        ring_updateResultsBackground();
+        if (!ring_active())
+            return;
+    }
+}
+
 static bool32 results_main(void)
 {
     extern u16 gKeyTriggerBuf[8];
     extern void results_loadStandingsGraphics(void);
     extern void results_drawStandingRow(int row, NativeResultRow* result, int kind, u16* map);
     NativeResultRow* rows = sub_800EDDC()->rows.results;
-    u32 i, entryRound = sRing.rounds;
+    u32 i, entryRound = sRing.rounds, frame = 0;
+    u32 quitConfirmFrame = 0;
+    bool32 musicStarted = FALSE;
     if (sGame == GP_MODE)
     {
         extern void results_buildStandings(void);
@@ -3093,8 +3120,8 @@ static bool32 results_main(void)
         u32 id = sPlaces[i];
         rows[i].place = i;
         rows[i].menuCharacter = sCharacters[id];
-        rows[i].previousPoints = sRoundScores[id];
-        rows[i].awardedPoints = 0;
+        rows[i].previousPoints = sRoundPrevScores[id];
+        rows[i].awardedPoints = sRoundScores[id] - sRoundPrevScores[id];
     }
     /* Native post-race coasting uses the CPU controller for every kart.
      * Leave the already-captured human standings and scores untouched. */
@@ -3124,21 +3151,55 @@ static bool32 results_main(void)
          * VOFS back as open bus and scrolls/crops the result heading. */
         REG_BG0HOFS = 0;
         REG_BG0VOFS = 0;
-        REG_BLDCNT = 0;
+        /* Alpha-blend BG0 smoothly over the coasting 3D race background. */
+        REG_BLDCNT = 0x3E41;
+        REG_BLDALPHA = 0x1000;
         REG_WININ = REG_WINOUT = 0x3F3F;
         REG_DISPCNT = (REG_DISPCNT & ~0x80) | 0x101;
     }
-    /* The finite finish jingle is followed by the native looping result
-     * theme, rather than leaving the mixer stopped after that jingle. */
-    m4aSongNumStartOrChange(sGame == GP_MODE ? SONG_014 : SONG_017);
     while (1)
     {
+        frame++;
+        /* Smooth 16-frame BG0 alpha fade-in on entry. */
+        if (!sRing.monitor && frame <= 16)
+        {
+            REG_BLDALPHA = (u16)(frame | ((16 - frame) << 8));
+            if (frame == 16)
+                REG_BLDCNT = 0;
+        }
+        /* Animate Vs/Battle score tally from previousPoints up to final total. */
+        if (!sRing.monitor && sGame != GP_MODE && frame >= 24 && (frame & 3) == 0)
+        {
+            bool32 anyLeft = FALSE;
+            for (i = 0; i < sRing.count; i++)
+            {
+                if (rows[i].awardedPoints > 0)
+                {
+                    rows[i].previousPoints++;
+                    rows[i].awardedPoints--;
+                    results_drawStandingRow(i, &rows[i], 2, map_getBufferPtr(0));
+                    anyLeft = TRUE;
+                }
+            }
+            if (anyLeft)
+                map_setBufferDirty(1);
+        }
+        /* Let the finish jingle breathe before transitioning into the results theme. */
+        if (!musicStarted && frame >= 45)
+        {
+            musicStarted = TRUE;
+            m4aSongNumStartOrChange(sGame == GP_MODE ? SONG_014 : SONG_017);
+        }
         oam_update();
         main_frameProc();
         ring_updateResultsBackground();
         if (!ring_active()) { scene_setMainFunc(connectionError_main); return TRUE; }
+        if (quitConfirmFrame && frame - quitConfirmFrame > 120)
+            quitConfirmFrame = 0;
         if (sRing.rounds - entryRound >= 120 && (gKeyTriggerBuf[0] & A_BUTTON))
         {
+            ring_resultsFadeOut();
+            if (!ring_active()) { scene_setMainFunc(connectionError_main); return TRUE; }
             if (sGame == GP_MODE && sGPRace < 3)
             {
                 sGPRace++;
@@ -3152,6 +3213,14 @@ static bool32 results_main(void)
         }
         if (sRing.rounds - entryRound >= 120 && (gKeyTriggerBuf[0] & B_BUTTON))
         {
+            /* Require a second B press within 2s so a stray tap cannot end the session. */
+            if (!quitConfirmFrame)
+            {
+                quitConfirmFrame = frame;
+                m4aSongNumStart(0x8E);
+                continue;
+            }
+            ring_resultsFadeOut();
             sSession = FALSE;
             ring_stop();
             scene_setMainFunc(title_main);
