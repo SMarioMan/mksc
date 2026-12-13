@@ -96,6 +96,11 @@ SoundMain_4:
 	adds r5, r2
 SoundMain_5:
 	str r5, [sp, 0x8]
+.ifdef MKSC_RING
+	push {r0-r3}
+	bl ring_stereoBeginFrame
+	pop {r0-r3}
+.endif
 	ldr r6, lt_PCM_DMA_BUF_SIZE
 	ldr r3, lt_SoundMainRAM_Buffer
 	bx r3
@@ -275,12 +280,23 @@ _0805F428:
 	adds r0, #0x01
 	muls r0, r5
 	lsrs r5, r0, 4
+.ifdef MKSC_RING
+	ldrb r0, [r4, o_SoundChannel_rightVolume]
+	muls r0, r5
+	lsrs r0, r0, #0x08
+	strb r0, [r4, o_SoundChannel_er]
+	ldrb r1, [r4, o_SoundChannel_leftVolume]
+	muls r1, r5
+	lsrs r1, r1, #0x08
+	strb r1, [r4, o_SoundChannel_el]
+.else
 	ldrb r0, [r4, o_SoundChannel_rightVolume]
 	ldrb r1, [r4, o_SoundChannel_leftVolume]
 	adds r0, r0, r1
 	muls r0, r5
 	lsrs r0, r0, #0x09
 	strb r0, [r4, o_SoundChannel_er]
+.endif
 	movs r0, #0x10
 	ands r0, r6
 	str r0, [sp, #0x010]
@@ -487,6 +503,12 @@ _0805F600:
 	adds r4, #0x40
 	b SoundMainRAM_ChanLoop
 _0805F60A:
+.ifdef MKSC_RING
+	ldr r0, [sp, #0x018]
+	ldr r1, [sp, #0x008]
+	ldr r3, =ring_stereoFinishFrame
+	bl _0805F61E
+.endif
 	ldr r0, [sp, #0x018]
 	ldr r3, = ID_NUMBER
 	str r3, [r0, #0x00]
@@ -898,11 +920,17 @@ m4aSoundVSync_SkipDMA1:
 	movs r1, DMA_32BIT >> 8
 	lsls r1, 8
 	strh r1, [r2, #0x0A] @ DMA1CNT_H
+.ifdef MKSC_RING
+	strh r1, [r2, #0x16] @ DMA2CNT_H
+.endif
 
     @ turn on DMA1 direct-sound FIFO mode
 	movs r1, (DMA_ENABLE | DMA_START_SPECIAL | DMA_32BIT | DMA_REPEAT) >> 8
 	lsls r1, 8 @ LSB is 0, so DMA_SRC_INC is used (destination is always fixed in FIFO mode)
 	strh r1, [r2, #0x0A] @ DMA1CNT_H
+.ifdef MKSC_RING
+	strh r1, [r2, #0x16] @ DMA2CNT_H
+.endif
 
 m4aSoundVSync_Done:
 	bx lr
