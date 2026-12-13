@@ -62,7 +62,7 @@ endif
 ROM := mksc-ring.gba
 COMPARE_TARGET :=
 OBJ_DIR := build-ring
-CPPFLAGS += -DMKSC_RING=1 -DMKSC_RING_BOOT=$(or $(RING_BOOT),0)
+CPPFLAGS += -DMKSC_RING=1 -DMKSC_RING_BOOT=$(or $(RING_BOOT),0) -I$(OBJ_DIR)
 ifeq ($(RING_MUSIC),shared)
 CPPFLAGS += -DMKSC_RING_MUSIC_SHARED=1
 ASFLAGS += --defsym MKSC_RING_AUDIO_AHEAD=2
@@ -232,4 +232,9 @@ $(C_BUILDDIR)/camera.o: nonmatching/ringCamera.s nonmatching/camProjectActor.s
 
 $(ASM_BUILDDIR)/m4a_1.o: Makefile
 
-$(C_BUILDDIR)/ringIdentity.O3.o: src/ringIdentityArt.h
+ifeq ($(RING),1)
+$(OBJ_DIR)/ringIdentityArt.h: baserom.gba tools/ring/generate_identity_art.py tools/ring/font.py
+	python3 tools/ring/generate_identity_art.py --rom baserom.gba --output $@
+
+$(C_BUILDDIR)/ringIdentity.O3.o: $(OBJ_DIR)/ringIdentityArt.h
+endif

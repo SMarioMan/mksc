@@ -4,13 +4,18 @@
 Only nonzero multiples of 16 are used as colors. Those OBJ palette entries
 are transparent in every native 4-bpp sprite, leaving kart palettes intact.
 """
+import argparse
 import ast
 import hashlib
 from pathlib import Path
 import struct
 
 root = Path(__file__).resolve().parents[2]
-rom = (root / 'baserom.gba').read_bytes()
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--rom', type=Path, default=root / 'baserom.gba')
+parser.add_argument('--output', type=Path, default=root / 'build-ring' / 'ringIdentityArt.h')
+args = parser.parse_args()
+rom = args.rom.read_bytes()
 assert hashlib.sha1(rom).hexdigest() == '9d327c030c3e2d9007990518594f70c3340ac56f'
 font_tree = ast.parse((Path(__file__).parent / 'font.py').read_text())
 font_node = next(node.value for node in font_tree.body if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == 'rows' for t in node.targets))
@@ -70,5 +75,6 @@ for index,data in enumerate(art):
     for offset in range(0,len(words),8):text.append('        '+','.join(f'0x{word:04X}' for word in words[offset:offset+8])+',')
     text.append('    },')
 text.append('};')
-(root/'src/ringIdentityArt.h').write_text('\n'.join(text)+'\n')
-print('Generated 24 identity graphics without reusing native kart palette colors')
+args.output.parent.mkdir(parents=True, exist_ok=True)
+args.output.write_text('\n'.join(text)+'\n')
+print(f'Generated 24 identity graphics to {args.output} without reusing native kart palette colors')
