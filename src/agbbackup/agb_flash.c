@@ -1,5 +1,8 @@
 #include "gba/gba.h"
 #include "gba/flash_internal.h"
+#ifdef MKSC_RING
+#include "ringSave.h"
+#endif
 
 extern u16 sTimerCount;
 extern u8 sTimerNum;
@@ -88,6 +91,13 @@ u16 IdentifyFlash(void)
     WaitForFlashWrite = (*list)->pollingSR;
     gFlashMaxTime = (*list)->maxTime;
     gFlash = &(*list)->type;
+
+#ifdef MKSC_RING
+    if (result == 0)
+        gRingSaveBackend = RING_SAVE_FLASH;
+    else
+        result = ringSave_detectFallback();
+#endif
 
     return result;
 }
@@ -194,6 +204,14 @@ void ReadFlash(u16 sectorNum, u32 offset, void* dest, u32 size)
     vu16* funcDest;
     void (*readFlash_Core)(u8*, u8*, u32);
 
+#ifdef MKSC_RING
+    if (gRingSaveBackend != RING_SAVE_FLASH)
+    {
+        ringSave_read(sectorNum, offset, dest, size);
+        return;
+    }
+#endif
+
     REG_WAITCNT = (REG_WAITCNT & ~WAITCNT_SRAM_MASK) | WAITCNT_SRAM_8;
 
     funcSrc = (vu16*)ReadFlash_Core;
@@ -235,6 +253,11 @@ u32 VerifyFlashSector(u16 sectorNum, u8* src)
     u8* tgt;
     u16 size;
     u32 (*verifyFlashSector_Core)(u8*, u8*, u16);
+
+#ifdef MKSC_RING
+    if (gRingSaveBackend != RING_SAVE_FLASH)
+        return ringSave_verifySector(sectorNum, src);
+#endif
 
     REG_WAITCNT = (REG_WAITCNT & ~WAITCNT_SRAM_MASK) | WAITCNT_SRAM_8;
 

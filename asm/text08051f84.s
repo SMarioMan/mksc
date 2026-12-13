@@ -25439,8 +25439,10 @@ _0805E7FA:
 	ldrb r0, [r0]
 	cmp r0, #1
 	beq _0805E810
+.ifndef MKSC_RING
 	cmp r0, #2
 	beq _0805E830
+.endif
 _0805E806:
 	movs r4, #0
 	b _0805E7EC
@@ -25724,8 +25726,10 @@ sub_805EA00: @ 0x0805EA00
 	ldrb r0, [r0]
 	cmp r0, #1
 	beq _0805EA24
+.ifndef MKSC_RING
 	cmp r0, #2
 	beq _0805EA30
+.endif
 	b _0805EA54
 	.align 2, 0
 _0805EA20: .4byte 0x02032B50

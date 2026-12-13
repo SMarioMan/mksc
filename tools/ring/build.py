@@ -49,7 +49,7 @@ if not stamp.exists() or stamp.read_text() != configuration:
 link = (root / 'ld_script.ld').read_text()
 # Native decompression scratch extends beyond the frame heap. Put counters
 # above the last native global (0x0203EC8C), outside all graphics scratch.
-link = link.replace('        gMenuState = .; . += 4;', '        gMenuState = .; . += 4;\n        . = 0x3EC90;\n        ring_audioTiming = .; . += 64;\n        ring_audioDmaOverride = .; . += 4;\n        ring_audioMenuStarts = .; . += 44;\n        . = 0x3ED00;\n        src/ringSessionState.o(.bss);\n        src/ringSessionState.o(COMMON);\n        src/ringColor.o(.bss);\n        src/ringColor.o(COMMON);\n        src/ringMap.O3.o(.bss);\n        src/ringMap.O3.o(COMMON);\n        ASSERT(. <= 0x40000, "Audio counters exceed external RAM");')
+link = link.replace('        gMenuState = .; . += 4;', '        gMenuState = .; . += 4;\n        . = 0x3EC90;\n        ring_audioTiming = .; . += 64;\n        ring_audioDmaOverride = .; . += 4;\n        ring_audioMenuStarts = .; . += 44;\n        . = 0x3ED00;\n        src/ringSessionState.o(.bss);\n        src/ringSessionState.o(COMMON);\n        src/ringColor.o(.bss);\n        src/ringColor.o(COMMON);\n        src/ringSave.o(.bss);\n        src/ringSave.o(COMMON);\n        src/ringMap.O3.o(.bss);\n        src/ringMap.O3.o(COMMON);\n        ASSERT(. <= 0x40000, "Audio counters exceed external RAM");')
 if a.code_padding:
     link = link.replace('        asm/crt0.o(.text);',
                         '        asm/crt0.o(.text);\n        . += %d;' % a.code_padding)
@@ -63,6 +63,8 @@ link = link.replace('        data/characterTiles.o(.rodata*);', '''        data/
         src/ringLink.o(.text);
         src/ringColor.o(.text);
         src/ringColor.o(.rodata*);
+        src/ringSave.o(.text);
+        src/ringSave.o(.rodata*);
         src/ringTarget.O3.o(.text);
         src/ringProjection.O3.o(.text);
         src/ringProjection.O3.o(.rodata*);
@@ -87,6 +89,7 @@ link = link.replace('    /* Discard everything not specifically mentioned above.
     }
     __ring_irq_load = LOADADDR(.ring_irq);
     ASSERT(__ring_irq_end <= 0x03007500, "Ring IRQ code overlaps the system stack reserve")
+    ASSERT(__ring_irq_load + SIZEOF(.ring_irq) <= 0x08FE0000, "ROM content overlaps reserved batteryless save slot at 0x08FE0000")
 
     /* Discard everything not specifically mentioned above. */''')
 (out / 'ld_script.ld').write_text(link)
