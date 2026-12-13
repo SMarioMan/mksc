@@ -272,6 +272,11 @@ static void title_8000350(TitleState* state)
                 ring_drawTitleOption(state->field_134 + i * v37 - 24, i == state->cursorPos);
                 continue;
             }
+            if (optionId == RING_OPTIONS_ID)
+            {
+                ringOptions_drawTitleOption(state->field_134 + i * v37 - 24, i == state->cursorPos);
+                continue;
+            }
 #endif
             if (i < state->cursorPos || i > state->cursorPos)
                 v22 = off_80D8E4C[optionId];
@@ -511,6 +516,7 @@ static void title_loadGraphics(void)
     /* Generate the native lettering before the menu starts rendering. Doing
      * this each frame crosses VBlank and resets a partly drawn OAM buffer. */
     ring_initTitleOption();
+    ringOptions_initTitleOption();
 #endif
     state->bg1Cnt = BGCNT_TXT256x256 | BGCNT_16COLOR | BGCNT_SCREENBASE(4) | BGCNT_CHARBASE(1) | BGCNT_PRIORITY(1);
     state->bg2Cnt = BGCNT_TXT256x512 | BGCNT_16COLOR | BGCNT_SCREENBASE(5) | BGCNT_CHARBASE(2) | BGCNT_PRIORITY(2);
@@ -589,9 +595,17 @@ bool32 title_main(void)
     state->field_2C = 0;
     state->field_30 = 0;
     state->mainMenuItemCount = 3;
+#ifdef MKSC_RING
+    state->mainMenuItemCount = 4;
+#endif
     for (i = 0; i < state->mainMenuItemCount; i++)
     {
-        state->mainMenuItems[i].optionId = dword_80D8E64[i];
+#ifdef MKSC_RING
+        if (i == 3)
+            state->mainMenuItems[i].optionId = RING_OPTIONS_ID;
+        else
+#endif
+            state->mainMenuItems[i].optionId = dword_80D8E64[i];
         state->mainMenuItems[i].field4 = 0;
     }
 
@@ -664,6 +678,7 @@ bool32 title_main(void)
                     break;
 #ifdef MKSC_RING
                 case RING_OPTION_ID:
+                case RING_OPTIONS_ID:
 #endif
                 case 5:
                     menuItems[k].field4 = 1;
@@ -988,6 +1003,9 @@ bool32 title_main(void)
 #ifdef MKSC_RING
                     case RING_OPTION_ID:
                         scene_setMainFunc(ring_main);
+                        return 1;
+                    case RING_OPTIONS_ID:
+                        scene_setMainFunc(ringOptions_main);
                         return 1;
 #endif
                     case 5:

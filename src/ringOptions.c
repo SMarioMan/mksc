@@ -1,0 +1,718 @@
+#include "common.h"
+#ifdef MKSC_RING
+#include "gba/gba.h"
+#include "gba/m4a_internal.h"
+#include "main.h"
+#include "scene.h"
+#include "title.h"
+#include "oam.h"
+#include "vcount.h"
+#include "sound.h"
+#include "songs.h"
+#include "ringLink.h"
+#include "ringSettings.h"
+#include "ringColor.h"
+
+extern void m4aMPlayTempoControl(struct MusicPlayerInfo* mplayInfo, u16 tempo);
+
+/* 5x7 uppercase bitmap font (A-Z, 0-9, space, /, :, -, <, >, +, .) */
+static const u8 sOptFont[][7] = {
+    {0x0E,0x11,0x11,0x1F,0x11,0x11,0x11}, /* A */
+    {0x1E,0x11,0x11,0x1E,0x11,0x11,0x1E}, /* B */
+    {0x0E,0x11,0x10,0x10,0x10,0x11,0x0E}, /* C */
+    {0x1C,0x12,0x11,0x11,0x11,0x12,0x1C}, /* D */
+    {0x1F,0x10,0x10,0x1E,0x10,0x10,0x1F}, /* E */
+    {0x1F,0x10,0x10,0x1E,0x10,0x10,0x10}, /* F */
+    {0x0E,0x11,0x10,0x17,0x11,0x11,0x0F}, /* G */
+    {0x11,0x11,0x11,0x1F,0x11,0x11,0x11}, /* H */
+    {0x0E,0x04,0x04,0x04,0x04,0x04,0x0E}, /* I */
+    {0x07,0x02,0x02,0x02,0x02,0x12,0x0C}, /* J */
+    {0x11,0x12,0x14,0x18,0x14,0x12,0x11}, /* K */
+    {0x10,0x10,0x10,0x10,0x10,0x10,0x1F}, /* L */
+    {0x11,0x1B,0x15,0x15,0x11,0x11,0x11}, /* M */
+    {0x11,0x19,0x15,0x13,0x11,0x11,0x11}, /* N */
+    {0x0E,0x11,0x11,0x11,0x11,0x11,0x0E}, /* O */
+    {0x1E,0x11,0x11,0x1E,0x10,0x10,0x10}, /* P */
+    {0x0E,0x11,0x11,0x11,0x15,0x12,0x0D}, /* Q */
+    {0x1E,0x11,0x11,0x1E,0x14,0x12,0x11}, /* R */
+    {0x0F,0x10,0x10,0x0E,0x01,0x01,0x1E}, /* S */
+    {0x1F,0x04,0x04,0x04,0x04,0x04,0x04}, /* T */
+    {0x11,0x11,0x11,0x11,0x11,0x11,0x0E}, /* U */
+    {0x11,0x11,0x11,0x11,0x11,0x0A,0x04}, /* V */
+    {0x11,0x11,0x11,0x15,0x15,0x1B,0x11}, /* W */
+    {0x11,0x11,0x0A,0x04,0x0A,0x11,0x11}, /* X */
+    {0x11,0x11,0x0A,0x04,0x04,0x04,0x04}, /* Y */
+    {0x1F,0x01,0x02,0x04,0x08,0x10,0x1F}, /* Z */
+    {0x0E,0x11,0x13,0x15,0x19,0x11,0x0E}, /* 0 */
+    {0x04,0x0C,0x04,0x04,0x04,0x04,0x0E}, /* 1 */
+    {0x0E,0x11,0x01,0x02,0x04,0x08,0x1F}, /* 2 */
+    {0x1E,0x01,0x01,0x0E,0x01,0x01,0x1E}, /* 3 */
+    {0x02,0x06,0x0A,0x12,0x1F,0x02,0x02}, /* 4 */
+    {0x1F,0x10,0x1E,0x01,0x01,0x11,0x0E}, /* 5 */
+    {0x0E,0x10,0x1E,0x11,0x11,0x11,0x0E}, /* 6 */
+    {0x1F,0x01,0x02,0x04,0x08,0x08,0x08}, /* 7 */
+    {0x0E,0x11,0x11,0x0E,0x11,0x11,0x0E}, /* 8 */
+    {0x0E,0x11,0x11,0x0F,0x01,0x01,0x0E}, /* 9 */
+    {0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* space */
+    {0x01,0x02,0x02,0x04,0x08,0x08,0x10}, /* / */
+    {0x00,0x04,0x04,0x00,0x04,0x04,0x00}, /* : */
+    {0x00,0x00,0x00,0x1F,0x00,0x00,0x00}, /* - */
+    {0x02,0x04,0x08,0x10,0x08,0x04,0x02}, /* < */
+    {0x08,0x04,0x02,0x01,0x02,0x04,0x08}, /* > */
+    {0x00,0x04,0x04,0x1F,0x04,0x04,0x00}, /* + */
+    {0x00,0x00,0x00,0x00,0x00,0x0C,0x0C}, /* . */
+};
+
+static int optGlyph(char c)
+{
+    if (c >= 'A' && c <= 'Z') return c - 'A';
+    if (c >= 'a' && c <= 'z') return c - 'a';
+    if (c >= '0' && c <= '9') return 26 + (c - '0');
+    if (c == '/') return 37;
+    if (c == ':') return 38;
+    if (c == '-') return 39;
+    if (c == '<') return 40;
+    if (c == '>') return 41;
+    if (c == '+') return 42;
+    if (c == '.') return 43;
+    return 36;
+}
+
+/* Title screen "OPTIONS" OAM badge (matches native MKSC title lettering palette 9/10). */
+void ringOptions_initTitleOption(void)
+{
+    static const char label[] = "OPTIONS";
+    u16 tiles[256];
+    int i, row, col, x, y, offset;
+    for (i = 0; i < 256; i++) tiles[i] = 0;
+
+    /* Draw 7 bold outlined letters centered across 64x16 (cols 8..55, rows 3..12). */
+    for (i = 0; i < 7; i++)
+    {
+        int g = optGlyph(label[i]);
+        int bx = 11 + i * 6;
+        int by = 4;
+        /* Black 1px outline (color index 1 in native title OBJ palettes 9/10) */
+        for (row = 0; row < 7; row++)
+        {
+            for (col = 0; col < 5; col++)
+            {
+                if (sOptFont[g][row] & (0x10 >> col))
+                {
+                    int dy, dx;
+                    for (dy = -1; dy <= 1; dy++)
+                    {
+                        for (dx = -1; dx <= 1; dx++)
+                        {
+                            x = bx + col + dx;
+                            y = by + row + dy;
+                            if (x < 0 || x >= 64 || y < 0 || y >= 16) continue;
+                            offset = (x / 32) * 128 + (y / 8) * 64 + ((x % 32) / 8) * 16 + (y % 8) * 2 + (x % 8) / 4;
+                            tiles[offset] = (tiles[offset] & ~(15 << ((x % 4) * 4))) | (1 << ((x % 4) * 4));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    /* Interior fill with top-to-bottom bright gradient (indices 15, 14, 13 in native title palette) */
+    for (i = 0; i < 7; i++)
+    {
+        int g = optGlyph(label[i]);
+        int bx = 11 + i * 6;
+        int by = 4;
+        for (row = 0; row < 7; row++)
+        {
+            u16 cIdx = (row <= 1) ? 15 : (row <= 4 ? 14 : 13);
+            for (col = 0; col < 5; col++)
+            {
+                if (sOptFont[g][row] & (0x10 >> col))
+                {
+                    x = bx + col;
+                    y = by + row;
+                    offset = (x / 32) * 128 + (y / 8) * 64 + ((x % 32) / 8) * 16 + (y % 8) * 2 + (x % 8) / 4;
+                    tiles[offset] = (tiles[offset] & ~(15 << ((x % 4) * 4))) | (cIdx << ((x % 4) * 4));
+                }
+            }
+        }
+    }
+    CpuCopy16(tiles, (void*)(OBJ_VRAM0 + 0x7C00), sizeof(tiles));
+}
+
+void ringOptions_drawTitleOption(int y, bool32 selected)
+{
+    static const u16 cellsSelected[] = { 2, 0x40F8, 0x81E0, 0x93E0, 0x40F8, 0x8000, 0x93E8 };
+    static const u16 cellsNormal[]   = { 2, 0x40F8, 0x81E0, 0xA3E0, 0x40F8, 0x8000, 0xA3E8 };
+    Vec2s16 position;
+    position.x = 120;
+    position.y = y;
+    oam_renderCellData(selected ? cellsSelected : cellsNormal, &position, 0, 0, 0, 0);
+}
+
+/* Mode 4 double-buffered MKSC-styled Options & Sound Test menu */
+static volatile u8 sOptPageReady;
+
+static void optVblank(void)
+{
+    if (sOptPageReady)
+    {
+        REG_DISPCNT ^= 0x10;
+        sOptPageReady = 0;
+    }
+}
+
+static u16* optBackBuf(void)
+{
+    return (u16*)((REG_DISPCNT & 0x10) ? VRAM : VRAM + 0xA000);
+}
+
+static void optPixel(u16* fb, int x, int y, u8 c)
+{
+    u32 idx;
+    u16 w;
+    if ((u32)x >= 240 || (u32)y >= 160) return;
+    idx = (u32)(y * 120 + (x >> 1));
+    w = fb[idx];
+    if (x & 1)
+        fb[idx] = (u16)((w & 0x00FF) | ((u16)c << 8));
+    else
+        fb[idx] = (u16)((w & 0xFF00) | c);
+}
+
+static void optRect(u16* fb, int x, int y, int w, int h, u8 c)
+{
+    int r, col;
+    u16 pair = (u16)(c | ((u16)c << 8));
+    for (r = y; r < y + h; r++)
+    {
+        if ((u32)r >= 160) continue;
+        col = x;
+        if (col < 0) col = 0;
+        if ((col & 1) && col < x + w) { optPixel(fb, col, r, c); col++; }
+        while (col + 1 < x + w && col + 1 < 240)
+        {
+            fb[r * 120 + (col >> 1)] = pair;
+            col += 2;
+        }
+        if (col < x + w && col < 240) optPixel(fb, col, r, c);
+    }
+}
+
+static void optFrame(u16* fb, int x, int y, int w, int h, u8 fill, u8 border, u8 highlight)
+{
+    optRect(fb, x + 1, y + 1, w - 2, h - 2, fill);
+    optRect(fb, x + 1, y, w - 2, 1, border);
+    optRect(fb, x + 1, y + h - 1, w - 2, 1, border);
+    optRect(fb, x, y + 1, 1, h - 2, border);
+    optRect(fb, x + w - 1, y + 1, 1, h - 2, border);
+    optRect(fb, x + 2, y + 1, w - 4, 1, highlight);
+}
+
+static void optText(u16* fb, int x, int y, const char* s, u8 fg, u8 shadow)
+{
+    while (*s)
+    {
+        int g = optGlyph(*s++);
+        int row, col;
+        for (row = 0; row < 7; row++)
+        {
+            u8 bits = sOptFont[g][row];
+            for (col = 0; col < 5; col++)
+            {
+                if (bits & (0x10 >> col))
+                {
+                    if (shadow) optPixel(fb, x + col + 1, y + row + 1, shadow);
+                    optPixel(fb, x + col, y + row, fg);
+                }
+            }
+        }
+        x += 6;
+    }
+}
+
+static void optDrawBg(u16* fb, int scroll)
+{
+    u32 lineA[60], lineB[60];
+    int y, x;
+    int sx = scroll & 31;
+    for (x = 0; x < 240; x += 4)
+    {
+        u32 a0 = (((x + sx) >> 4) & 1) ? 2u : 1u;
+        u32 a1 = (((x + 1 + sx) >> 4) & 1) ? 2u : 1u;
+        u32 a2 = (((x + 2 + sx) >> 4) & 1) ? 2u : 1u;
+        u32 a3 = (((x + 3 + sx) >> 4) & 1) ? 2u : 1u;
+        lineA[x >> 2] = a0 | (a1 << 8) | (a2 << 16) | (a3 << 24);
+        lineB[x >> 2] = (3u - a0) | ((3u - a1) << 8) | ((3u - a2) << 16) | ((3u - a3) << 24);
+    }
+    for (y = 0; y < 160; y++)
+    {
+        const u32* src = (((y + sx) >> 4) & 1) ? lineB : lineA;
+        DmaCopy32(3, src, fb + y * 120, 240);
+    }
+}
+
+/* Sound Test BGM catalog (all non-dummy BGM/jingle tracks) */
+typedef struct
+{
+    u16 id;
+    const char* name;
+} SoundTestEntry;
+
+static const SoundTestEntry sBgmList[] = {
+    { SONG_TITLE_INTRO,       "TITLE SCREEN" },
+    { SONG_TITLE_INTRO_NIGHT, "TITLE NIGHT" },
+    { SONG_MENU,              "MAIN MENU" },
+    { SONG_LINK,              "LINK LOBBY" },
+    { SONG_COURSE_CIRCUIT,    "PEACH/MARIO/LUIGI CIRCUIT" },
+    { SONG_COURSE_BEACH,      "SHY GUY BEACH" },
+    { SONG_COURSE_RIVER,      "RIVERSIDE PARK" },
+    { SONG_COURSE_CASTLE,     "BOWSER CASTLE" },
+    { SONG_COURSE_HAUNTED,    "BOO LAKE / BROKEN PIER" },
+    { SONG_COURSE_CHEESE,     "CHEESE LAND" },
+    { SONG_COURSE_SKY,        "SKY GARDEN" },
+    { SONG_COURSE_SUNSET,     "SUNSET WILDS" },
+    { SONG_COURSE_SNOW,       "SNOW LAND" },
+    { SONG_COURSE_RIBBON,     "RIBBON ROAD" },
+    { SONG_COURSE_DESERT,     "YOSHI DESERT" },
+    { SONG_COURSE_LAKE,       "LAKESIDE PARK" },
+    { SONG_COURSE_RAINBOW_INTRO, "RAINBOW ROAD INTRO" },
+    { SONG_COURSE_RAINBOW,    "RAINBOW ROAD" },
+    { SONG_COURSE_SMK_CIRCUIT,"SNES MARIO CIRCUIT" },
+    { SONG_COURSE_SMK_DONUT,  "SNES DONUT PLAINS" },
+    { SONG_COURSE_SMK_CHOCO,  "SNES CHOCO ISLAND" },
+    { SONG_COURSE_SMK_VANILLA,"SNES VANILLA LAKE" },
+    { SONG_COURSE_SMK_GHOST,  "SNES GHOST VALLEY" },
+    { SONG_COURSE_SMK_CASTLE, "SNES BOWSER CASTLE" },
+    { SONG_COURSE_SMK_BEACH,  "SNES KOOPA BEACH" },
+    { SONG_COURSE_SMK_RAINBOW,"SNES RAINBOW ROAD" },
+    { SONG_BATTLE,            "BATTLE MODE" },
+    { 10,                     "STAR POWER" },
+    { 12,                     "LIGHTNING" },
+    { 19,                     "FINAL LAP FANFARE" },
+    { SONG_GP_INTRO,          "GP START FANFARE" },
+    { 4,                      "VS START FANFARE" },
+    { 5,                      "FINISH 1ST PLACE" },
+    { 6,                      "FINISH 2ND-4TH" },
+    { 7,                      "FINISH LOST" },
+    { 14,                     "GP RESULTS" },
+    { 17,                     "VS/BATTLE RESULTS" },
+    { 54,                     "STAFF ROLL CREDITS" },
+};
+#define BGM_LIST_COUNT ((int)(sizeof(sBgmList) / sizeof(sBgmList[0])))
+
+enum {
+    OPT_ROW_AUDIO = 0,
+    OPT_ROW_STEREO,
+    OPT_ROW_SUNSET,
+    OPT_ROW_BC2,
+    OPT_ROW_BATTLE_CPU,
+    OPT_ROW_SHARED_AUDIO,
+    OPT_ROW_UNLOCK_ALL,
+    OPT_ROW_TT_DELTAS,
+    OPT_ROW_CON9_AUDIO,
+    OPT_ROW_COUNT
+};
+
+static const char* const sOptNames[OPT_ROW_COUNT] = {
+    "AUDIO QUALITY",
+    "STEREO PANNING",
+    "SUNSET WILDS",
+    "BATTLE COURSE 2",
+    "BATTLE CPU FILL",
+    "SHARED AUDIO",
+    "UNLOCK ALL",
+    "TT LAP DELTAS",
+    "CON 9 AUDIO",
+};
+
+static const char* const sOptScopes[OPT_ROW_COUNT] = {
+    "LOCAL - OPTIMIZED ARM MIXER",
+    "LOCAL - DIRECTIONAL SFX MIX",
+    "LOCAL - COSMETIC ART ONLY",
+    "HOST - SYNCED IN MULTIPLAYER",
+    "HOST - 1P / MP / RING FILL",
+    "HOST - LAN AUDIO DEDUP",
+    "LOCAL - DOES NOT ALTER SAVE",
+    "LOCAL - TIME TRIAL SPLIT HUD",
+    "LOCAL - MONITOR CONSOLE AUDIO",
+};
+
+static void optValueText(int row, char* out, u8* colorOut)
+{
+    u8 c = 6; /* default white */
+    switch (row)
+    {
+    case OPT_ROW_AUDIO:
+#ifdef MKSC_RING_MUSIC_RESTORE
+        if (ringSettings_restoredAudio()) { out[0]='R';out[1]='E';out[2]='S';out[3]='T';out[4]='O';out[5]='R';out[6]='E';out[7]='D';out[8]=0; c = 8; }
+        else { out[0]='S';out[1]='T';out[2]='O';out[3]='C';out[4]='K';out[5]=0; c = 9; }
+#else
+        out[0]='S';out[1]='T';out[2]='O';out[3]='C';out[4]='K';out[5]=0; c = 9;
+#endif
+        break;
+    case OPT_ROW_STEREO:
+        if (ringSettings_getFlag(RING_OPT_STEREO_PANNING)) { out[0]='O';out[1]='N';out[2]=0; c = 10; }
+        else { out[0]='O';out[1]='F';out[2]='F';out[3]=0; c = 11; }
+        break;
+    case OPT_ROW_SUNSET:
+        if (ringSettings_getFlag(RING_OPT_JP_SUNSET)) { out[0]='J';out[1]='P';out[2]=' ';out[3]='A';out[4]='R';out[5]='T';out[6]=0; c = 8; }
+        else { out[0]='U';out[1]='S';out[2]=' ';out[3]='A';out[4]='R';out[5]='T';out[6]=0; c = 9; }
+        break;
+    case OPT_ROW_BC2:
+        if (ringSettings_getFlag(RING_OPT_JP_BC2)) { out[0]='J';out[1]='P';out[2]=0; c = 8; }
+        else { out[0]='U';out[1]='S';out[2]=0; c = 9; }
+        break;
+    case OPT_ROW_BATTLE_CPU:
+        {
+            u8 fill = ringSettings_getBattleCpuFill();
+            if (fill == RING_BATTLE_CPU_4P) { out[0]='U';out[1]='P';out[2]=' ';out[3]='T';out[4]='O';out[5]=' ';out[6]='4';out[7]=0; c = 10; }
+            else if (fill == RING_BATTLE_CPU_8P) { out[0]='U';out[1]='P';out[2]=' ';out[3]='T';out[4]='O';out[5]=' ';out[6]='8';out[7]=0; c = 8; }
+            else { out[0]='O';out[1]='F';out[2]='F';out[3]=0; c = 11; }
+        }
+        break;
+    case OPT_ROW_SHARED_AUDIO:
+        if (ringSettings_getFlag(RING_OPT_SHARED_AUDIO)) { out[0]='O';out[1]='N';out[2]=0; c = 10; }
+        else { out[0]='O';out[1]='F';out[2]='F';out[3]=0; c = 11; }
+        break;
+    case OPT_ROW_UNLOCK_ALL:
+        if (ringSettings_getFlag(RING_OPT_UNLOCK_ALL)) { out[0]='O';out[1]='N';out[2]=0; c = 10; }
+        else { out[0]='O';out[1]='F';out[2]='F';out[3]=0; c = 11; }
+        break;
+    case OPT_ROW_TT_DELTAS:
+        if (ringSettings_getFlag(RING_OPT_TT_LAP_DELTAS)) { out[0]='O';out[1]='N';out[2]=0; c = 10; }
+        else { out[0]='O';out[1]='F';out[2]='F';out[3]=0; c = 11; }
+        break;
+    case OPT_ROW_CON9_AUDIO:
+        if (ringSettings_getFlag(RING_OPT_DIRECTOR_AUDIO)) { out[0]='O';out[1]='N';out[2]=0; c = 10; }
+        else { out[0]='O';out[1]='F';out[2]='F';out[3]=0; c = 11; }
+        break;
+    default:
+        out[0] = 0;
+        break;
+    }
+    *colorOut = c;
+}
+
+static void optFormatNum(char* out, int val)
+{
+    int p = 0, d;
+    if (val >= 100)
+    {
+        d = 0;
+        while (val >= 100) { val -= 100; d++; }
+        out[p++] = (char)('0' + d);
+        d = 0;
+        while (val >= 10) { val -= 10; d++; }
+        out[p++] = (char)('0' + d);
+    }
+    else if (val >= 10)
+    {
+        d = 0;
+        while (val >= 10) { val -= 10; d++; }
+        out[p++] = (char)('0' + d);
+    }
+    out[p++] = (char)('0' + val);
+    out[p] = 0;
+}
+
+static void optToggleRow(int row, int dir)
+{
+    switch (row)
+    {
+    case OPT_ROW_AUDIO:
+#ifdef MKSC_RING_MUSIC_RESTORE
+        ringSettings_setFlag(RING_OPT_RESTORED_AUDIO, !ringSettings_getFlag(RING_OPT_RESTORED_AUDIO));
+        m4aMPlayAllStop();
+        ringSettings_applyAudioMode();
+        m4aSongNumStart(SONG_MENU);
+#endif
+        break;
+    case OPT_ROW_STEREO:
+        ringSettings_setFlag(RING_OPT_STEREO_PANNING, !ringSettings_getFlag(RING_OPT_STEREO_PANNING));
+        break;
+    case OPT_ROW_SUNSET:
+        ringSettings_setFlag(RING_OPT_JP_SUNSET, !ringSettings_getFlag(RING_OPT_JP_SUNSET));
+        break;
+    case OPT_ROW_BC2:
+        ringSettings_setFlag(RING_OPT_JP_BC2, !ringSettings_getFlag(RING_OPT_JP_BC2));
+        break;
+    case OPT_ROW_BATTLE_CPU:
+        {
+            int cur = (int)ringSettings_getBattleCpuFill() + dir;
+            if (cur < 0) cur = 2;
+            if (cur > 2) cur = 0;
+            ringSettings_setBattleCpuFill((u8)cur);
+        }
+        break;
+    case OPT_ROW_SHARED_AUDIO:
+        ringSettings_setFlag(RING_OPT_SHARED_AUDIO, !ringSettings_getFlag(RING_OPT_SHARED_AUDIO));
+        break;
+    case OPT_ROW_UNLOCK_ALL:
+        ringSettings_setFlag(RING_OPT_UNLOCK_ALL, !ringSettings_getFlag(RING_OPT_UNLOCK_ALL));
+        break;
+    case OPT_ROW_TT_DELTAS:
+        ringSettings_setFlag(RING_OPT_TT_LAP_DELTAS, !ringSettings_getFlag(RING_OPT_TT_LAP_DELTAS));
+        break;
+    case OPT_ROW_CON9_AUDIO:
+        ringSettings_setFlag(RING_OPT_DIRECTOR_AUDIO, !ringSettings_getFlag(RING_OPT_DIRECTOR_AUDIO));
+        break;
+    }
+}
+
+static void optDrawFrame(int tab, int cursor, int scroll, int bgmIdx, int sfxId, int stMode, bool32 fastTempo, int playingId)
+{
+    u16* fb = optBackBuf();
+    int i;
+    optDrawBg(fb, scroll >> 2);
+
+    /* Top tab bar */
+    optFrame(fb, 8, 6, 108, 16, tab == 0 ? 5 : 3, 4, tab == 0 ? 8 : 12);
+    optFrame(fb, 124, 6, 108, 16, tab == 1 ? 5 : 3, 4, tab == 1 ? 8 : 12);
+    optText(fb, 34, 11, "OPTIONS", tab == 0 ? 8 : 11, 4);
+    optText(fb, 142, 11, "SOUND TEST", tab == 1 ? 8 : 11, 4);
+
+    /* Main content card */
+    optFrame(fb, 8, 25, 224, 108, 3, 4, 12);
+
+    if (tab == 0)
+    {
+        for (i = 0; i < OPT_ROW_COUNT; i++)
+        {
+            int ry = 29 + i * 11;
+            char val[16];
+            u8 vc = 6;
+            bool32 sel = (i == cursor);
+            if (sel)
+                optRect(fb, 11, ry - 1, 218, 10, 5);
+            optText(fb, sel ? 20 : 15, ry, sOptNames[i], sel ? 8 : 6, 4);
+            if (sel)
+                optText(fb, 12, ry, ">", 8, 4);
+            optValueText(i, val, &vc);
+            optText(fb, 162, ry, val, vc, 4);
+            if (sel)
+            {
+                optText(fb, 154, ry, "<", 8, 4);
+                optText(fb, 218, ry, ">", 8, 4);
+            }
+        }
+        /* Footer scope description */
+        optFrame(fb, 8, 136, 224, 18, 3, 4, 12);
+        optText(fb, 14, 142, sOptScopes[cursor], 9, 4);
+    }
+    else
+    {
+        /* Sound Test / Jukebox UI */
+        char num[8];
+        optText(fb, 16, 32, stMode == 0 ? "> BGM JUKEBOX" : "  BGM JUKEBOX", stMode == 0 ? 8 : 11, 4);
+        optText(fb, 132, 32, stMode == 1 ? "> SFX / VOICE" : "  SFX / VOICE", stMode == 1 ? 8 : 11, 4);
+        optRect(fb, 14, 43, 212, 1, 12);
+
+        if (stMode == 0)
+        {
+            int start = bgmIdx - 3;
+            if (start < 0) start = 0;
+            if (start > BGM_LIST_COUNT - 7) start = BGM_LIST_COUNT - 7;
+            for (i = 0; i < 7 && start + i < BGM_LIST_COUNT; i++)
+            {
+                int idx = start + i;
+                int ry = 48 + i * 11;
+                bool32 sel = (idx == bgmIdx);
+                if (sel)
+                    optRect(fb, 11, ry - 1, 218, 10, 5);
+                optFormatNum(num, sBgmList[idx].id);
+                optText(fb, 16, ry, num, sel ? 8 : 11, 4);
+                optText(fb, 40, ry, sBgmList[idx].name, sel ? 6 : 9, 4);
+                if (playingId == sBgmList[idx].id)
+                    optText(fb, 216, ry, "+", 10, 4);
+            }
+        }
+        else
+        {
+            optText(fb, 24, 58, "SFX / VOICE ID:", 6, 4);
+            optFormatNum(num, sfxId);
+            optFrame(fb, 124, 53, 56, 17, 5, 4, 8);
+            optText(fb, 130, 58, "<", 8, 4);
+            optText(fb, 144, 58, num, 6, 4);
+            optText(fb, 168, 58, ">", 8, 4);
+            optText(fb, 24, 84, "LEFT/RIGHT: +/-1", 9, 4);
+            optText(fb, 24, 96, "UP/DOWN: +/-10", 9, 4);
+            optText(fb, 24, 108, "A: PLAY  B: STOP", 9, 4);
+        }
+
+        /* Footer legend + tempo/audio badge */
+        optFrame(fb, 8, 136, 224, 18, 3, 4, 12);
+        optText(fb, 14, 142, "A:PLAY B:BACK SEL:TEMPO", 9, 4);
+        optText(fb, 174, 142, fastTempo ? "FAST" : "NORM", fastTempo ? 8 : 10, 4);
+        optText(fb, 204, 142, ringSettings_restoredAudio() ? "21K" : "10K", 8, 4);
+    }
+
+    sOptPageReady = 1;
+}
+
+bool32 ringOptions_main(void)
+{
+    static const u16 sOptPalette[16] = {
+        0x0000, /* 0: black */
+        0x48C2, /* 1: MKSC royal blue checker dark */
+        0x5524, /* 2: MKSC royal blue checker light */
+        0x2841, /* 3: deep navy panel fill */
+        0x1000, /* 4: dark outline / shadow */
+        0x6185, /* 5: active row / tab highlight blue */
+        0x7FFF, /* 6: crisp white */
+        0x5294, /* 7: mid grey */
+        0x03DF, /* 8: MKSC gold / yellow accent */
+        0x7F14, /* 9: light sky blue */
+        0x27C8, /* 10: emerald green (ON) */
+        0x56B5, /* 11: muted slate (OFF / inactive) */
+        0x71E8, /* 12: bevel highlight blue */
+        0x001F, /* 13: red */
+        0x7FFF, /* 14: white */
+        0x7FFF, /* 15: white */
+    };
+    extern u16 gKeyTriggerBuf[8];
+    int tab = 0;
+    int cursor = 0;
+    int bgmIdx = 2; /* MAIN MENU */
+    int sfxId = 141;
+    int stMode = 0; /* 0 = BGM, 1 = SFX */
+    int playingId = SONG_MENU;
+    bool32 fastTempo = FALSE;
+    bool32 dirty = FALSE;
+    int scroll = 0;
+
+    ringSettings_ensureInit();
+    scene_setVBlankFunc(0);
+    DmaStop(0);
+    vcount_reset();
+    oam_init();
+    REG_DISPCNT = DISPCNT_FORCED_BLANK;
+    REG_BLDCNT = 0;
+    REG_BLDY = 0;
+    REG_BG2PA = 0x100;
+    REG_BG2PB = 0;
+    REG_BG2PC = 0;
+    REG_BG2PD = 0x100;
+    REG_BG2X = 0;
+    REG_BG2Y = 0;
+    ring_transformPalette(sOptPalette, (u16*)PLTT, 16);
+    sOptPageReady = 0;
+    REG_DISPCNT = DISPCNT_MODE_4 | DISPCNT_BG2_ON;
+    scene_setVBlankFunc(optVblank);
+    m4aSongNumStartOrChange(SONG_MENU);
+
+    while (1)
+    {
+        u16 trig;
+        optDrawFrame(tab, cursor, scroll, bgmIdx, sfxId, stMode, fastTempo, playingId);
+        main_frameProc();
+        scroll++;
+        trig = gKeyTriggerBuf[0];
+
+        if (trig & (L_BUTTON | R_BUTTON))
+        {
+            tab ^= 1;
+            m4aSongNumStart(0x93);
+        }
+        else if (tab == 0)
+        {
+            if (trig & DPAD_UP)
+            {
+                cursor = (cursor > 0) ? cursor - 1 : OPT_ROW_COUNT - 1;
+                m4aSongNumStart(SONG_141);
+            }
+            else if (trig & DPAD_DOWN)
+            {
+                cursor = (cursor + 1 < OPT_ROW_COUNT) ? cursor + 1 : 0;
+                m4aSongNumStart(SONG_141);
+            }
+            else if (trig & (DPAD_LEFT | DPAD_RIGHT | A_BUTTON))
+            {
+                int dir = (trig & DPAD_LEFT) ? -1 : 1;
+                optToggleRow(cursor, dir);
+                dirty = TRUE;
+                m4aSongNumStart(SONG_142);
+            }
+            else if (trig & B_BUTTON)
+            {
+                m4aSongNumStart(0x90);
+                break;
+            }
+        }
+        else
+        {
+            if (trig & START_BUTTON)
+            {
+                stMode ^= 1;
+                m4aSongNumStart(SONG_141);
+            }
+            else if (trig & SELECT_BUTTON)
+            {
+                fastTempo = !fastTempo;
+                m4aMPlayTempoControl(gMPlayTable[0].info, fastTempo ? 320 : 256);
+                m4aSongNumStart(SONG_141);
+            }
+            else if (stMode == 0)
+            {
+                if (trig & DPAD_UP)
+                {
+                    bgmIdx = (bgmIdx > 0) ? bgmIdx - 1 : BGM_LIST_COUNT - 1;
+                    m4aSongNumStart(SONG_141);
+                }
+                else if (trig & DPAD_DOWN)
+                {
+                    bgmIdx = (bgmIdx + 1 < BGM_LIST_COUNT) ? bgmIdx + 1 : 0;
+                    m4aSongNumStart(SONG_141);
+                }
+                else if (trig & DPAD_LEFT)
+                {
+                    bgmIdx -= 5;
+                    if (bgmIdx < 0) bgmIdx += BGM_LIST_COUNT;
+                    m4aSongNumStart(SONG_141);
+                }
+                else if (trig & DPAD_RIGHT)
+                {
+                    bgmIdx += 5;
+                    if (bgmIdx >= BGM_LIST_COUNT) bgmIdx -= BGM_LIST_COUNT;
+                    m4aSongNumStart(SONG_141);
+                }
+                else if (trig & A_BUTTON)
+                {
+                    playingId = sBgmList[bgmIdx].id;
+                    m4aMPlayStop(gMPlayTable[0].info);
+                    m4aSongNumStart((u16)playingId);
+                    m4aMPlayTempoControl(gMPlayTable[0].info, fastTempo ? 320 : 256);
+                }
+                else if (trig & B_BUTTON)
+                {
+                    m4aSongNumStart(0x90);
+                    break;
+                }
+            }
+            else
+            {
+                if (trig & DPAD_LEFT) sfxId = (sfxId > 70) ? sfxId - 1 : 402;
+                else if (trig & DPAD_RIGHT) sfxId = (sfxId < 402) ? sfxId + 1 : 70;
+                else if (trig & DPAD_UP) sfxId = (sfxId + 10 <= 402) ? sfxId + 10 : 70;
+                else if (trig & DPAD_DOWN) sfxId = (sfxId - 10 >= 70) ? sfxId - 10 : 402;
+                else if (trig & A_BUTTON)
+                {
+                    m4aSongNumStart((u16)sfxId);
+                }
+                else if (trig & B_BUTTON)
+                {
+                    m4aSongNumStart(0x90);
+                    break;
+                }
+            }
+        }
+    }
+
+    if (dirty)
+        ringSettings_save();
+    m4aMPlayTempoControl(gMPlayTable[0].info, 256);
+    scene_setVBlankFunc(0);
+    REG_DISPCNT = DISPCNT_FORCED_BLANK;
+    scene_setMainFunc(title_main);
+    return TRUE;
+}
+#endif

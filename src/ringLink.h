@@ -2,9 +2,13 @@
 #ifdef MKSC_RING
 #define RING_MAX_PLAYERS 8
 #define RING_OPTION_ID 6
+#define RING_OPTIONS_ID 7
 void ring_initCode(void);
 void ring_allocateSpriteQueue(void);
 bool32 ring_main(void);
+bool32 ringOptions_main(void);
+void ringOptions_initTitleOption(void);
+void ringOptions_drawTitleOption(int y, bool32 selected);
 bool32 ring_active(void);
 bool32 ring_isMapDisplay(void);
 void ring_queueGraphics(void);
