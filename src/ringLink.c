@@ -354,8 +354,10 @@ void ring_newVideoFrame(void)
 
 void ring_queueGraphics(void)
 {
+    extern bool32 ringDirector_is3D(void);
     if (sRing.monitor && sRing.inGame &&
-        (gSceneState.sceneMainFunc == race_main || gSceneState.sceneMainFunc == results_main))
+        (gSceneState.sceneMainFunc == race_main || gSceneState.sceneMainFunc == results_main) &&
+        !ringDirector_is3D())
     {
         if (!ring_prepareMapGraphics()) sRing.failed = TRUE;
     }

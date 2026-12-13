@@ -725,12 +725,18 @@ _08051C12:
 	bl sub_8049850
 	ldr r0, _08051D68 @ =0x03002E44
 	bl sub_804A878
+	.ifdef MKSC_RING
+	bl ringDirector_beginRender
+	.endif
 	ldr r0, _08051D68 @ =0x03002E44
 	bl sub_804C0A8
 	ldr r0, _08051D68 @ =0x03002E44
 	bl sub_8049B0C
 	ldr r0, _08051D68 @ =0x03002E44
 	bl sub_8049D78
+	.ifdef MKSC_RING
+	bl ringDirector_endRender
+	.endif
 	ldr r0, _08051D68 @ =0x03002E44
 	bl sub_804C38C
 	.ifdef MKSC_RING

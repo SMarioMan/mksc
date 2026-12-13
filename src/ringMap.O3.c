@@ -1,5 +1,6 @@
 #include "common.h"
 #ifdef MKSC_RING
+#include "gba/gba.h"
 #include "scene.h"
 #include "oam.h"
 #include "palette.h"
@@ -7,19 +8,269 @@
 #include "map.h"
 
 extern const u16 ring_playerColors[8];
+extern bool32 ring_isMapDisplay(void);
+extern void vcount_804AF74(void);
+extern void race_main(void);
 int sub_8032D0C(RaceState* state);
+
 static u16* sMapCourseTiles;
 static bool32 sMapCaptureFailed;
 static u16 sMapCoursePalette[16] ALIGNED(4);
+static u16 sMapDotTiles[8][16] ALIGNED(4);
+static bool32 sMapDotsBuilt;
 
-static const u16 sMapLabels[8][64] ALIGNED(4) = {
-#include "ringMapLabels.inc"
-};
+/* 9th-console 3D Broadcast / Director Mode state (100% local to Console 9+;
+ * never mutates lockstep RaceState beyond the render-only camera swap). */
+u8 gRingDirector3D;
+u8 gRingDirectorTarget;
+u8 gRingDirectorAuto;
+static u16 sDirectorPrevKeys;
+static u16 sDirectorAutoTimer;
+static void (*sSaved3dVBlank)(void);
+static u32* sSavedSkyTiles;
+static u32* sSavedSkyMap;
+static bool32 sSkyBackedUp;
+static Driver* sSavedPlayerDriver;
+static u8 sSavedLocalPlayerId;
+static u8 sDirectorSwapped;
+
+/* Build clean 8x8 colored circular dots (black 1px outline, player color fill)
+ * without player number text markers, avoiding sprite Z-order clutter. */
+static void buildMapDotTiles(void)
+{
+    static const u8 sDotMask[8] = {
+        0x00, /* ........ */
+        0x3C, /* ..OOOO.. */
+        0x7E, /* .OFFFFO. */
+        0x7E, /* .OFFFFO. */
+        0x7E, /* .OFFFFO. */
+        0x7E, /* .OFFFFO. */
+        0x3C, /* ..OOOO.. */
+        0x00, /* ........ */
+    };
+    static const u8 sDotFill[8] = {
+        0x00,
+        0x00,
+        0x3C,
+        0x3C,
+        0x3C,
+        0x3C,
+        0x00,
+        0x00,
+    };
+    u32 p, y, x;
+    if (sMapDotsBuilt)
+        return;
+    for (p = 0; p < 8; p++)
+    {
+        u32 colorIdx = p + 1; /* palette 15 entries 1..8 */
+        u32 outlineIdx = 9;   /* palette 15 entry 9 = black */
+        for (y = 0; y < 8; y++)
+        {
+            u32 row = 0;
+            for (x = 0; x < 8; x++)
+            {
+                u32 bit = 1u << (7 - x);
+                u32 px = 0;
+                if (sDotFill[y] & bit)
+                    px = colorIdx;
+                else if (sDotMask[y] & bit)
+                    px = outlineIdx;
+                row |= (px << (x * 4));
+            }
+            sMapDotTiles[p][y * 2] = (u16)(row & 0xFFFF);
+            sMapDotTiles[p][y * 2 + 1] = (u16)(row >> 16);
+        }
+    }
+    sMapDotsBuilt = TRUE;
+}
 
 void ring_resetMapGraphics(void)
 {
     sMapCourseTiles = 0;
     sMapCaptureFailed = FALSE;
+    sSaved3dVBlank = 0;
+    sSavedSkyTiles = 0;
+    sSavedSkyMap = 0;
+    sSkyBackedUp = FALSE;
+    sDirectorSwapped = 0;
+    sDirectorAutoTimer = 0;
+    sDirectorPrevKeys = 0;
+    gRingDirector3D = 0;
+    gRingDirectorTarget = 0;
+    gRingDirectorAuto = 0;
+}
+
+bool32 ringDirector_is3D(void)
+{
+    return ring_isMapDisplay() && gRingDirector3D != 0;
+}
+
+static void restore3dDisplay(void)
+{
+    REG_IME = 0;
+    REG_IF = IRQ_MASK_VCOUNT;
+    if (sSkyBackedUp)
+    {
+        if (sSavedSkyTiles)
+            DmaCopy32(3, sSavedSkyTiles, (void*)0x06004000, 65 * 64);
+        if (sSavedSkyMap)
+            DmaCopy32(3, sSavedSkyMap, (void*)0x0600B000, 256);
+    }
+    vcount_reset();
+    vcount_register(0x48, vcount_804AF74);
+    irq_updateMask(IRQ_UPDATE_MODE_OR, IRQ_MASK_VCOUNT);
+    if (sSaved3dVBlank)
+        scene_setVBlankFunc(sSaved3dVBlank);
+    REG_IME = 1;
+}
+
+static u8 pickNextTarget(RaceState* state, u8 current, s32 dir)
+{
+    u32 count = state->driverCount;
+    u32 tries;
+    bool32 isBattle = (state->curRaceStateUnknown & RACE_CUR_RACE_STATE_UNKNOWN_MG_MODE) != 0;
+    if (count == 0)
+        return 0;
+    if (count > 8)
+        count = 8;
+    for (tries = 0; tries < count; tries++)
+    {
+        s32 next = (s32)current + dir;
+        if (next < 0) next = (s32)count - 1;
+        if (next >= (s32)count) next = 0;
+        current = (u8)next;
+        if (!state->drivers[current])
+            continue;
+        if (isBattle && state->drivers[current]->balloonsRemaining == 0)
+            continue;
+        return current;
+    }
+    return current;
+}
+
+static u8 pickAutoDirectorTarget(RaceState* state)
+{
+    u32 i, count = state->driverCount;
+    bool32 isBattle = (state->curRaceStateUnknown & RACE_CUR_RACE_STATE_UNKNOWN_MG_MODE) != 0;
+    u8 best = gRingDirectorTarget;
+    if (count == 0)
+        return 0;
+    if (count > 8)
+        count = 8;
+    if (isBattle)
+    {
+        u32 bestBalloons = 0;
+        for (i = 0; i < count; i++)
+        {
+            Driver* d = state->drivers[i];
+            if (d && d->balloonsRemaining > bestBalloons)
+            {
+                bestBalloons = d->balloonsRemaining;
+                best = (u8)i;
+            }
+        }
+        return best;
+    }
+    else
+    {
+        u32 bestScore = 0;
+        for (i = 0; i < count; i++)
+        {
+            Driver* d = state->drivers[i];
+            u32 score;
+            if (!d) continue;
+            score = ((u32)(d->lap & 0x7F) << 8) | (u32)(d->checkpoint & 0x7F);
+            if (score > bestScore)
+            {
+                bestScore = score;
+                best = (u8)i;
+            }
+        }
+        return best;
+    }
+}
+
+void ringDirector_pollLocalControls(void)
+{
+    RaceState* state = &gSceneState.raceState;
+    u16 held, trig;
+    if (!ring_isMapDisplay() || gSceneState.sceneMainFunc != race_main)
+        return;
+    held = (u16)(~REG_KEYINPUT & 0x3FF);
+    trig = (u16)(held & ~sDirectorPrevKeys);
+    sDirectorPrevKeys = held;
+
+    if (trig & SELECT_BUTTON)
+    {
+        gRingDirector3D ^= 1;
+        if (gRingDirector3D)
+        {
+            if (gRingDirectorTarget >= state->driverCount)
+                gRingDirectorTarget = 0;
+            restore3dDisplay();
+        }
+    }
+
+    if (!gRingDirector3D)
+        return;
+
+    if (trig & L_BUTTON)
+    {
+        gRingDirectorAuto = 0;
+        gRingDirectorTarget = pickNextTarget(state, gRingDirectorTarget, -1);
+    }
+    else if (trig & R_BUTTON)
+    {
+        gRingDirectorAuto = 0;
+        gRingDirectorTarget = pickNextTarget(state, gRingDirectorTarget, 1);
+    }
+    else if (trig & A_BUTTON)
+    {
+        gRingDirectorAuto ^= 1;
+        sDirectorAutoTimer = 0;
+        if (gRingDirectorAuto)
+            gRingDirectorTarget = pickAutoDirectorTarget(state);
+    }
+
+    if (gRingDirectorAuto)
+    {
+        if (++sDirectorAutoTimer >= 180)
+        {
+            sDirectorAutoTimer = 0;
+            gRingDirectorTarget = pickAutoDirectorTarget(state);
+        }
+    }
+}
+
+void ringDirector_beginRender(void)
+{
+    RaceState* state = &gSceneState.raceState;
+    sDirectorSwapped = 0;
+    if (!ring_isMapDisplay())
+        return;
+    ringDirector_pollLocalControls();
+    if (!gRingDirector3D || !state->driverCount)
+        return;
+    if (gRingDirectorTarget >= state->driverCount || !state->drivers[gRingDirectorTarget])
+        gRingDirectorTarget = 0;
+    if (!state->drivers[gRingDirectorTarget])
+        return;
+    sSavedPlayerDriver = state->playerDriver;
+    sSavedLocalPlayerId = state->localPlayerId;
+    state->playerDriver = state->drivers[gRingDirectorTarget];
+    state->localPlayerId = gRingDirectorTarget;
+    sDirectorSwapped = 1;
+}
+
+void ringDirector_endRender(void)
+{
+    RaceState* state = &gSceneState.raceState;
+    if (!sDirectorSwapped)
+        return;
+    state->playerDriver = sSavedPlayerDriver;
+    state->localPlayerId = sSavedLocalPlayerId;
+    sDirectorSwapped = 0;
 }
 
 /* Perspective road tiles are a moving cache, rather than a complete course.
@@ -78,7 +329,6 @@ static void mirrorMapOverviewTiles(void)
  * serve as evidence that the next overview has reached VRAM. */
 void ring_captureMapOverview(void)
 {
-    extern bool32 ring_isMapDisplay(void);
     extern u8 gRingMirrorMode;
     if (ring_isMapDisplay())
     {
@@ -133,9 +383,9 @@ static void mapDisplayVblank(void)
         *(vu16*)(map + i) = tile | (next << 8);
     }
     *(vu16*)PLTT = 0;
-    /* Native HUD uploads can reuse these tiles. Restore the dedicated map
-     * labels after the scene's DMA queue, without reserving racer graphics. */
-    DmaCopy32(3, sMapLabels, (void*)(OBJ_VRAM0 + 0x7C00), sizeof(sMapLabels));
+    /* Upload clean 8x8 colored player dots (no number labels). */
+    buildMapDotTiles();
+    DmaCopy32(3, sMapDotTiles, (void*)(OBJ_VRAM0 + 0x7C00), sizeof(sMapDotTiles));
 }
 
 bool32 ring_prepareMapGraphics(void)
@@ -146,6 +396,18 @@ bool32 ring_prepareMapGraphics(void)
     if (!state->trackData || !state->driverCount) return TRUE;
     if (sMapCaptureFailed) return FALSE;
     if (!sMapCourseTiles) return TRUE;
+    if (gSceneState.vBlankFunc && gSceneState.vBlankFunc != mapDisplayVblank)
+        sSaved3dVBlank = gSceneState.vBlankFunc;
+    if (!sSkyBackedUp)
+    {
+        sSavedSkyTiles = frmheap_calloc(&state->frameHeap, 65, 64);
+        sSavedSkyMap = frmheap_calloc(&state->frameHeap, 1, 256);
+        if (sSavedSkyTiles)
+            DmaCopy32(3, (const void*)0x06004000, sSavedSkyTiles, 65 * 64);
+        if (sSavedSkyMap)
+            DmaCopy32(3, (const void*)0x0600B000, sSavedSkyMap, 256);
+        sSkyBackedUp = TRUE;
+    }
     /* Retire the perspective callback before resetting its list. Merely
      * clearing DISPSTAT leaves a pending VCOUNT IRQ able to call a null
      * list entry after VBlank. Keep the library's interrupt mask in sync. */
@@ -163,14 +425,14 @@ bool32 ring_prepareMapGraphics(void)
         u16 cell[4];
         Vec2s16 position;
         if (!driver) continue;
-        position.x = 48 + Div(driver->actor.posX >> (minimapShift - 8), 114) - 7;
+        position.x = 48 + Div(driver->actor.posX >> (minimapShift - 8), 114) - 4;
         if (gRingMirrorMode)
-            position.x = 240 - 14 - position.x;
-        position.y = 8 + Div(driver->actor.posY >> (minimapShift - 8), 114) - 13;
+            position.x = 240 - 8 - position.x;
+        position.y = 8 + Div(driver->actor.posY >> (minimapShift - 8), 114) - 4;
         cell[0] = 1;
         cell[1] = 0;
-        cell[2] = 0x4000;
-        cell[3] = 0xF3E0 + 4 * i;
+        cell[2] = 0x0000; /* 8x8 dot only, no player number text */
+        cell[3] = 0xF3E0 + i;
         oam_renderCellData(cell, &position, 0, 0, 0, 0);
         palette[15 * 16 + i + 1] = ring_playerColors[i];
     }
