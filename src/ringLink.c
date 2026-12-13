@@ -2,6 +2,7 @@
 #ifdef MKSC_RING
 #include "ringLink.h"
 #include "ringSettings.h"
+#include "ringTimeTrial.h"
 #include "main.h"
 #include "sio2.h"
 #include "scene.h"
@@ -2479,9 +2480,102 @@ void ring_switchNativeBattlePage(SpmState* menu)
     *previewPhase = 2;
 }
 
+/* Deterministic shuffle-bag RNG seeded from lockstep menu frame counter + round. */
+static u32 sRandomTrackBagRaceLo, sRandomTrackBagRaceHi;
+static u8 sRandomTrackBagBattle;
+u32 gRingRandomRollCount;
+
+static u32 ring_nextRandomSeed(SpmState* menu)
+{
+    u32 seed = *(const u32*)((const u8*)menu + 0x4C) ^ (sRing.rounds * 2654435761u) ^ (gRingRandomRollCount * 2246822519u);
+    seed = seed * 1664525u + 1013904223u;
+    return seed;
+}
+
+static void ring_rollRandomTrack(SpmState* menu, int state)
+{
+    volatile u32* previewPhase = (volatile u32*)0x0203EBFC;
+    u32 seed = ring_nextRandomSeed(menu);
+    if (menu->gamemode == GAMEMODE_BATTLE && state == 5)
+    {
+        u32 total = menu->canSelectRetro ? 8u : 4u;
+        u32 mask = total - 1u;
+        u32 cur = (u32)((menu->trackPage ? 4 : 0) + (menu->trackSelectState.track & 3));
+        u8 fullMask = (u8)((1u << total) - 1u);
+        u32 pick, tries;
+        if ((sRandomTrackBagBattle & fullMask) == fullMask)
+            sRandomTrackBagBattle = 0;
+        pick = seed & mask;
+        for (tries = 0; tries < total; tries++)
+        {
+            u32 cand = (pick + tries) & mask;
+            if (cand != cur && !(sRandomTrackBagBattle & (1u << cand)))
+            {
+                pick = cand;
+                break;
+            }
+        }
+        sRandomTrackBagBattle |= (u8)(1u << pick);
+        if ((pick >= 4u) != (menu->trackPage != 0))
+            ring_switchNativeBattlePage(menu);
+        menu->trackSelectState.track = (int)(pick & 3u);
+        *previewPhase = 2;
+        gRingRandomRollCount++;
+        m4aSongNumStart(0x8E);
+        return;
+    }
+    if ((menu->gamemode == GAMEMODE_QUICKRUN || menu->gamemode == GAMEMODE_VS) &&
+        (state == 3 || state == 5))
+    {
+        u32 candidates[40];
+        u32 count = 0, i, pick, idx;
+        u32 cc = (u32)(menu->raceSpeed <= 2 ? menu->raceSpeed : 2);
+        u32 curId = (u32)((menu->trackPage ? 20 : 0) + menu->trackSelectState.cup * 4 + menu->trackSelectState.track);
+        for (i = 0; i < 40; i++)
+        {
+            u32 page = (i >= 20) ? 1u : 0u;
+            u32 inPage = page ? (i - 20u) : i;
+            u32 cup = inPage >> 2;
+            if (page == 1 && !menu->canSelectRetro) continue;
+            if (menu->unlockedTracksTable[page * 15 + cup * 3 + cc] != 0) continue;
+            candidates[count++] = i;
+        }
+        if (count == 0) return;
+        idx = seed & 63u;
+        while (idx >= count) idx -= count;
+        pick = candidates[idx];
+        for (i = 0; i < count; i++)
+        {
+            u32 pos = idx + i;
+            u32 cand;
+            u32 used;
+            if (pos >= count) pos -= count;
+            cand = candidates[pos];
+            used = (cand < 32) ? ((sRandomTrackBagRaceLo >> cand) & 1u)
+                               : ((sRandomTrackBagRaceHi >> (cand - 32)) & 1u);
+            if (cand != curId && !used) { pick = cand; break; }
+        }
+        if (i == count)
+        {
+            sRandomTrackBagRaceLo = 0;
+            sRandomTrackBagRaceHi = 0;
+        }
+        if (pick < 32) sRandomTrackBagRaceLo |= 1u << pick;
+        else sRandomTrackBagRaceHi |= 1u << (pick - 32);
+
+        menu->trackPage = (pick >= 20u) ? 1 : 0;
+        if (pick >= 20u) pick -= 20u;
+        menu->trackSelectState.cup = (int)(pick >> 2);
+        menu->trackSelectState.track = (int)(pick & 3u);
+        *previewPhase = 2;
+        gRingRandomRollCount++;
+        m4aSongNumStart(0x8E);
+    }
+}
+
 /* Called at _0800C422 inside spm_chooseCourse for both Ring Link and Multi-Pak
- * Link. Handles Battle L/R toggling and renders the native [L]/[R] + EXTRA /
- * NORMAL prompt when Retro Battle is unlocked (menu->canSelectRetro != 0). */
+ * Link. Handles SELECT random/shuffle track selection (Quick Run / VS / Battle),
+ * Battle L/R toggling, and renders the native [L]/[R] + EXTRA / NORMAL prompt. */
 void ring_updateNativeBattleRetro(SpmState* menu, int state)
 {
     extern u16 gKeyTriggerBuf[8], gKeyRepeatTriggerBuf[8];
@@ -2489,7 +2583,16 @@ void ring_updateNativeBattleRetro(SpmState* menu, int state)
     extern const u16 _080C902C[];
     extern Vec2s16 _080D9654;
     extern Vec2s16 _080D9658;
-    if (!menu || menu->gamemode != GAMEMODE_BATTLE) return;
+    if (!menu) return;
+    if ((gKeyTriggerBuf[0] & SELECT_BUTTON) &&
+        (menu->gamemode == GAMEMODE_QUICKRUN || menu->gamemode == GAMEMODE_VS || menu->gamemode == GAMEMODE_BATTLE) &&
+        (state == 3 || state == 5))
+    {
+        ring_rollRandomTrack(menu, state);
+        gKeyTriggerBuf[0] &= ~SELECT_BUTTON;
+        gKeyRepeatTriggerBuf[0] &= ~SELECT_BUTTON;
+    }
+    if (menu->gamemode != GAMEMODE_BATTLE) return;
     if (!menu->canSelectRetro)
     {
         menu->trackPage = 0;
@@ -2811,6 +2914,7 @@ bool32 ring_checkRoundEnd(void)
 {
     RaceState* state = &gSceneState.raceState;
     u32 i, finished = 0, alive = 0;
+    if (ringTimeTrial_tick(state)) return TRUE;
     if (!sRing.enabled || !sRing.inGame) return FALSE;
     for (i = 0; i < state->driverCount; i++)
     {
