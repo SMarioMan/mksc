@@ -1,0 +1,50 @@
+name: Checks (ROM-Free)
+
+on:
+  push:
+    branches: [ 8player ]
+  pull_request:
+    branches: [ 8player ]
+
+jobs:
+  rom-guard-and-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: ROM-content guard
+        run: |
+          python3 - <<'EOF'
+          import subprocess, sys
+          files = subprocess.check_output(['git', 'ls-files'], text=True).splitlines()
+          allowed_bins = {
+              'data/characterPalettes.bin',
+              'data/characterTiles.bin',
+              'data/courseData.bin',
+              'data/mbChild.bin',
+              'data/sio32MultiLoader.bin',
+              'data/skyData.bin',
+              'data/restored-audio/samples.bin',
+          }
+          forbidden_ext = ('.gba', '.sav', '.elf', '.map', '.sym')
+          bad = []
+          for f in files:
+              low = f.lower()
+              if low.endswith(forbidden_ext) or f == 'src/ringIdentityArt.h':
+                  bad.append(f)
+              elif low.endswith('.bin') and f not in allowed_bins:
+                  bad.append(f)
+          if bad:
+              print('Forbidden ROM/build artifact(s) tracked:', bad, file=sys.stderr)
+              sys.exit(1)
+          print(f'ROM-content guard passed ({len(files)} tracked files checked).')
+          EOF
+
+      - name: Run ROM-free release tool unit tests
+        run: |
+          python3 -m unittest discover -s tools/release -p 'test_*.py' -v
+
+      - name: Python syntax check
+        run: |
+          python3 -m py_compile tools/release/*.py tools/ring/*.py

@@ -1,133 +1,127 @@
 #!/usr/bin/env python3
 """Generate authentic 64x48 (48-tile) 4bpp LZ77 art + 16-color palette for the Mirror Mode CC medallion.
 
-Faithful to the official Mario Kart: Double Dash!! Mirror Mode emblem
-(ornate golden framed wall mirror with scrolled corners, green top crest gem,
-glossy white/sky-blue glass, and classic vertical Mario eyes), rendered on
-MKSC's exact native blue circular medallion disc with drop shadow.
+Matches the exact visual language, cel-shading, disc palette, composition,
+and chunky Mario Kart display lettering of the native 50cc/100cc/150cc badges,
+with a faithful Mario Kart: Double Dash!! ornate golden wall mirror + eyes.
 """
 import argparse
 import math
 from pathlib import Path
 
 # 16-color GBA RGB555 palette:
-# 0: transparent
-# 1..3: glossy mirror glass (pure white, pale icy cyan, soft sky blue)
-# 4..7: ornate gold frame & bold MIRROR text (bright gold highlight -> gold -> amber -> deep bronze)
-# 8: emerald green crest gem (matching MKDD's green jewel on top of the mirror frame)
-# 9..15: exact native MKSC blue medallion disc colors (from _080B3D90) + dark navy outline/eyes
+# Exact native MKSC blue medallion disc colors (from _080B3D90) + warm
+# cel-shaded gold/amber/crimson for the ornate mirror frame & MIRROR text,
+# bright white/icy-cyan mirror glass, and emerald green crest gem.
 PALETTE = [
     0x0000,  # 0 transparent
     0x7FFF,  # 1 pure white (mirror glass & eye shine)
     0x7FBD,  # 2 pale icy cyan (mirror sheen)
-    0x7F14,  # 3 soft sky blue (mirror glass lower reflection)
-    0x63FF,  # 4 bright pale gold highlight (frame & text top)
-    0x235F,  # 5 vivid golden yellow (frame & text mid)
-    0x021E,  # 6 rich warm orange-gold (frame shade & text lower)
-    0x0116,  # 7 deep bronze-brown (frame shadow & text bottom)
-    0x1B44,  # 8 emerald green gem on top crest
-    0xFFDC,  # 9 native MKSC disc bright highlight
-    0xFF4D,  # 10 native MKSC disc cyan rim
-    0xFEEE,  # 11 native MKSC disc cyan-blue transition
+    0x7ED4,  # 3 soft sky blue (mirror glass lower reflection)
+    0x5FFF,  # 4 bright cream-yellow (gold highlight & text top)
+    0x1B7F,  # 5 vivid golden yellow (gold body & text main)
+    0x021F,  # 6 rich warm orange (gold shade & text bottom bevel)
+    0x00D8,  # 7 deep burnt orange-brown (gold deep shadow)
+    0x1B64,  # 8 emerald green crest gem
+    0xFFDD,  # 9 native MKSC disc bright cyan-white edge
+    0xFF4D,  # 10 native MKSC disc bright cyan crescent
+    0xFEEE,  # 11 native MKSC disc sky-blue transition
     0xFA4D,  # 12 native MKSC medallion body blue
     0x718A,  # 13 native MKSC medallion mid-shadow
     0x6507,  # 14 native MKSC medallion dark bevel / drop shadow
     0x4820,  # 15 native MKSC dark navy outline & Mario eyes
 ]
 
+# Chunky, bold, playful Mario Kart display glyphs (11px tall, proportional widths,
+# rounded corners & flared legs matching 50cc/100cc/150cc and MARIO GP lettering).
 GLYPHS = {
     'M': [
-        "1100011",
-        "1110111",
-        "1111111",
-        "1101011",
-        "1100011",
-        "1100011",
-        "1100011",
-        "1100011",
-        "1100011",
-        "1100011",
+        "111000111",
+        "111101111",
+        "111111111",
+        "111111111",
+        "111010111",
+        "111010111",
+        "111000111",
+        "111000111",
+        "111000111",
+        "111000111",
+        "111000111",
     ],
     'I': [
-        "1111111",
-        "1111111",
-        "0011100",
-        "0011100",
-        "0011100",
-        "0011100",
-        "0011100",
-        "0011100",
-        "1111111",
-        "1111111",
+        "11111",
+        "11111",
+        "01110",
+        "01110",
+        "01110",
+        "01110",
+        "01110",
+        "01110",
+        "01110",
+        "11111",
+        "11111",
     ],
     'R': [
         "1111110",
         "1111111",
-        "1100011",
-        "1100011",
+        "1110011",
+        "1110011",
+        "1111111",
         "1111110",
         "1111100",
-        "1101110",
-        "1100111",
-        "1100011",
-        "1100011",
+        "1110110",
+        "1110111",
+        "1110011",
+        "1110011",
     ],
     'O': [
-        "0111110",
-        "1111111",
-        "1100011",
-        "1100011",
-        "1100011",
-        "1100011",
-        "1100011",
-        "1100011",
-        "1111111",
-        "0111110",
+        "01111100",
+        "11111110",
+        "11100111",
+        "11100111",
+        "11100111",
+        "11100111",
+        "11100111",
+        "11100111",
+        "11100111",
+        "01111110",
+        "00111100",
     ],
 }
 
-# Hand-crafted 28x31 sprite for the MKDD ornate framed wall mirror with eyes.
-# Legend:
-#   '.' = transparent
-#   'O' = dark outline (15)
-#   'H' = bright gold highlight (4)
-#   'G' = gold body (5)
-#   'A' = amber gold shade (6)
-#   'B' = deep bronze shadow (7)
-#   'E' = emerald green crest gem (8)
-#   'W' = pure white glass (1)
-#   'C' = pale icy cyan sheen (2)
-#   'S' = soft sky-blue reflection (3)
-#   'K' = dark eye (15)
+# Bold, chunky 34x31 ornate golden wall mirror faithful to Mario Kart: Double Dash!!
+# Scrolled baroque corners that hug the curved frame, emerald crest gem on top,
+# gleaming white/cyan glass, and two centered classic vertical Mario oval eyes.
 MIRROR_SPRITE = [
-    "............OOOOOO............",
-    "..........OOHHGGHHBO..........",
-    "..OOOOO..OHHGEEEEGHBO..OOOOO..",
-    ".OHHGGHBOHGGHEEEGGABBOHGGHGBO.",
-    "OHHGGGGGGHGGGGGGGGGGABHGGGGABO",
-    "OHGGAAHGGGGGGGGGGGGGGAAHGGGABO",
-    ".OHGGBOHHWWWWWWWWWWCCAOOHGGABO",
-    "..OABBOAHWWWWWWWWWCWCAOOHGGBO.",
-    "...OO.OAHWWWWWWWWCWWCAOOABOO..",
-    "......OAGWWWWWWWCWWWCAO..OO...",
-    "......OAGWWWCWWWWWWWCBO.......",
-    "......OAGWWCWWKKWWKKCBO.......",
-    "......OAGWWCWWKWKWKWKBO.......",
-    "......OAGWWCWWKKWCKKKBO.......",
-    "......OAGWWCWWKKWWKKKBO.......",
-    "......OAGWWWWKKWWKKWSBO.......",
-    "......OAGWWWWWWWWWWCSBO.......",
-    "......OAGWWWWWWWCCSSWBO.......",
-    "......OAGWWWWWWCCSSWWBO.......",
-    "......OAGWWWWWCCSSWWWBO.......",
-    ".....OAHGWWWWCSSWWWWWBBO......",
-    "....OHHGGWWWCSSWWWWWWGABO.....",
-    "...OHGGAAHSSWWWWWWWWGGABBO....",
-    "...OHGGBOAHGGGGGGGGGGABOABO...",
-    "...OABBBOHHGGGGGGGGGGABBABO...",
-    "....OABBBHGGGGGGGGGGABBBBO....",
-    ".....OOOOBHGGGGGGGGABOOOO.....",
-    ".........OOBBBBBBBBOO.........",
+    ".............OOOOOOOO.............",
+    "...........OOHHGGGGHHBO...........",
+    "....OOOO..OHGGEEEEEEGGHO..OOOO....",
+    "...OHHGHBOHGHEEEEEEEGGABOHGHGBO...",
+    "..OHHGGGGHHGGGGGGGGGGGGABHGGGABO..",
+    "..OHGGAAHGGGGGGGGGGGGGGAAHGGGABO..",
+    "..OHGGBOHHGGWWWWWWWWCCGGAAOHGABO..",
+    "...OABBOAHGWWWWWWWWWWWCGAOOHGBO...",
+    "....OO.OAHWWWWWWWWWWCWCCAO.OAO....",
+    ".......OAGWWWWWWWWWCWWWCAO..O.....",
+    ".......OAGWWWWWWWCWWWWWCBO........",
+    ".......OAGWWWCWWWWWWWWWCBO........",
+    ".......OAGWWCWKKKWWWKKKCBO........",
+    ".......OAGWWCWKWKWWWKWWKBO........",
+    ".......OAGWWCWKKKWWCKKKKBO........",
+    ".......OAGWWCWKKKWWWKKKKBO........",
+    ".......OAGWWWWKKKWWWKKKSBO........",
+    ".......OAGWWWWWWWWWWWWCSBO........",
+    ".......OAGWWWWWWWWWCCSSWBO........",
+    ".......OAGWWWWWWWWCCSSWWBO........",
+    "......OAHGWWWWWWWCCSSWWWBO........",
+    ".....OHHGGWWWWWWCCSSWWWWBBO.......",
+    "....OHHGGAAWWWWCCSSWWWWGGABO......",
+    "...OHGGAAHGGSSWWWWWWWWGGABBO......",
+    "...OHGGBOAHGGGGGGGGGGGGABOABO.....",
+    "...OABBBOHHGGGGGGGGGGGGABBABO.....",
+    "....OABBBHGGGGGGGGGGGGABBBBO......",
+    ".....OOOOBHHGGGGGGGGAAABOOO.......",
+    ".........OOBBBBBBBBBBBBOO.........",
 ]
 
 SPRITE_MAP = {
@@ -182,7 +176,7 @@ def render_pixels():
     w, h = 64, 48
     px = [[0] * w for _ in range(h)]
 
-    # 1. Exact native MKSC circular blue medallion disc (rx=30.5, ry=30.5)
+    # 1. Exact native MKSC blue circular medallion disc (matching 50cc/100cc/150cc crescent & bevel)
     cx, cy = 31.5, 23.5
     rx, ry = 30.5, 30.5
     for y in range(h):
@@ -193,56 +187,55 @@ def render_pixels():
             if r2 > 1.0:
                 continue
             r = math.sqrt(r2)
-            light = -0.65 * nx - 0.65 * ny
-            if r > 0.80:
-                if light > 0.15:
-                    px[y][x] = 10
-                elif light > -0.20:
-                    px[y][x] = 11
-                elif light > -0.50:
-                    px[y][x] = 13
-                else:
-                    px[y][x] = 14
+            # Match native bright cyan left crescent & dark blue right bevel
+            if nx < -0.58 or (r > 0.80 and (-0.75 * nx - 0.50 * ny) > 0.20):
+                px[y][x] = 10
+            elif r > 0.82 and (0.75 * nx + 0.50 * ny) > 0.35:
+                px[y][x] = 14
+            elif r > 0.78 and (0.75 * nx + 0.50 * ny) > 0.05:
+                px[y][x] = 13
+            elif nx < -0.42 and r > 0.68:
+                px[y][x] = 11
             else:
-                if light > 0.45:
-                    px[y][x] = 11
-                elif light > -0.35:
-                    px[y][x] = 12
-                else:
-                    px[y][x] = 13
+                px[y][x] = 12
 
-    # 2. Blit MKDD ornate wall mirror centered at x=17, y=4 with native-style drop shadow
-    mx0, my0 = 17, 4
+    # 2. Blit MKDD ornate wall mirror centered at x=15, y=4 with native-style drop shadow
+    mx0, my0 = 15, 4
     sh = len(MIRROR_SPRITE)
     sw = len(MIRROR_SPRITE[0])
-    # Drop shadow (+3px right, +2px down) on disc pixels
     for sy in range(sh):
         for sx in range(sw):
             if MIRROR_SPRITE[sy][sx] != '.':
                 dx, dy = mx0 + sx + 3, my0 + sy + 2
                 if 0 <= dx < w and 0 <= dy < h and px[dy][dx] in (10, 11, 12, 13):
                     px[dy][dx] = 14
-    # Foreground mirror sprite
     for sy in range(sh):
         for sx in range(sw):
             ch = MIRROR_SPRITE[sy][sx]
             if ch != '.':
                 px[my0 + sy][mx0 + sx] = SPRITE_MAP[ch]
 
-    # 3. Bold "MIRROR" text across bottom (rows 33..42), matching 50cc/100cc/150cc typography
+    # 3. Bold, chunky proportional "MIRROR" display text across bottom (rows 33..45),
+    # with slight playful vertical stagger & cel-shaded 2-tone fill matching 50/100/150cc.
     word = "MIRROR"
+    y_offsets = [0, 1, 0, 1, 0, 1]  # subtle Nintendo playful baseline bounce
+    advances = [10, 6, 8, 8, 9, 7]
+    total_w = sum(advances)  # 48px -> centered at x0 = 8
     text_mask = [[0] * w for _ in range(h)]
-    x0 = 8
-    y0 = 33
+    text_row = [[0] * w for _ in range(h)]
+    gx = (w - total_w) // 2
+    y_base = 33
     for idx, ch in enumerate(word):
         g = GLYPHS[ch]
-        gx = x0 + idx * 8
+        gy = y_base + y_offsets[idx]
         for ry_i, row in enumerate(g):
             for rx_i, bit in enumerate(row):
-                if bit == '1' and 0 <= gx + rx_i < w and 0 <= y0 + ry_i < h:
-                    text_mask[y0 + ry_i][gx + rx_i] = 1
+                if bit == '1' and 0 <= gx + rx_i < w and 0 <= gy + ry_i < h:
+                    text_mask[gy + ry_i][gx + rx_i] = 1
+                    text_row[gy + ry_i][gx + rx_i] = ry_i
+        gx += advances[idx]
 
-    # 1px dark navy outline + drop shadow
+    # Bold dark navy outline + 1px bottom-right drop shadow (tight, overlapping letters like 150cc)
     for y in range(1, h - 1):
         for x in range(1, w - 1):
             if text_mask[y][x]:
@@ -252,13 +245,17 @@ def render_pixels():
             elif y >= 2 and x >= 2 and text_mask[y - 2][x - 1]:
                 px[y][x] = 15
 
-    # Warm yellow -> gold -> orange gradient matching MKDD's MIRROR logo and MKSC's CC text
-    grad = [4, 4, 5, 5, 5, 6, 6, 6, 7, 7]
-    for y in range(y0, y0 + 10):
-        c = grad[y - y0]
+    # Clean cel-shaded 3-tone Nintendo display fill (bright gold top, vivid yellow-gold body, warm orange bottom)
+    for y in range(h):
         for x in range(w):
             if text_mask[y][x]:
-                px[y][x] = c
+                r = text_row[y][x]
+                if r <= 1:
+                    px[y][x] = 4  # crisp top highlight
+                elif r <= 7:
+                    px[y][x] = 5  # clean bold yellow-gold body
+                else:
+                    px[y][x] = 6  # warm orange bottom bevel
 
     return px
 

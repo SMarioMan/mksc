@@ -22,6 +22,6 @@ COPY . .
 RUN cd /opt/agbcc && ./install.sh /opt/mksc \
     && cd /opt/mksc && make tools libraries && chmod -R a+rX /opt/mksc
 
-# ROM/patch inputs are mounted at runtime, never copied into image layers.
+# ROM inputs are mounted at runtime, never copied into image layers.
 ENTRYPOINT ["python3", "/opt/mksc/tools/release/build.py"]
-CMD ["--base-rom", "/inputs/baserom.gba", "--music-restoration-ips", "/inputs/MusicRestore.ips", "--output", "/out"]
+CMD ["--base-rom", "/inputs/baserom.gba", "--patches-only", "--output", "/out"]

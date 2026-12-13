@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Build the complete ROM/IPS matrix in a disposable source copy.
+"""Build the complete ROM and BPS patch matrix in a disposable source copy.
 
-Inputs stay outside the Docker image. No emulation or BIOS is required for
-this packaging check; gameplay validation remains a separate release gate.
+Inputs stay outside the Docker image. Every generated .bps patch is round-trip
+CRC-verified and scanned to guarantee zero literal base-ROM leaks (>= 32 bytes).
 """
 import argparse
 import hashlib
@@ -16,53 +16,44 @@ import sys
 import tempfile
 import zipfile
 
-from ips import apply, create
+from bps import apply_bps, create_bps, verify_no_rom_leak
 
 SOURCE = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(SOURCE / 'tools/ring'))
-from restore_audio_assets import PATCH_SHA256, apply_ips
-
 STOCK_SHA1 = '9d327c030c3e2d9007990518594f70c3340ac56f'
 
 
-def digest(data):
+def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--base-rom', type=Path, default=Path('/inputs/baserom.gba'))
-    audio = parser.add_mutually_exclusive_group()
-    audio.add_argument('--music-restoration-ips', type=Path)
-    audio.add_argument('--without-restored-audio', action='store_true',
-                       help='Build the eight original-sample variants instead of all sixteen')
+    parser.add_argument('--without-restored-audio', action='store_true',
+                        help='Skip restored-audio variants (audio assets are bundled in data/restored-audio)')
+    parser.add_argument('--with-unlock-all', action='store_true',
+                        help='Also build --unlock-all variants alongside save-union defaults')
+    parser.add_argument('--patches-only', action='store_true',
+                        help='Write only .bps patches, manifest.json, PATCHES.txt, and SHA256SUMS (no ROMs)')
     parser.add_argument('--output', type=Path, default=Path('/out'), help='An empty writable directory')
-    parser.add_argument('--jobs', type=int, choices=range(1,65), default=4)
+    parser.add_argument('--jobs', type=int, choices=range(1, 65), default=4)
     args = parser.parse_args()
+
     try:
         base = args.base_rom.read_bytes()
     except OSError as error:
         parser.error(str(error))
     if hashlib.sha1(base).hexdigest() != STOCK_SHA1:
         parser.error('Expected the original US ROM, SHA-1 ' + STOCK_SHA1)
-    restoration = None
-    if not args.without_restored_audio:
-        restoration = (args.music_restoration_ips or Path('/inputs/MusicRestore.ips')).resolve()
-        try:
-            patch = restoration.read_bytes()
-        except OSError as error:
-            parser.error(str(error) + '; supply the Music Restore IPS, or explicitly use --without-restored-audio')
-        if digest(patch) != PATCH_SHA256:
-            parser.error('The supplied Music Restore IPS has an unexpected SHA-256')
+
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     if any(output.iterdir()):
         parser.error('--output must be empty, to avoid mixing old and new releases')
 
     def ignore(directory, names):
-        # Retain the installed matching compiler and its ARM libraries.
         return [n for n in names if n in ('.git', '__pycache__', 'build', 'build-ring', 'release', 'releases')
-                or n.endswith(('.gba', '.elf', '.map', '.sym', '.sav', '.ips', '.pyc'))]
+                or n.endswith(('.gba', '.elf', '.map', '.sym', '.sav', '.ips', '.bps', '.pyc'))]
 
     with tempfile.TemporaryDirectory(prefix='mksc-release-') as temporary:
         work = Path(temporary) / 'source'
@@ -85,76 +76,96 @@ def main():
                 raise RuntimeError(name + ' failed; release was not published')
 
         def publish(name, stem, options):
-            for extension in ('gba', 'elf', 'map', 'sym'):
-                shutil.copyfile(stem.with_suffix('.' + extension), stage / (name + '.' + extension))
-            target = (stage / (name + '.gba')).read_bytes()
-            patch = create(base, target)
-            # Use both the strict release decoder and the independently
-            # implemented importer for the user's reference audio patch.
-            reconstructed = apply(base, patch)
-            if reconstructed != target or apply_ips(base, patch) != target:
-                raise RuntimeError('IPS reconstruction differs: ' + name)
+            target = stem.with_suffix('.gba').read_bytes()
+            if not args.patches_only:
+                for extension in ('gba', 'elf', 'map', 'sym'):
+                    shutil.copyfile(stem.with_suffix('.' + extension), stage / (name + '.' + extension))
+            patch = create_bps(base, target)
+            reconstructed = apply_bps(base, patch)
+            if reconstructed != target:
+                raise RuntimeError('BPS reconstruction differs: ' + name)
+            verify_no_rom_leak(patch, base, min_run=32)
             expected = digest(target)
             if digest(reconstructed) != expected:
-                raise RuntimeError('IPS SHA-256 differs: ' + name)
-            (stage / (name + '.ips')).write_bytes(patch)
-            variants[name] = {**options, 'bytes': len(target), 'sha256': expected,
-                              'ips_sha256': digest(patch), 'ips_applied_sha256': digest(reconstructed)}
-            print('VERIFIED', name, expected, flush=True)
+                raise RuntimeError('BPS SHA-256 differs: ' + name)
+            (stage / (name + '.bps')).write_bytes(patch)
+            variants[name] = {
+                **options,
+                'bytes': len(target),
+                'sha256': expected,
+                'bps_bytes': len(patch),
+                'bps_sha256': digest(patch),
+            }
+            print('VERIFIED BPS', name, len(patch), 'bytes', expected, flush=True)
 
         run('stock', ['make', '-j' + str(args.jobs)])
         if (work / 'mksc.gba').read_bytes() != base:
             raise RuntimeError('Clean ROM no longer matches its original hash/bytes')
-        publish('mksc', work / 'mksc', {'kind': 'stock'})
-        for restored, art, boot, music in itertools.product(
-                (False, True) if restoration else (False,), ('original', 'japanese'),
-                (False, True), ('normal', 'shared')):
-            name = ('mksc-ring' + ('-boot' if boot else '') + ('-shared' if music == 'shared' else '')
-                    + ('-japanese-sunset' if art == 'japanese' else '')
-                    + ('-restored-audio' if restored else ''))
+
+        restored_opts = (False,) if args.without_restored_audio else (False, True)
+        unlock_opts = (False, True) if args.with_unlock_all else (False,)
+        for restored, art, boot, music, unlock_all in itertools.product(
+                restored_opts, ('original', 'japanese'), (False, True), ('normal', 'shared'), unlock_opts):
+            name = (
+                'mksc-ring'
+                + ('-boot' if boot else '')
+                + ('-shared' if music == 'shared' else '')
+                + ('-japanese-sunset' if art == 'japanese' else '')
+                + ('-restored-audio' if restored else '')
+                + ('-unlock-all' if unlock_all else '')
+            )
             command = ['python3', 'tools/ring/build.py', '--jobs', args.jobs,
                        '--music', music, '--sunset-art', art]
             if boot:
                 command.append('--boot-ring')
             if restored:
-                command.extend(['--music-restoration-ips', restoration])
+                command.append('--music-restoration')
+            if unlock_all:
+                command.append('--unlock-all')
             run(name, command)
-            publish(name, work / 'mksc-ring', {'kind': 'ring', 'boot_ring': boot, 'music': music,
-                    'sunset_art': art, 'restored_audio': restored,
-                    'ring_consoles': 16, 'racer_slots': 8, 'automatic_maps': True})
-        run('ring-poc', ['make', '-C', 'tools/ring-poc', 'OUT=' + str(work / 'poc')])
-        publish('ring-poc', work / 'poc/ring-poc', {'kind': 'homebrew'})
+            publish(name, work / 'mksc-ring', {
+                'kind': 'ring',
+                'boot_ring': boot,
+                'music': music,
+                'sunset_art': art,
+                'restored_audio': restored,
+                'unlock_all': unlock_all,
+                'ring_consoles': 16,
+                'racer_slots': 8,
+                'automatic_maps': True,
+            })
 
         for path in sorted(stage.rglob('*')):
             if path.is_file():
                 files[str(path.relative_to(stage))] = digest(path.read_bytes())
-        manifest = {'format_version': 1, 'base_rom_sha1': STOCK_SHA1, 'base_rom_sha256': digest(base),
-                    'all_variants': restoration is not None, 'ring_variant_count': len(variants) - 2,
-                    'music_restoration_ips_sha256': PATCH_SHA256 if restoration else None,
-                    'agbcc_revision': os.environ.get('AGBCC_REVISION', 'unrecorded local toolchain'),
-                    'arm_gcc': subprocess.check_output(['arm-none-eabi-gcc', '--version'], text=True).splitlines()[0],
-                    'variants': variants, 'files_sha256': files,
-                    'ips_validation': 'Two decoders; reconstructed bytes and SHA-256 match each built ROM',
-                    'gameplay_validation': 'Not performed by this packaging command; use tools/ring/verify_release.py'}
+
+        manifest = {
+            'format_version': 2,
+            'patch_format': 'BPS1',
+            'base_rom_sha1': STOCK_SHA1,
+            'base_rom_sha256': digest(base),
+            'ring_variant_count': len(variants),
+            'agbcc_revision': os.environ.get('AGBCC_REVISION', 'unrecorded local toolchain'),
+            'arm_gcc': subprocess.check_output(['arm-none-eabi-gcc', '--version'], text=True).splitlines()[0],
+            'variants': variants,
+            'files_sha256': files,
+            'bps_validation': 'Round-trip CRC32 + SHA-256 verified; zero >=32B literal base-ROM runs',
+        }
         (stage / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
         (stage / 'PATCHES.txt').write_text(
-            'Apply each IPS to the original US Mario Kart: Super Circuit ROM.\n'
+            'Apply each .bps patch to the original US Mario Kart: Super Circuit ROM (e.g. with Flips or RomPatcher.js).\n'
             'Base SHA-1: ' + STOCK_SHA1 + '\n'
-            'All patches are round-trip verified; expected target hashes are in manifest.json.\n'
-            'Every ring image includes automatic map consoles 9-16. No separate map image exists.\n'
-            'ring-poc is standalone homebrew; its optional IPS also uses the same US base and truncates it.\n'
-            'mksc.ips reproduces the unchanged original ROM.\n'
-            'ROMs and debugging symbols stay outside the patch-only distribution archive.\n')
-        with zipfile.ZipFile(stage / 'mksc-patches.zip', 'w', zipfile.ZIP_DEFLATED) as archive:
-            for path in sorted(stage.glob('*.ips')) + [stage / 'manifest.json', stage / 'PATCHES.txt']:
+            'All BPS patches are round-trip CRC32 + SHA-256 verified and scanned to contain zero base-ROM runs.\n'
+            'Expected target ROM hashes are recorded in manifest.json.\n'
+        )
+        with zipfile.ZipFile(stage / 'mksc-bps-patches.zip', 'w', zipfile.ZIP_DEFLATED) as archive:
+            for path in sorted(stage.glob('*.bps')) + [stage / 'manifest.json', stage / 'PATCHES.txt']:
                 archive.write(path, path.name)
         sums = [(str(p.relative_to(stage)), digest(p.read_bytes())) for p in sorted(stage.rglob('*')) if p.is_file()]
         (stage / 'SHA256SUMS').write_text(''.join(h + '  ' + name + '\n' for name, h in sums))
-        # All variants and every patch must succeed before any deliverable is published.
         for path in stage.iterdir():
             shutil.move(str(path), str(output / path.name))
-        print('PASS:', len(variants), 'ROMs and verified IPS patches;', manifest['ring_variant_count'],
-              'ring variants. Output:', output, flush=True)
+        print('PASS:', len(variants), 'verified BPS patches. Output:', output, flush=True)
 
 
 if __name__ == '__main__':
