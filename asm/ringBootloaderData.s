@@ -7,4 +7,5 @@ ring_bootloader_bin:
     .incbin "build-ring/ringBootloader.mb"
 ring_bootloader_bin_end:
     .align 2
+.include "build-ring/singlepak-chars.inc"
 .endif

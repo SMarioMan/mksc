@@ -42,6 +42,8 @@ static const u8 sRosterChars[RING_SINGLEPAK_ROSTER_COUNT][4] = {
     { 4, 4, 4, 4 }, /* Stock: 4 Yoshis */
 };
 
+extern const u8* const ring_singlePakCharSheets[8];
+
 /* Single-Pak scratch buffer (128B) right below the 0x02037850 handoff table */
 #define SINGLEPAK_PALETTE_SCRATCH ((u16*)0x020377C0)
 
@@ -103,21 +105,26 @@ void ringSinglePak_populateHandoff(void)
     *(u32*)0x020378A0 = (u32)&ringSinglePak_loadCourse;
     *(u32*)0x0203789C = (u32)&ringSinglePak_loadSky;
 
-    /* Copy the 4 chosen distinct character palettes into Single-Pak scratch and
-     * point the Single-Pak character palette handoff (0x0203786C) to it when
-     * using a non-Yoshi roster. */
+    /* 0x0203786C = LZ77-compressed 16 KiB kart sprite sheet streamed to 0x06014000.
+     * 0x02037870 = characterPalettes_bin (4 x 16-color OBJ palettes).
+     * Roster 0 = Mario sprites + Mario/Luigi/Peach/Yoshi palettes;
+     * Roster 1 = Bowser sprites + Bowser/DK/Wario/Toad palettes;
+     * Roster 2 = Yoshi sprites + stock Yoshi palettes. */
     if (gSinglePakRoster < 2)
     {
+        u32 leadChar = chars[0] & 7;
         for (i = 0; i < 4; i++)
         {
             u32 ch = chars[i] & 7;
             CpuCopy16(characterPalettes_bin + ch * 16, SINGLEPAK_PALETTE_SCRATCH + i * 16, 32);
         }
-        *(u32*)0x0203786C = (u32)SINGLEPAK_PALETTE_SCRATCH;
+        *(u32*)0x0203786C = (u32)ring_singlePakCharSheets[leadChar];
+        *(u32*)0x02037870 = (u32)SINGLEPAK_PALETTE_SCRATCH;
     }
     else
     {
-        *(u32*)0x0203786C = (u32)characterPalettes_bin;
+        *(u32*)0x0203786C = (u32)ring_singlePakCharSheets[7]; /* Yoshi */
+        *(u32*)0x02037870 = (u32)characterPalettes_bin;
     }
 }
 

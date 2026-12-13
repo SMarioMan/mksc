@@ -49,6 +49,17 @@ def verify_28_course_budget(root: Path):
             max_sky = size
     print(f'PASS 28-course budget: max_snes_course={max_course}B (<=21500B), max_sky={max_sky}B (<=13056B)')
 
+    max_char = 0
+    for ch in range(8):
+        p = root / f'build-ring/singlepak-char-{ch}.lz'
+        assert p.exists(), f'Missing Single-Pak character sheet {p}'
+        raw = p.read_bytes()
+        assert raw[0] == 0x10 and int.from_bytes(raw[1:4], 'little') == 16384
+        assert len(raw) <= 13056, f'Char {ch} LZ77 size {len(raw)} exceeds 13056B stream buffer!'
+        if len(raw) > max_char:
+            max_char = len(raw)
+    print(f'PASS 8-character Single-Pak sheets: max_lz={max_char}B (<=13056B), all decompress to 16384B')
+
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
