@@ -81,9 +81,9 @@ def main():
     press(ev_qr, 0, 1140, A, 8)    # 50cc
     press(ev_qr, 0, 1280, A, 8)    # Mario
     press(ev_qr, 0, 1400, A, 8)    # OK
-    press(ev_qr, 0, 1840, SELECT, 8)  # Random roll #1
-    press(ev_qr, 0, 1900, SELECT, 8)  # Random roll #2
-    d_qr = run_dump(a.runner, a.bios, a.rom, 1960, ev_qr, syms['gRingRandomRollCount'], 1)
+    press(ev_qr, 0, 1900, SELECT, 8)  # Random roll #1
+    press(ev_qr, 0, 1960, SELECT, 8)  # Random roll #2
+    d_qr = run_dump(a.runner, a.bios, a.rom, 2020, ev_qr, syms['gRingRandomRollCount'], 1)
     rolls = d_qr[0][0]
     assert rolls == 2, f'Expected gRingRandomRollCount==2 after two SELECT presses, got {rolls}'
     print(f'PASS Random/Shuffle Track Selection: gRingRandomRollCount={rolls}')

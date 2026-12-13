@@ -73,8 +73,19 @@ int main(void) {
         assert(memcmp(decoded, ghosts[g], sizeof(ghosts[g])) == 0);
     }
 
+    /* Verify in-place upsert replaces track 5 while keeping tracks 0, 10, 15 bit-exact! */
+    ghosts[1][20] ^= 0x5A;
+    assert(ringGhost_upsert(sector, 5, 1, 3555, ghosts[1], sizeof(ghosts[1])));
+    assert(ringGhost_count(sector) == 4);
+    for (int g = 0; g < 4; g++) {
+        memset(decoded, 0xAA, sizeof(decoded));
+        u32 n = ringGhost_load(sector, (u8)(g * 5), decoded, sizeof(decoded));
+        assert(n == sizeof(ghosts[g]));
+        assert(memcmp(decoded, ghosts[g], sizeof(ghosts[g])) == 0);
+    }
+
     const RingGhostPackHeader* hdr = (const RingGhostPackHeader*)(sector + RING_GHOST_LOG_HDR_SIZE);
-    printf("PASS Multi-Ghost Archive: 4 x 4000B ghosts packed into %u / 4096 bytes (%.1fx ratio), checksum OK, bit-exact round-trip!\n",
+    printf("PASS Multi-Ghost Archive: 4 x 4000B ghosts packed into %u / 4096 bytes (%.1fx ratio), upsert + checksum OK, bit-exact round-trip!\n",
            hdr->dataEnd, 16000.0 / (double)hdr->dataEnd);
     return 0;
 }
@@ -88,9 +99,12 @@ def main():
     p.add_argument('--base-rom', type=Path, default=ROOT / 'baserom.gba')
     a = p.parse_args()
 
-    # 1. Verify GBA ROM contains compiled ringGhostArchive symbols
+    # 1. Verify GBA ROM contains compiled ringGhostArchive + native save hook symbols
     sym_text = a.sym.read_text()
-    for fn in ('ringGhost_compress', 'ringGhost_decompress', 'ringGhost_store', 'ringGhost_load'):
+    for fn in ('ringGhost_compress', 'ringGhost_decompress', 'ringGhost_store',
+               'ringGhost_upsert', 'ringGhost_load', 'ringGhost_hookWrite',
+               'ringGhost_hookFindTrack', 'ringGhost_hookPickSaveSlot',
+               'ringGhost_hookLoadSlot'):
         assert fn in sym_text, f'Missing {fn} in {a.sym}'
 
     # 2. Compile and run host unit test against src/ringGhostArchive.c
@@ -104,7 +118,8 @@ def main():
         harness = td / 'harness.c'
         harness.write_text(HARNESS)
         exe = td / 'test_ghost'
-        subprocess.run(['gcc', '-O2', '-DMKSC_RING=1', f'-I{td}', f'-I{ROOT / "include"}',
+        subprocess.run(['gcc', '-O2', '-DMKSC_RING=1', '-DHOST_GHOST_TEST=1',
+                        f'-I{td}', f'-I{ROOT / "include"}',
                         str(harness), str(ROOT / 'src/ringGhostArchive.c'), '-o', str(exe)], check=True)
         res = subprocess.run([str(exe)], capture_output=True, text=True, check=True)
         print(res.stdout.strip())

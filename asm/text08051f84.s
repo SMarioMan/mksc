@@ -21609,7 +21609,11 @@ _0805CBF4:
 _0805CBFC:
 	lsrs r0, r4, #0x10
 	adds r1, r5, #0
+.ifdef MKSC_RING
+	bl ringGhost_hookWrite
+.else
 	bl sub_805EB04
+.endif
 	cmp r0, #0
 	bne _0805CC0A
 	movs r7, #0
@@ -21876,6 +21880,12 @@ sub_805CE3C: @ 0x0805CE3C
 	push {r4, r5, r6, r7, lr}
 	lsls r0, r0, #0x18
 	lsrs r6, r0, #0x18
+.ifdef MKSC_RING
+	adds r0, r6, #0
+	bl ringGhost_hookFindTrack
+	cmp r0, #0
+	bge _0805CED2
+.endif
 	cmp r6, #0x1c
 	bne _0805CE88
 	bl sub_805DCC8
@@ -21961,6 +21971,15 @@ _0805CED8: .4byte 0x02032B30
 	thumb_func_start sub_0805CEDC
 sub_0805CEDC: @ 0x0805CEDC
 	push {r4, r5, r6, lr}
+.ifdef MKSC_RING
+	bl ringGhost_hookPickSaveSlot
+	cmp r0, #0
+	blt _ringGhostPickFallback
+	pop {r4, r5, r6}
+	pop {r1}
+	bx r1
+_ringGhostPickFallback:
+.endif
 	ldr r0, _0805CF10 @ =0x02020400
 	ldrb r0, [r0, #0x11]
 	bl sub_805CE3C
@@ -22150,12 +22169,16 @@ _0805D03C:
 	adds r4, #0x20
 	adds r0, r4, #0
 	adds r1, r6, #0
+.ifdef MKSC_RING
+	bl ringGhost_hookLoadSlot
+.else
 	bl sub_805EF10
 	cmp r0, #0
 	bne _0805D056
 	adds r0, r4, #0
 	adds r1, r6, #0
 	bl sub_805EF88
+.endif
 _0805D056:
 	adds r7, r5, #0
 	movs r4, #0xa

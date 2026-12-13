@@ -48,9 +48,17 @@ u32 ringGhost_count(const u8* sectorBuf);
 s32 ringGhost_findTrack(const u8* sectorBuf, u8 trackId);
 bool32 ringGhost_store(u8* sectorBuf, u8 trackId, u8 charId, u32 totalFrames,
                        const u8* ghostData, u32 ghostLen);
+bool32 ringGhost_upsert(u8* sectorBuf, u8 trackId, u8 charId, u32 totalFrames,
+                        const u8* ghostData, u32 ghostLen);
 u32 ringGhost_load(const u8* sectorBuf, u8 trackId, u8* outBuf, u32 outCap);
 
 /* Update MKSC's 16-bit sector checksum at sectorBuf[0..1] for Flash64 persistence. */
 void ringGhost_finalizeSectorChecksum(u8* sectorBuf);
+
+/* Native MKSC ghost save/load hooks (asm/text08051f84.s, MKSC_RING builds). */
+bool32 ringGhost_hookWrite(u16 recordId, u8* buf);
+s32 ringGhost_hookFindTrack(u8 trackId);
+s32 ringGhost_hookPickSaveSlot(void);
+bool32 ringGhost_hookLoadSlot(u16 recordId, u8* dst);
 
 #endif /* MKSC_RING_GHOST_ARCHIVE_H */

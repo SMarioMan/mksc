@@ -205,6 +205,38 @@ bool32 ringGhost_store(u8* sectorBuf, u8 trackId, u8 charId, u32 totalFrames,
     return TRUE;
 }
 
+bool32 ringGhost_upsert(u8* sectorBuf, u8 trackId, u8 charId, u32 totalFrames,
+                        const u8* ghostData, u32 ghostLen)
+{
+    RingGhostPackHeader* hdr;
+    s32 idx;
+    if (!ringGhost_isArchiveSector(sectorBuf))
+        return FALSE;
+    hdr = packHeader(sectorBuf);
+    idx = ringGhost_findTrack(sectorBuf, trackId);
+    if (idx >= 0)
+    {
+        u32 removeOff = hdr->entries[idx].offset;
+        u32 removeLen = hdr->entries[idx].compSize;
+        u32 tailStart = removeOff + removeLen;
+        u32 i;
+        if (tailStart <= hdr->dataEnd && hdr->dataEnd <= RING_GHOST_SECTOR_SIZE)
+        {
+            for (i = tailStart; i < hdr->dataEnd; i++)
+                sectorBuf[i - removeLen] = sectorBuf[i];
+            hdr->dataEnd = (u16)(hdr->dataEnd - removeLen);
+        }
+        for (i = (u32)idx + 1u; i < hdr->entryCount; i++)
+        {
+            hdr->entries[i - 1u] = hdr->entries[i];
+            if (hdr->entries[i - 1u].offset >= tailStart)
+                hdr->entries[i - 1u].offset = (u16)(hdr->entries[i - 1u].offset - removeLen);
+        }
+        hdr->entryCount--;
+    }
+    return ringGhost_store(sectorBuf, trackId, charId, totalFrames, ghostData, ghostLen);
+}
+
 u32 ringGhost_load(const u8* sectorBuf, u8 trackId, u8* outBuf, u32 outCap)
 {
     const RingGhostPackHeader* hdr;
@@ -235,4 +267,90 @@ void ringGhost_finalizeSectorChecksum(u8* sectorBuf)
     sectorBuf[0] = (u8)(sum & 0xFFu);
     sectorBuf[1] = (u8)(sum >> 8);
 }
+
+#ifndef HOST_GHOST_TEST
+extern bool32 sub_805EB04(u16 recordId, u8* buf);
+extern bool32 sub_805EF10(u16 recordId, u8* buf);
+extern bool32 sub_805EF88(u16 recordId, u8* buf);
+
+static bool32 readSectorAny(u16 recordId, u8* dst)
+{
+    if (sub_805EF10(recordId, dst))
+        return TRUE;
+    return sub_805EF88(recordId, dst);
+}
+
+bool32 ringGhost_hookWrite(u16 recordId, u8* buf)
+{
+    u8 trackId;
+    u8 charId;
+    u32 totalFrames;
+    u16 archiveRec;
+    u8* scratch = (u8*)0x02023400;
+
+    if (recordId < 0x20u || recordId > 0x29u || !buf)
+        return sub_805EB04(recordId, buf);
+
+    trackId = buf[0x11];
+    if (trackId >= 40u)
+        return sub_805EB04(recordId, buf);
+
+    charId = buf[0x12];
+    totalFrames = (u32)buf[0x0A] | ((u32)buf[0x0B] << 8);
+    archiveRec = (u16)(0x20u + (trackId >> 2));
+
+    if (!readSectorAny(archiveRec, scratch) || !ringGhost_isArchiveSector(scratch))
+        ringGhost_initSector(scratch, archiveRec);
+
+    if (ringGhost_upsert(scratch, trackId, charId, totalFrames, buf + 8, 4088u))
+        return sub_805EB04(archiveRec, scratch);
+
+    /* Fallback to stock uncompressed write if sector cannot fit */
+    return sub_805EB04(recordId, buf);
+}
+
+s32 ringGhost_hookFindTrack(u8 trackId)
+{
+    u16 archiveRec;
+    u8* scratch = (u8*)0x02023400;
+
+    if (trackId >= 40u)
+        return -1;
+    archiveRec = (u16)(0x20u + (trackId >> 2));
+    if (readSectorAny(archiveRec, scratch) &&
+        ringGhost_isArchiveSector(scratch) &&
+        ringGhost_findTrack(scratch, trackId) >= 0)
+    {
+        return (s32)(trackId >> 2);
+    }
+    return -1;
+}
+
+s32 ringGhost_hookPickSaveSlot(void)
+{
+    u8 trackId = *(volatile u8*)0x02020411;
+    if (trackId < 40u)
+        return (s32)(trackId >> 2);
+    return -1;
+}
+
+bool32 ringGhost_hookLoadSlot(u16 recordId, u8* dst)
+{
+    u8 trackId = *(volatile u8*)(0x03002E20 + 0x801);
+    u16 archiveRec;
+    u8* scratch = (u8*)0x02023400;
+
+    if (recordId >= 0x20u && recordId <= 0x29u && trackId < 40u && dst)
+    {
+        archiveRec = (u16)(0x20u + (trackId >> 2));
+        if (readSectorAny(archiveRec, scratch) &&
+            ringGhost_isArchiveSector(scratch) &&
+            ringGhost_load(scratch, trackId, dst + 8, 4088u) > 0)
+        {
+            return TRUE;
+        }
+    }
+    return readSectorAny(recordId, dst);
+}
+#endif /* !HOST_GHOST_TEST */
 #endif

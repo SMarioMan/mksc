@@ -265,7 +265,9 @@ void ringDirector_beginRender(void)
 
 void ringDirector_endRender(void)
 {
+    extern void ringTimeTrial_renderHud(void);
     RaceState* state = &gSceneState.raceState;
+    ringTimeTrial_renderHud();
     if (!sDirectorSwapped)
         return;
     state->playerDriver = sSavedPlayerDriver;

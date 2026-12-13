@@ -2553,17 +2553,187 @@ static void ring_rollRandomTrack(SpmState* menu, int state)
     if ((menu->gamemode == GAMEMODE_QUICKRUN || menu->gamemode == GAMEMODE_VS) &&
         (state == 3 || state == 5))
     {
+        extern void sub_8002E08(SpmState*, int cup);
+        extern void sub_8002E50(SpmState*, int track);
+        u32 candidates[20];
+        u32 count = 0, i, pick, idx;
+        u32 page = menu->trackPage ? 1u : 0u;
+        u32 cc = (u32)(menu->raceSpeed <= 2 ? menu->raceSpeed : 2);
+        u32 curId = (u32)(menu->trackSelectState.cup * 4 + menu->trackSelectState.track);
+        for (i = 0; i < 20; i++)
+        {
+            u32 cup = i >> 2;
+            if (menu->unlockedTracksTable[page * 15u + cup * 3u + cc] != 0) continue;
+            candidates[count++] = i;
+        }
+        if (count == 0) return;
+        idx = seed & 31u;
+        while (idx >= count) idx -= count;
+        pick = candidates[idx];
+        for (i = 0; i < count; i++)
+        {
+            u32 pos = idx + i;
+            u32 cand, globalId, used;
+            if (pos >= count) pos -= count;
+            cand = candidates[pos];
+            globalId = page * 20u + cand;
+            used = (globalId < 32u) ? ((sRandomTrackBagRaceLo >> globalId) & 1u)
+                                    : ((sRandomTrackBagRaceHi >> (globalId - 32u)) & 1u);
+            if (cand != curId && !used) { pick = cand; break; }
+        }
+        if (i == count)
+        {
+            sRandomTrackBagRaceLo = 0;
+            sRandomTrackBagRaceHi = 0;
+        }
+        {
+            u32 globalId = page * 20u + pick;
+            if (globalId < 32u) sRandomTrackBagRaceLo |= 1u << globalId;
+            else sRandomTrackBagRaceHi |= 1u << (globalId - 32u);
+        }
+        menu->cup = (int)(pick >> 2);
+        menu->track = (int)(pick & 3u);
+        menu->trackSelectState.cup = menu->cup;
+        menu->trackSelectState.track = menu->track;
+        sub_8002E08(menu, menu->cup);
+        sub_8002E50(menu, menu->track);
+        *previewPhase = 2;
+        gRingRandomRollCount++;
+        m4aSongNumStart(0x8E);
+    }
+}
+
+static const u8 sRandPromptFont[9][7] = {
+    {0x0F,0x10,0x10,0x0E,0x01,0x01,0x1E}, /* S */
+    {0x1F,0x10,0x10,0x1E,0x10,0x10,0x1F}, /* E */
+    {0x10,0x10,0x10,0x10,0x10,0x10,0x1F}, /* L */
+    {0x00,0x0C,0x0C,0x00,0x0C,0x0C,0x00}, /* : */
+    {0x1E,0x11,0x11,0x1E,0x14,0x12,0x11}, /* R */
+    {0x0E,0x11,0x11,0x1F,0x11,0x11,0x11}, /* A */
+    {0x11,0x19,0x15,0x13,0x11,0x11,0x11}, /* N */
+    {0x1E,0x11,0x11,0x11,0x11,0x11,0x1E}, /* D */
+    {0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* space */
+};
+
+static u8 sRandPromptUploaded;
+u8 gRingShuffleMode;
+
+static void ring_drawRandomPrompt(void)
+{
+    static const u16 cells[] = {
+        2,
+        0x40F8, 0x81E0, 0xE3D0, /* left 32x16, palette 14, tile 0x3D0 */
+        0x40F8, 0x8000, 0xE3D8  /* right 32x16, palette 14, tile 0x3D8 */
+    };
+    Vec2s16 pos;
+    if (!sRandPromptUploaded)
+    {
+        static const u8 indices[8] = {0, 1, 2, 3, 4, 5, 6, 7}; /* SEL:RAND */
+        u16 tiles[256];
+        u16* objPltt;
+        int i, row, col;
+        for (i = 0; i < 256; i++) tiles[i] = 0;
+        for (i = 0; i < 8; i++)
+        {
+            int g = indices[i];
+            int bx = 8 + i * 6;
+            int by = 4;
+            for (row = 0; row < 7; row++)
+            {
+                for (col = 0; col < 5; col++)
+                {
+                    if (sRandPromptFont[g][row] & (0x10 >> col))
+                    {
+                        int dy, dx;
+                        for (dy = -1; dy <= 1; dy++)
+                        {
+                            for (dx = -1; dx <= 1; dx++)
+                            {
+                                int x = bx + col + dx;
+                                int y = by + row + dy;
+                                int off;
+                                if (x < 0 || x >= 64 || y < 0 || y >= 16) continue;
+                                off = (x / 32) * 128 + (y / 8) * 64 + ((x % 32) / 8) * 16 + (y % 8) * 2 + (x % 8) / 4;
+                                tiles[off] = (u16)((tiles[off] & ~(15u << ((x % 4) * 4))) | (1u << ((x % 4) * 4)));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for (i = 0; i < 8; i++)
+        {
+            int g = indices[i];
+            int bx = 8 + i * 6;
+            int by = 4;
+            u16 fill = (i < 3) ? 2u : 3u; /* SEL in gold, :RAND in white */
+            for (row = 0; row < 7; row++)
+            {
+                for (col = 0; col < 5; col++)
+                {
+                    if (sRandPromptFont[g][row] & (0x10 >> col))
+                    {
+                        int x = bx + col;
+                        int y = by + row;
+                        int off = (x / 32) * 128 + (y / 8) * 64 + ((x % 32) / 8) * 16 + (y % 8) * 2 + (x % 8) / 4;
+                        tiles[off] = (u16)((tiles[off] & ~(15u << ((x % 4) * 4))) | (fill << ((x % 4) * 4)));
+                    }
+                }
+            }
+        }
+        CpuCopy16(tiles, (void*)(OBJ_VRAM0 + 0x7A00), sizeof(tiles));
+        objPltt = pltt_getBuffer(PLTT_BUFFER_OBJ);
+        objPltt[14 * 16 + 1] = 0x0000; /* black outline */
+        objPltt[14 * 16 + 2] = 0x03FF; /* gold */
+        objPltt[14 * 16 + 3] = 0x7FFF; /* white */
+        pltt_setDirtyFlag(TRUE);
+        sRandPromptUploaded = 1;
+    }
+    pos.x = 196;
+    pos.y = 150;
+    oam_renderCellData(cells, &pos, 0, 0, 0, 0);
+}
+
+/* Lockstep-deterministic next random course/arena for Ring Shuffle Mode in results_main. */
+static void ring_pickNextShuffleCourse(int* courseOut, int* retroOut)
+{
+    u32 seed = (sRing.rounds * 1664525u + 1013904223u) ^ ((u32)(*courseOut) << 8) ^ ((u32)(*retroOut) << 16);
+    if (sBattle)
+    {
+        bool32 canRetro = (sRingExtraLockMask != 0x7FFF);
+        u32 total = canRetro ? 8u : 4u;
+        u32 mask = total - 1u;
+        u32 cur = (u32)((*retroOut ? 4 : 0) + (*courseOut & 3));
+        u8 fullMask = (u8)((1u << total) - 1u);
+        u32 pick = seed & mask, tries;
+        if ((sRandomTrackBagBattle & fullMask) == fullMask)
+            sRandomTrackBagBattle = 0;
+        for (tries = 0; tries < total; tries++)
+        {
+            u32 cand = (pick + tries) & mask;
+            if (cand != cur && !(sRandomTrackBagBattle & (1u << cand)))
+            {
+                pick = cand;
+                break;
+            }
+        }
+        sRandomTrackBagBattle |= (u8)(1u << pick);
+        *retroOut = (pick >= 4u) ? 1 : 0;
+        *courseOut = (int)(pick & 3u);
+    }
+    else
+    {
         u32 candidates[40];
         u32 count = 0, i, pick, idx;
-        u32 cc = (u32)(menu->raceSpeed <= 2 ? menu->raceSpeed : 2);
-        u32 curId = (u32)((menu->trackPage ? 20 : 0) + menu->trackSelectState.cup * 4 + menu->trackSelectState.track);
+        u32 cc = (u32)(sEngine <= 2 ? sEngine : 2);
+        u32 curId = (u32)((*retroOut ? 20 : 0) + (*courseOut));
         for (i = 0; i < 40; i++)
         {
-            u32 page = (i >= 20) ? 1u : 0u;
+            u32 page = (i >= 20u) ? 1u : 0u;
             u32 inPage = page ? (i - 20u) : i;
             u32 cup = inPage >> 2;
-            if (page == 1 && !menu->canSelectRetro) continue;
-            if (menu->unlockedTracksTable[page * 15 + cup * 3 + cc] != 0) continue;
+            if (page == 0 && cup == 4 && ((sRingSpecialLockMask >> cc) & 1u)) continue;
+            if (page == 1 && ((sRingExtraLockMask >> (cup * 3u + cc)) & 1u)) continue;
             candidates[count++] = i;
         }
         if (count == 0) return;
@@ -2573,30 +2743,21 @@ static void ring_rollRandomTrack(SpmState* menu, int state)
         for (i = 0; i < count; i++)
         {
             u32 pos = idx + i;
-            u32 cand;
-            u32 used;
+            u32 cand, used;
             if (pos >= count) pos -= count;
             cand = candidates[pos];
-            used = (cand < 32) ? ((sRandomTrackBagRaceLo >> cand) & 1u)
-                               : ((sRandomTrackBagRaceHi >> (cand - 32)) & 1u);
+            used = (cand < 32u) ? ((sRandomTrackBagRaceLo >> cand) & 1u)
+                                : ((sRandomTrackBagRaceHi >> (cand - 32u)) & 1u);
             if (cand != curId && !used) { pick = cand; break; }
         }
         if (i == count)
-        {
-            sRandomTrackBagRaceLo = 0;
-            sRandomTrackBagRaceHi = 0;
-        }
-        if (pick < 32) sRandomTrackBagRaceLo |= 1u << pick;
-        else sRandomTrackBagRaceHi |= 1u << (pick - 32);
-
-        menu->trackPage = (pick >= 20u) ? 1 : 0;
-        if (pick >= 20u) pick -= 20u;
-        menu->trackSelectState.cup = (int)(pick >> 2);
-        menu->trackSelectState.track = (int)(pick & 3u);
-        *previewPhase = 2;
-        gRingRandomRollCount++;
-        m4aSongNumStart(0x8E);
+            sRandomTrackBagRaceLo = sRandomTrackBagRaceHi = 0;
+        if (pick < 32u) sRandomTrackBagRaceLo |= 1u << pick;
+        else sRandomTrackBagRaceHi |= 1u << (pick - 32u);
+        *retroOut = (pick >= 20u) ? 1 : 0;
+        *courseOut = (int)(pick >= 20u ? (pick - 20u) : pick);
     }
+    gRingRandomRollCount++;
 }
 
 /* Called at _0800C422 inside spm_chooseCourse for both Ring Link and Multi-Pak
@@ -2610,13 +2771,20 @@ void ring_updateNativeBattleRetro(SpmState* menu, int state)
     extern Vec2s16 _080D9654;
     extern Vec2s16 _080D9658;
     if (!menu) return;
-    if ((gKeyTriggerBuf[0] & SELECT_BUTTON) &&
-        (menu->gamemode == GAMEMODE_QUICKRUN || menu->gamemode == GAMEMODE_VS || menu->gamemode == GAMEMODE_BATTLE) &&
+    if ((menu->gamemode == GAMEMODE_QUICKRUN || menu->gamemode == GAMEMODE_VS || menu->gamemode == GAMEMODE_BATTLE) &&
         (state == 3 || state == 5))
     {
-        ring_rollRandomTrack(menu, state);
-        gKeyTriggerBuf[0] &= ~SELECT_BUTTON;
-        gKeyRepeatTriggerBuf[0] &= ~SELECT_BUTTON;
+        ring_drawRandomPrompt();
+        if (gKeyTriggerBuf[0] & SELECT_BUTTON)
+        {
+            ring_rollRandomTrack(menu, state);
+            gKeyTriggerBuf[0] &= ~SELECT_BUTTON;
+            gKeyRepeatTriggerBuf[0] &= ~SELECT_BUTTON;
+        }
+    }
+    else
+    {
+        sRandPromptUploaded = 0;
     }
     if (menu->gamemode != GAMEMODE_BATTLE) return;
     if (!menu->canSelectRetro)
@@ -3323,6 +3491,11 @@ static bool32 results_main(void)
         if (!ring_active()) { scene_setMainFunc(connectionError_main); return TRUE; }
         if (quitConfirmFrame && frame - quitConfirmFrame > 120)
             quitConfirmFrame = 0;
+        if (sGame != GP_MODE && frame >= 30 && (gKeyTriggerBuf[0] & SELECT_BUTTON))
+        {
+            gRingShuffleMode ^= 1;
+            m4aSongNumStart(0x8E);
+        }
         if (sRing.rounds - entryRound >= 120 && (gKeyTriggerBuf[0] & A_BUTTON))
         {
             ring_resultsFadeOut();
@@ -3331,6 +3504,13 @@ static bool32 results_main(void)
             {
                 sGPRace++;
                 prepareRace(sCharacters, GP_MODE, sEngine, sCourse + 1, sRetro);
+                return TRUE;
+            }
+            if (sGame != GP_MODE && gRingShuffleMode)
+            {
+                int nextCourse = sCourse, nextRetro = sRetro;
+                ring_pickNextShuffleCourse(&nextCourse, &nextRetro);
+                prepareRace(sCharacters, sGame, sEngine, nextCourse, nextRetro);
                 return TRUE;
             }
             sRing.inGame = FALSE;
