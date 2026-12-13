@@ -3,6 +3,7 @@
 #include "ringLink.h"
 #include "ringSettings.h"
 #include "ringTimeTrial.h"
+#include "ringBattleAi.h"
 #include "main.h"
 #include "sio2.h"
 #include "scene.h"
@@ -986,7 +987,7 @@ void loadtrack_8031F9C(RaceState* state)
         sub_8031ED8(state);
     else
         loadtrack_stockStartGrid(state);
-    if (sRing.enabled && (state->curRaceStateUnknown & 0x800))
+    if ((sRing.enabled || gRingBattleCpuMask) && (state->curRaceStateUnknown & 0x800))
     {
         /* Battle records already contain eight distinct 0x81..0x88 markers.
          * The stock four-player generator ignores half of them. Use their
@@ -1336,7 +1337,7 @@ void sub_804DCB0(RaceState* state)
             { order[j] = order[j - 1]; j--; }
             order[j] = id;
         }
-        for (i = 0; i < 4; i++) sBattleHudIds[i] = order[i < sRing.count ? i : 0];
+        for (i = 0; i < 4; i++) sBattleHudIds[i] = order[i < state->driverCount ? i : 0];
     }
     ring_stockBattleHud(state);
 }
@@ -1698,6 +1699,11 @@ static bool32 reserveRingScriptActors(RaceState* state)
     return TRUE;
 }
 
+bool32 ring_reserveBattleActors(RaceState* state)
+{
+    return reserveRingScriptActors(state);
+}
+
 static void prepareRace(const u8* characters, int mode, int engine, int course, int retro)
 {
     RaceState* state = &gSceneState.raceState;
@@ -1733,6 +1739,14 @@ static void prepareRace(const u8* characters, int mode, int engine, int course, 
         int character = spm_menuCharIdxToCharId(characters[i]);
         gSelectedCharacters[i] = character;
         sub_804AE58(state, character, 1);
+    }
+    if (sBattle)
+    {
+        ringBattleAi_setupRingBattle(state, sRing.count, sCharacters);
+    }
+    else
+    {
+        ringBattleAi_clear();
     }
     if (mode == GP_MODE)
     {
@@ -2923,7 +2937,7 @@ bool32 ring_checkRoundEnd(void)
         {
             if (driver->balloonsRemaining) alive++;
             else if (sBattlePlaces[i] == 0xFF)
-                sBattlePlaces[i] = sRing.count - 1 - sEliminated++;
+                sBattlePlaces[i] = state->driverCount - 1 - sEliminated++;
         }
         /* Native GP uses five laps on Retro tracks, three on Super tracks.
          * Keep its initialized finish-lap byte instead of the Vs. constant. */

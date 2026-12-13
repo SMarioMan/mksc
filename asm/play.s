@@ -718,6 +718,9 @@ _08051C12:
 	bl sub_804AEFC
 	bl sub_8051014
 	bl sub_80484E0
+	.ifdef MKSC_RING
+	bl ringBattleAi_stepInputs
+	.endif
 	ldr r0, _08051D68 @ =0x03002E44
 	bl sub_8049850
 	ldr r0, _08051D68 @ =0x03002E44

@@ -1954,6 +1954,9 @@ _08002A5C:
 	cmp r5, #0
 	bne _08002A5C
 _08002A72:
+.ifdef MKSC_RING
+	bl ringBattleAi_clear
+.endif
 	mov r0, r8
 	cmp r0, #3
 	beq _08002A82
@@ -1963,6 +1966,10 @@ _08002A72:
 	beq _08002AA0
 	b _08002AD0
 _08002A82:
+.ifdef MKSC_RING
+	adds r0, r6, #0
+	bl ringBattleAi_setupNativeBattle
+.endif
 	mov r0, sb
 	bl track_getBattleTrack
 	ldr r2, _08002A98 @ =0x000007DD
@@ -5005,6 +5012,11 @@ _080042E8:
 _080042F8: .4byte _080D8F7C
 _080042FC: .4byte _080D905C
 _08004300:
+.ifdef MKSC_RING
+	adds r0, r6, #0
+	bl ringBattleAi_setup1pModeMenu
+	b _0800431C
+.else
 	ldr r0, _08004308 @ =_080D8F64
 	str r0, [r6, #0xc]
 	ldr r0, _0800430C @ =_080D8FE4
@@ -5012,6 +5024,7 @@ _08004300:
 	.align 2, 0
 _08004308: .4byte _080D8F64
 _0800430C: .4byte _080D8FE4
+.endif
 _08004310:
 	ldr r0, _08004408 @ =_080D8F64
 	str r0, [r6, #0xc]

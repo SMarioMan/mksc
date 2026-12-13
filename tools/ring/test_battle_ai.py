@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""Verify 1P Battle Mode and Configurable Host-Authoritative Battle CPU Fill (Up to 4 / Up to 8) in lockstep."""
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+from PIL import Image
+
+A, B, SELECT, START, RIGHT, LEFT, UP, DOWN, R, L = (1 << i for i in range(10))
+
+
+def load_symbols(path):
+    syms = {}
+    for line in Path(path).read_text().splitlines():
+        parts = line.split()
+        if len(parts) >= 3:
+            syms[parts[2]] = int(parts[0], 16)
+    return syms
+
+
+def press(events, player, frame, keys, dur=6):
+    events.append((frame, player, keys))
+    events.append((frame + dur, player, 0))
+
+
+def run_emu(runner, bios, rom, players, frames, events, dump_addr=None, dump_words=1,
+            screens=None, ring=False):
+    with tempfile.TemporaryDirectory() as td:
+        csv = Path(td) / 'in.csv'
+        csv.write_text('\n'.join(f'{f},{p},{k:x}' for f, p, k in sorted(events)) + '\n')
+        cmd = [
+            str(runner), '--players', str(players),
+            '--rom', str(rom), '--bios', str(bios),
+            '--input', str(csv), '--frames', str(frames),
+        ]
+        if ring:
+            cmd.append('--ring')
+        if dump_addr is not None:
+            cmd += ['--dump', hex(dump_addr), '--dump-words', str(dump_words)]
+        if screens is not None:
+            cmd += ['--screens', str(screens)]
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+        if res.returncode != 0:
+            raise RuntimeError(f'mgba-link failed ({res.returncode}): {res.stderr}\n{res.stdout}')
+        return json.loads(res.stdout)
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument('--runner', type=Path, default=Path('/home/antigravity/mgba/build/mgba-link'))
+    p.add_argument('--bios', required=True, type=Path)
+    p.add_argument('--rom', type=Path, default=Path('mksc-ring.gba'))
+    p.add_argument('--sym', type=Path, default=Path('mksc-ring.sym'))
+    p.add_argument('--preview-dir', type=Path, default=None)
+    a = p.parse_args()
+
+    syms = load_symbols(a.sym)
+    cpu_mask_addr = syms['gRingBattleCpuMask']
+    ai_ticks_addr = syms['gRingBattleAiTicks']
+
+    with tempfile.TemporaryDirectory() as td:
+        out_dir = a.preview_dir or Path(td)
+        out_dir.mkdir(parents=True, exist_ok=True)
+
+        # 1. Single-Player Battle Mode (1 human + 3 CPU karts by default)
+        ev = []
+        press(ev, 0, 420, START)
+        press(ev, 0, 540, A)
+        press(ev, 0, 620, A)       # 1P -> CHOOSE A GAME (4 modes: GP, TT, QR, Battle)
+        press(ev, 0, 820, DOWN)    # TT
+        press(ev, 0, 855, DOWN)    # QR
+        press(ev, 0, 890, DOWN)    # Battle!
+        run_emu(a.runner, a.bios, a.rom, 1, 920, ev, screens=out_dir / 'b1p_menu')
+        Image.open(out_dir / 'b1p_menu-0.ppm').save(out_dir / 'battle_1p_menu.png')
+
+        press(ev, 0, 940, A)       # Confirm Battle -> skips CC -> Character Select
+        press(ev, 0, 1120, A)      # Mario
+        press(ev, 0, 1240, A)      # OK
+        press(ev, 0, 1500, A)      # Battle Course 1
+        press(ev, 0, 1620, A)      # OK -> enter Battle!
+        ev.append((2500, 0, A))
+        ev.append((3200, 0, 0))
+
+        # Capture start positions around frame 2700 (countdown) and active positions at frame 3150
+        d0 = run_emu(a.runner, a.bios, a.rom, 1, 2700, ev, dump_addr=cpu_mask_addr, dump_words=1)
+        d1 = run_emu(a.runner, a.bios, a.rom, 1, 3150, ev, dump_addr=ai_ticks_addr, dump_words=1,
+                     screens=out_dir / 'b1p_live')
+        Image.open(out_dir / 'b1p_live-0.ppm').save(out_dir / 'battle_1p_live.png')
+
+        n0 = d0['nodes'][0]
+        n1 = d1['nodes'][0]
+        cpu_mask = n0['dump'][0] & 0xFF
+        ai_ticks = n1['dump'][0]
+        active_1p = sum(1 for d in n1['game']['drivers'] if d['address'] != 0)
+        assert active_1p == 4, f"Expected 4 active Battle karts in 1P Battle, got {active_1p}"
+        assert cpu_mask == 0x0E, f'Expected gRingBattleCpuMask==0x0E (slots 1..3), got {hex(cpu_mask)}'
+        assert ai_ticks > 100, f'Expected >100 Battle AI ticks, got {ai_ticks}'
+        moved = sum(1 for i in range(1, 4) if n1['game']['drivers'][i]['position'] != n0['game']['drivers'][i]['position'])
+        assert moved == 3, f'Expected all 3 Battle CPUs to drive, only {moved}/3 moved'
+        print(f'PASS 1P Battle Mode: 4 karts, cpuMask={hex(cpu_mask)}, aiTicks={ai_ticks}, all 3 CPUs active')
+
+        # 2. 2P Ring Link Battle with Host-Authoritative Battle CPU Fill = Up to 8
+        # P1 toggles Battle CPU Fill -> Up to 8 in Options, then enters Ring Link.
+        # P2 keeps default (Off) and enters Ring Link. Both must spawn 8 Battle karts in exact lockstep!
+        ev2 = []
+        press(ev2, 0, 420, START)
+        press(ev2, 0, 500, START)
+        press(ev2, 0, 570, DOWN)
+        press(ev2, 0, 590, DOWN)
+        press(ev2, 0, 610, DOWN)
+        press(ev2, 0, 640, A)       # P1 enters OPTIONS
+        for f in (740, 758, 776, 794):
+            press(ev2, 0, f, DOWN)  # Row 4: BATTLE CPU FILL
+        press(ev2, 0, 812, RIGHT)   # Up to 4
+        press(ev2, 0, 830, RIGHT)   # Up to 8
+        press(ev2, 0, 860, B)       # Save & exit to Title
+        # P1: Title -> Multi -> Ring Link
+        press(ev2, 0, 1100, START)
+        press(ev2, 0, 1180, START)
+        press(ev2, 0, 1250, DOWN)
+        press(ev2, 0, 1275, A)
+        press(ev2, 0, 1320, DOWN)
+        press(ev2, 0, 1340, DOWN)
+        press(ev2, 0, 1365, A)
+        # P2: Title -> Multi -> Ring Link (keeps default Off!)
+        press(ev2, 1, 420, START)
+        press(ev2, 1, 500, START)
+        press(ev2, 1, 570, DOWN)
+        press(ev2, 1, 595, A)
+        press(ev2, 1, 640, DOWN)
+        press(ev2, 1, 660, DOWN)
+        press(ev2, 1, 685, A)
+        # P1 starts Ring Link -> Mode select (GP -> VS -> Battle) -> Char -> Course -> Battle!
+        press(ev2, 0, 1480, START)
+        press(ev2, 0, 1940, DOWN)   # VS -> Battle
+        press(ev2, 0, 2000, A)      # Confirm Battle
+        press(ev2, 1, 2240, RIGHT)  # P2 moves to Luigi
+        press(ev2, 0, 2280, A)      # P1 char (Mario)
+        press(ev2, 1, 2280, A)      # P2 char (Luigi)
+        press(ev2, 0, 2400, A)      # P1 OK
+        press(ev2, 1, 2400, A)      # P2 OK
+        press(ev2, 0, 2680, A)      # Battle Course 1
+        press(ev2, 0, 2800, A)      # Confirm -> Battle!
+        ev2.append((3500, 0, A))
+        ev2.append((3500, 1, A | LEFT))
+        ev2.append((4200, 0, 0))
+        ev2.append((4200, 1, 0))
+
+        mp = run_emu(a.runner, a.bios, a.rom, 2, 4150, ev2, dump_addr=cpu_mask_addr, dump_words=2, ring=True)
+        p1, p2 = mp['nodes'][0], mp['nodes'][1]
+        mask1, ticks1 = p1['dump'][0] & 0xFF, p1['dump'][1]
+        mask2, ticks2 = p2['dump'][0] & 0xFF, p2['dump'][1]
+        a1 = sum(1 for d in p1['game']['drivers'] if d['address'] != 0)
+        a2 = sum(1 for d in p2['game']['drivers'] if d['address'] != 0)
+        assert a1 == 8 and a2 == 8, (
+            f"Expected 8 active Battle karts on both P1/P2, got {a1}/{a2}")
+        assert mask1 == 0xFC and mask2 == 0xFC, f'Expected cpuMask=0xFC on both, got {hex(mask1)}/{hex(mask2)}'
+        assert ticks1 > 100 and ticks1 == ticks2, f'Battle AI ticks mismatch: P1={ticks1}, P2={ticks2}'
+        max_px = 0.0
+        for i in range(8):
+            p1p = p1['game']['drivers'][i]['position']
+            p2p = p2['game']['drivers'][i]['position']
+            for axis in range(2):
+                dpx = abs(p1p[axis] - p2p[axis]) / 65536.0
+                if dpx > max_px:
+                    max_px = dpx
+        assert max_px <= 6.0, f'8P CPU-filled Battle DESYNC! max delta={max_px:.2f}px'
+        print(f'PASS 2P->8P Ring Link CPU-Filled Battle: 8 karts, cpuMask=0xFC, aiTicks={ticks1}, lockstep maxDelta={max_px:.2f}px!')
+
+
+if __name__ == '__main__':
+    main()
