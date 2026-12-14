@@ -115,6 +115,29 @@ def build_char_sheet(char_tiles: bytes, char_id: int) -> bytes:
     return bytes(sheet)
 
 
+# 3 presets of 4 distinct characters (characterTiles.bin / characterPalettes.bin IDs:
+# 0=Mario, 1=Luigi, 2=Bowser, 3=Toad, 4=DK, 5=Peach, 6=Wario, 7=Yoshi).
+# Each character gets a 4 KiB (128-tile) slice containing all 6 angles at 32x32
+# (SPRITE_OFFSETS[24:30] = 3072B) + all 6 angles at 16x16 (SPRITE_OFFSETS[30:32] = 1024B).
+ROSTERS = [
+    (0, 1, 5, 7),  # Roster 0: Mario, Luigi, Peach, Yoshi
+    (2, 4, 6, 3),  # Roster 1: Bowser, DK, Wario, Toad
+    (7, 7, 7, 7),  # Roster 2: 4 Yoshis
+]
+
+
+def build_roster_sheet(char_tiles: bytes, roster: tuple) -> bytes:
+    sheet = bytearray()
+    for char_id in roster:
+        base = char_id * CHAR_STRIDE
+        for off in SPRITE_OFFSETS[24:32]:
+            chunk = char_tiles[base + off:base + off + 512]
+            assert len(chunk) == 512
+            sheet += chunk
+    assert len(sheet) == 16384
+    return bytes(sheet)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--char-tiles', type=Path, default=Path('data/characterTiles.bin'))
@@ -134,6 +157,14 @@ def main():
     for ch in range(8):
         inc_lines.append(f'    .4byte ring_singlePakCharSheet_{ch}')
 
+    inc_lines += [
+        '    .align 2',
+        '    .global ring_singlePakRosterSheets',
+        'ring_singlePakRosterSheets:',
+    ]
+    for r_idx in range(len(ROSTERS)):
+        inc_lines.append(f'    .4byte ring_singlePakRosterSheet_{r_idx}')
+
     sizes = []
     for ch in range(8):
         raw = build_char_sheet(ct, ch)
@@ -150,12 +181,28 @@ def main():
             f'    .incbin "build-ring/singlepak-char-{ch}.lz"',
         ]
 
+    roster_sizes = []
+    for r_idx, roster in enumerate(ROSTERS):
+        raw = build_roster_sheet(ct, roster)
+        comp = lz77_compress_vram(raw)
+        assert lz77_decompress(comp) == raw, f'LZ77 round-trip failed for roster {r_idx}'
+        assert len(comp) <= 13056, f'Roster {r_idx} LZ77 size {len(comp)} exceeds 13056B Single-Pak stream buffer!'
+        roster_sizes.append(len(comp))
+        out_file = args.output / f'singlepak-roster-{r_idx}.lz'
+        if not out_file.exists() or out_file.read_bytes() != comp:
+            out_file.write_bytes(comp)
+        inc_lines += [
+            '    .align 2',
+            f'ring_singlePakRosterSheet_{r_idx}:',
+            f'    .incbin "build-ring/singlepak-roster-{r_idx}.lz"',
+        ]
+
     inc_lines += ['    .align 2', '.endif', '']
     inc_path = args.output / 'singlepak-chars.inc'
     inc_text = '\n'.join(inc_lines)
     if not inc_path.exists() or inc_path.read_text() != inc_text:
         inc_path.write_text(inc_text)
-    print(f'Generated 8 Single-Pak character LZ77 sheets (sizes: {sizes}, max={max(sizes)}B <= 13056B)')
+    print(f'Generated 8 char sheets (max={max(sizes)}B) + 3 4-char roster sheets (sizes={roster_sizes}, max={max(roster_sizes)}B <= 13056B)')
 
 
 if __name__ == '__main__':

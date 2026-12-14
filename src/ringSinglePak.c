@@ -35,17 +35,17 @@ static const u8 sCupCourses[RING_SINGLEPAK_CUP_COUNT][4] = {
     { 44, 45, 46, 47 }, /* GBA Battle Courses 1-4 */
 };
 
-/* 3 presets of 4 distinct characters (character IDs 0..7:
- * 0=Mario, 1=Luigi, 2=Peach, 3=Toad, 4=Yoshi, 5=DK, 6=Wario, 7=Bowser). */
+/* 3 presets of 4 distinct characters (characterTiles.bin / characterPalettes.bin IDs:
+ * 0=Mario, 1=Luigi, 2=Bowser, 3=Toad, 4=DK, 5=Peach, 6=Wario, 7=Yoshi). */
 static const u8 sRosterChars[RING_SINGLEPAK_ROSTER_COUNT][4] = {
-    { 0, 1, 2, 4 }, /* Classic: Mario, Luigi, Peach, Yoshi */
-    { 7, 5, 6, 3 }, /* Heavy/Mix: Bowser, DK, Wario, Toad */
-    { 4, 4, 4, 4 }, /* Stock: 4 Yoshis */
+    { 0, 1, 5, 7 }, /* Classic: Mario, Luigi, Peach, Yoshi */
+    { 2, 4, 6, 3 }, /* Heavy/Mix: Bowser, DK, Wario, Toad */
+    { 7, 7, 7, 7 }, /* Stock: 4 Yoshis */
 };
 
-extern const u8* const ring_singlePakCharSheets[8];
+extern const u8* const ring_singlePakRosterSheets[3];
 
-/* Single-Pak scratch buffer (128B) right below the 0x02037850 handoff table */
+/* Single-Pak scratch buffer (128B = 4 x 16-color palettes) right below 0x02037850 */
 #define SINGLEPAK_PALETTE_SCRATCH ((u16*)0x020377C0)
 
 const u8* ringSinglePak_getCupCourses(u32 cup)
@@ -84,14 +84,12 @@ void ringSinglePak_populateHandoff(void)
     u32* overviewPtrs = (u32*)0x0203787C;
     const u8* courses = ringSinglePak_getCupCourses(gSinglePakCup);
     const u8* chars = ringSinglePak_getRosterChars(gSinglePakRoster);
-    const u32* courseTable = (const u32*)courseData_bin;
+    u32 rosterIdx = gSinglePakRoster < RING_SINGLEPAK_ROSTER_COUNT ? gSinglePakRoster : 0;
     u32 i;
 
     for (i = 0; i < 4; i++)
     {
         u32 cid = courses[i];
-        /* For SNES tracks 0..19, use their native TrackDef preview; for battle
-         * courses, fall back to the stock retro track preview slot safely. */
         int trackIdx = (cid < 20) ? track_getRetroTrack((int)cid) : track_getRetroTrack((int)i);
         const u32* trackDef = (const u32*)gTrackDefTable[trackIdx];
         u32 recOff = ringSettings_getCourseOffset(cid);
@@ -106,38 +104,83 @@ void ringSinglePak_populateHandoff(void)
     *(u32*)0x020378A0 = (u32)&ringSinglePak_loadCourse;
     *(u32*)0x0203789C = (u32)&ringSinglePak_loadSky;
 
-    /* 0x0203786C = LZ77-compressed 16 KiB kart sprite sheet streamed to 0x06014000.
-     * 0x02037870 = characterPalettes_bin (4 x 16-color OBJ palettes).
-     * Roster 0 = Mario sprites + Mario/Luigi/Peach/Yoshi palettes;
-     * Roster 1 = Bowser sprites + Bowser/DK/Wario/Toad palettes;
-     * Roster 2 = Yoshi sprites + stock Yoshi palettes. */
-    if (gSinglePakRoster < 2)
-    {
-        u32 leadChar = chars[0] & 7;
-        for (i = 0; i < 4; i++)
-        {
-            u32 ch = chars[i] & 7;
-            CpuCopy16(characterPalettes_bin + ch * 16, SINGLEPAK_PALETTE_SCRATCH + i * 16, 32);
-        }
-        *(u32*)0x0203786C = (u32)ring_singlePakCharSheets[leadChar];
-        *(u32*)0x02037870 = (u32)SINGLEPAK_PALETTE_SCRATCH;
-    }
-    else
-    {
-        *(u32*)0x0203786C = (u32)ring_singlePakCharSheets[7]; /* Yoshi */
-        *(u32*)0x02037870 = (u32)characterPalettes_bin;
-    }
+    /* 0x0203786C = LZ77-compressed 16 KiB 4-character atlas (4 x 4 KiB slices at
+     *              0x06014000, tiles 0x200 / 0x280 / 0x300 / 0x380).
+     * 0x02037870 = 4 x 32-byte authentic character palettes at 0x0202A0EC inside
+     *              mbChild.bin (written by ringSinglePak_patchChildEwram after DMA3). */
+    *(u32*)0x0203786C = (u32)ring_singlePakRosterSheets[rosterIdx];
+    *(u32*)0x02037870 = 0x0202A0ECu;
+}
+
+void ringSinglePak_copyRosterToStreamBuf(void)
+{
+    u32 rosterIdx = gSinglePakRoster < RING_SINGLEPAK_ROSTER_COUNT ? gSinglePakRoster : 0;
+    CpuSet(ring_singlePakRosterSheets[rosterIdx], (void*)0x02037900, 0x1000);
 }
 
 void ringSinglePak_patchChildEwram(void)
 {
-    /* Widen skyBuf (0x02037900..0x0203ABFF = 13,056B > max 12,440B sky) and
-     * shift courseBuf (0x0203AC00..0x0203FFFB = 21,500B > max 12,804B course)
-     * in the EWRAM copy of mbChild.bin at 0x02002000. */
+    const u8* chars = ringSinglePak_getRosterChars(gSinglePakRoster);
+    u32 i;
+
+    /* 1. Widen skyBuf (0x02037900..0x0203ABFF = 13,056B > max 12,440B sky) and
+     *    shift courseBuf (0x0203AC00..0x0203FFFB = 21,500B > max 12,804B course)
+     *    in the EWRAM copy of mbChild.bin at 0x02002000. */
     if (*(vu32*)0x020045B8 == 0x0203A100)
         *(vu32*)0x020045B8 = 0x0203AC00;
     if (*(vu32*)0x0200B2D4 == 0x0203A100)
         *(vu32*)0x0200B2D4 = 0x0203AC00;
+
+    /* 2. Write the 4 authentic character palettes (ch * 0x200 bytes in
+     *    characterPalettes_bin) directly into mbChild.bin's embedded 4-palette
+     *    table at 0x0202A0EC (128 bytes) BEFORE MultiBoot transfers 0x02002000
+     *    to P2-P4, so all 4 consoles share authentic character colors! */
+    if (gSinglePakRoster < 2)
+    {
+        for (i = 0; i < 4; i++)
+        {
+            u32 ch = chars[i] & 7u;
+            CpuCopy16(characterPalettes_bin + ch * 256u, (u16*)0x0202A0EC + i * 16u, 32);
+        }
+    }
+    *(u32*)0x02037870 = 0x0202A0ECu;
+
+    /* 3. True 4-character silhouettes in 16 KiB OBJ VRAM (0x06014000..0x06017FFF):
+     *    - Use mipmap 1 (32x32, 6 angles = 96 tiles) for close/mid karts and
+     *      mipmap 2 (16x16, 6 angles = 24 tiles) for far karts -> 120 <= 128 tiles
+     *      per character, so all 4 players get distinct authentic silhouettes!
+     *    - Patch 0x0201438E..0x0201439C so Player i (0..3) indexes
+     *      tile = 0x200 + i * 0x80 + tileOffset with palette = 8 + i.
+     *    - Patch 0x02003290..0x020032A0 so mbChild copies 4 x 32-byte palettes
+     *      (stride 32B) from *(u32*)0x02037870 into OBJ_PLTT 8..11. */
+    if (*(vu16*)0x02010EA6 == 0x2000)
+        *(vu16*)0x02010EA6 = 0x2001; /* movs r0, #1 (use 32x32 mipmap 1) */
+    if (*(vu16*)0x02014506 == 0x21C0)
+        *(vu16*)0x02014506 = 0x2100; /* mipmap 1 tile base = 0x00 within slice */
+    if (*(vu16*)0x0201450E == 0x21F0)
+        *(vu16*)0x0201450E = 0x2130; /* mipmap 2 tile base = 0x60 within slice */
+    if (*(vu16*)0x0201438E == 0x1C38 && *(vu16*)0x0201439C == 0x80E8)
+    {
+        static const u16 kartAttr2Patch[8] = {
+            0x1D3B, /* adds r3, r7, #4    ; r3 = 4 + playerId (4..7) */
+            0x01DB, /* lsls r3, r3, #7    ; r3 = 0x200 + playerId * 0x80 */
+            0x18F1, /* adds r1, r6, r3    ; r1 = tile */
+            0x1D38, /* adds r0, r7, #4    ; r0 = 4 + playerId */
+            0x3004, /* adds r0, #4        ; r0 = 8 + playerId */
+            0x0300, /* lsls r0, r0, #12   ; r0 = (8 + playerId) << 12 */
+            0x4308, /* orrs r0, r1        ; attr2 */
+            0x80E8, /* strh r0, [r5, #6]  ; out->attr2 = r0 */
+        };
+        u32 k;
+        for (k = 0; k < 8; k++)
+            ((vu16*)0x0201438E)[k] = kartAttr2Patch[k];
+    }
+    if (*(vu16*)0x02003290 == 0x2507 && *(vu16*)0x0200329E == 0x2080)
+    {
+        *(vu16*)0x02003290 = 0x2503; /* 4 palettes (8..11) */
+        *(vu16*)0x0200329E = 0x2020; /* movs r0, #32 (32-byte stride) */
+        *(vu16*)0x020032A0 = 0x46C0; /* nop */
+    }
 }
 
 void ringSinglePak_onLobbyInput(u16 trigger)

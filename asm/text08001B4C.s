@@ -29761,11 +29761,15 @@ _08010AA8:
 	str r0, [r1]
 	ldr r0, _08010B20 @ =0x030029C4
 	str r3, [r0]
+.ifdef MKSC_RING
+	bl ringSinglePak_copyRosterToStreamBuf
+.else
 	ldr r0, _08010B24 @ =_0806FABC
 	ldr r1, _08010B28 @ =0x02037900
 	movs r2, #0x80
 	lsls r2, r2, #5
 	bl CpuSet
+.endif
 	b _08011170
 	.align 2, 0
 _08010AE8: .4byte sub_80113CC
