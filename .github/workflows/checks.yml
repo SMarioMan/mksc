@@ -12,6 +12,31 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Human-only README.md guard
+        run: |
+          python3 - <<'EOF'
+          import subprocess, sys
+          # Check all commits touching README.md since the repo's initial human README commit
+          log = subprocess.check_output(
+              ['git', 'log', '--format=%H%x1f%B%x1e', '--', 'README.md'],
+              text=True,
+          )
+          bad = []
+          for rec in log.split('\x1e'):
+              rec = rec.strip()
+              if not rec:
+                  continue
+              sha, body = rec.split('\x1f', 1)
+              if 'co-authored-by:' in body.lower():
+                  bad.append(sha[:10])
+          if bad:
+              print('AI-coauthored commit(s) must not modify README.md:', bad, file=sys.stderr)
+              sys.exit(1)
+          print('Human-only README.md guard passed.')
+          EOF
 
       - name: ROM-content guard
         run: |
