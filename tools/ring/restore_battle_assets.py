@@ -125,7 +125,7 @@ def main():
     from restore_sunset_assets import restore as restore_sunset
     from restore_jp_bc2 import restore as restore_jp_bc2
     sunset_cover, jp_sunset_off = restore_sunset(courses, source, overwrite_table=False)
-    jp_bc2_off = restore_jp_bc2(courses, source, overwrite_table=False)
+    jp_bc2_off = restore_jp_bc2(courses, source, overwrite_table=False) if args.jp_bc2 else 0
     write('japanese-sunset-cover.bin', sunset_cover)
     write('ringCourseOffsets.inc', (
         f'#define RING_JP_SUNSET_COURSE_OFFSET 0x{jp_sunset_off:X}u\n'

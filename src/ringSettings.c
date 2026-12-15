@@ -52,9 +52,6 @@ static u16 defaultFlags(void)
 #ifdef MKSC_RING_JAPANESE_SUNSET
     flags |= RING_OPT_JP_SUNSET;
 #endif
-#ifdef MKSC_RING_JP_BC2
-    flags |= RING_OPT_JP_BC2;
-#endif
     return flags;
 }
 
@@ -153,9 +150,13 @@ bool32 ringSettings_jpSunset(void)
 
 bool32 ringSettings_activeJpBc2(void)
 {
+#ifdef MKSC_RING_JP_BC2
     if (sHostActive)
         return sHostJpBc2 != 0;
     return ringSettings_getFlag(RING_OPT_JP_BC2);
+#else
+    return 0;
+#endif
 }
 
 bool32 ringSettings_ttLapDeltas(void)
@@ -183,8 +184,10 @@ u16 ringSettings_packHostWord(void)
     ringSettings_ensureInit();
     if (ringSettings_getFlag(RING_OPT_SHARED_AUDIO))
         bits |= 1u << 0;
+#ifdef MKSC_RING_JP_BC2
     if (ringSettings_getFlag(RING_OPT_JP_BC2))
         bits |= 1u << 1;
+#endif
     bits |= (u16)((ringSettings_getBattleCpuFill() & 3u) << 2);
     return bits;
 }
@@ -249,8 +252,10 @@ u32 ringSettings_getCourseOffset(u32 courseId)
 {
     if (courseId == 26 && ringSettings_jpSunset())
         return RING_JP_SUNSET_COURSE_OFFSET;
+#ifdef MKSC_RING_JP_BC2
     if (courseId == 45 && ringSettings_activeJpBc2())
         return RING_JP_BC2_COURSE_OFFSET;
+#endif
     return ((const u32*)courseData_bin)[courseId];
 }
 

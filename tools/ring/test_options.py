@@ -112,6 +112,7 @@ def main():
         assert battle_fill == 2, f'Expected battleCpuFill==2 (Up to 8), got {battle_fill}'
         assert (flags & 1) == 1, f'Expected UNLOCK_ALL bit set, flags={hex(flags)}'
         assert (flags & 2) == 2, f'Expected SHARED_AUDIO bit set, flags={hex(flags)}'
+        assert (flags & 0x20) == 0, f'Expected JP_BC2 to default to US (0), flags={hex(flags)}'
         print(f'PASS Options save: magic=MKST, battleCpuFill={battle_fill}, flags={hex(flags)}')
 
         # 2. Reboot with same Flash64 save and verify settings persisted AND save trophies untouched!

@@ -304,7 +304,9 @@ enum {
     OPT_ROW_AUDIO = 0,
     OPT_ROW_STEREO,
     OPT_ROW_SUNSET,
+#ifdef MKSC_RING_JP_BC2
     OPT_ROW_BC2,
+#endif
     OPT_ROW_BATTLE_CPU,
     OPT_ROW_SHARED_AUDIO,
     OPT_ROW_UNLOCK_ALL,
@@ -317,7 +319,9 @@ static const char* const sOptNames[OPT_ROW_COUNT] = {
     "AUDIO QUALITY",
     "STEREO PANNING",
     "SUNSET WILDS",
+#ifdef MKSC_RING_JP_BC2
     "BATTLE COURSE 2",
+#endif
     "BATTLE CPU FILL",
     "SHARED AUDIO",
     "UNLOCK ALL",
@@ -329,7 +333,9 @@ static const char* const sOptScopes[OPT_ROW_COUNT] = {
     "LOCAL - OPTIMIZED ARM MIXER",
     "LOCAL - DIRECTIONAL SFX MIX",
     "LOCAL - COSMETIC ART ONLY",
+#ifdef MKSC_RING_JP_BC2
     "HOST - SYNCED IN MULTIPLAYER",
+#endif
     "HOST - 1P / MP / RING FILL",
     "HOST - LAN AUDIO DEDUP",
     "LOCAL - DOES NOT ALTER SAVE",
@@ -358,10 +364,12 @@ static void optValueText(int row, char* out, u8* colorOut)
         if (ringSettings_getFlag(RING_OPT_JP_SUNSET)) { out[0]='J';out[1]='P';out[2]=' ';out[3]='A';out[4]='R';out[5]='T';out[6]=0; c = 8; }
         else { out[0]='U';out[1]='S';out[2]=' ';out[3]='A';out[4]='R';out[5]='T';out[6]=0; c = 9; }
         break;
+#ifdef MKSC_RING_JP_BC2
     case OPT_ROW_BC2:
         if (ringSettings_getFlag(RING_OPT_JP_BC2)) { out[0]='J';out[1]='P';out[2]=0; c = 8; }
         else { out[0]='U';out[1]='S';out[2]=0; c = 9; }
         break;
+#endif
     case OPT_ROW_BATTLE_CPU:
         {
             u8 fill = ringSettings_getBattleCpuFill();
@@ -433,9 +441,11 @@ static void optToggleRow(int row, int dir)
     case OPT_ROW_SUNSET:
         ringSettings_setFlag(RING_OPT_JP_SUNSET, !ringSettings_getFlag(RING_OPT_JP_SUNSET));
         break;
+#ifdef MKSC_RING_JP_BC2
     case OPT_ROW_BC2:
         ringSettings_setFlag(RING_OPT_JP_BC2, !ringSettings_getFlag(RING_OPT_JP_BC2));
         break;
+#endif
     case OPT_ROW_BATTLE_CPU:
         {
             int cur = (int)ringSettings_getBattleCpuFill() + dir;
