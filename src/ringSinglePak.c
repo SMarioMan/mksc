@@ -220,11 +220,9 @@ void ringSinglePak_copyRosterToStreamBuf(void)
 
 void ringSinglePak_patchChildEwram(void)
 {
-    const u8* chars = ringSinglePak_getRosterChars(gSinglePakRoster);
     u32 patchSize = (u32)(ring_singlePakChildPatch_bin_end - ring_singlePakChildPatch_bin);
     u32 statsSize = (u32)(ring_singlePakChildStats_bin_end - ring_singlePakChildStats_bin);
     const u32* hdr;
-    u32 i;
 
     /* 1. Widen skyBuf (0x02037900..0x0203ABFF = 13,056B > max 12,440B sky) and
      *    shift courseBuf (0x0203AC00..0x0203FFFB = 21,500B > max 12,804B course)
@@ -234,18 +232,14 @@ void ringSinglePak_patchChildEwram(void)
     if (*(vu32*)0x0200B2D4 == 0x0203A100)
         *(vu32*)0x0200B2D4 = 0x0203AC00;
 
-    /* 2. Seed initial 4 character palettes (overwritten per-race by Phase 0
-     *    after all players lock in their characters on the in-session picker).
-     *    NOTE: Do NOT touch 0x02000000..0x02001FFF here — Nintendo's active
-     *    MultiBoot loader lives there until mbChild.bin finishes booting! */
-    if (gSinglePakRoster < 2)
-    {
-        for (i = 0; i < 4; i++)
-        {
-            u32 ch = chars[i] & 7u;
-            CpuCopy16(characterPalettes_bin + ch * 256u, (u16*)0x0202A0EC + i * 16u, 32);
-        }
-    }
+    /* 2. Preserve mbChild.bin's stock 4 Yoshi palettes at 0x0202A0EC so the
+     *    loading-bar Yoshi sprite on the Picker/Loading screen (0x02004690)
+     *    always renders cleanly in Green/Red/Blue/Yellow Yoshi colors.
+     *    Point in-race kart palette lookup (0x02010F64: 0x0202A0F2) to our
+     *    per-race 4-character palette table at 0x02000380 (+6 = 0x02000386),
+     *    populated in Phase 0 alongside MB_CHAR_STATS (0x02000400). */
+    if (*(vu32*)0x02010F64 == 0x0202A0F2u)
+        *(vu32*)0x02010F64 = 0x02000386u;
     *(u32*)0x02037870 = 0x0202A0ECu;
 
     /* 3. True 4-character silhouettes in 16 KiB OBJ VRAM (0x06014000..0x06017FFF):

@@ -27,7 +27,6 @@ typedef volatile uint32_t vu32;
 #define HOST_BUILD_BUNDLE_FN (*(void (**)(const u8*, u32))0x02037854)
 
 #define mb_stampPlayerBadge ((void (*)(void))0x02004639)
-#define mb_loadLocalBgPal   ((void (*)(void))0x02004691)
 #define mb_loadCourseAndSky ((void (*)(u32))0x02004579)
 #define mb_CpuSet           ((void (*)(const void*, void*, u32))0x020213ED)
 
@@ -219,10 +218,9 @@ void mb_pickerTick(u8* r6, u32 post)
             if (rxPhase == 1)
             {
                 mb_CpuSet(xferBase + 0x100,  (void*)0x06014000u, 0x04001000u);
-                mb_CpuSet(xferBase + 0x4100, (void*)0x0202A0ECu, 64u);
+                mb_CpuSet(xferBase + 0x4100, (void*)0x02000380u, 64u);
                 mb_CpuSet(xferBase + 0x4100, (void*)0x05000300u, 64u);
                 mb_CpuSet(xferBase + 0x4180, (void*)0x02000400u, 168u);
-                mb_loadLocalBgPal();
                 if (localId == 0)
                     mb_loadCourseAndSky(*(const u32*)(r6 + 0x4A0));
             }
