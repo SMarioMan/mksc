@@ -115,22 +115,22 @@ def main():
         press(ev2, 0, 812, RIGHT)   # Up to 4
         press(ev2, 0, 830, RIGHT)   # Up to 8
         press(ev2, 0, 860, B)       # Save & exit to Title
-        # P1: Title -> Multi -> Ring Link (same 120f/100f gaps as P2)
+        # P1: Title -> Multi -> Ring Link (60fps cadence matching test_options.py)
         press(ev2, 0, 1120, START)
-        press(ev2, 0, 1240, START)
+        press(ev2, 0, 1200, START)
+        press(ev2, 0, 1270, DOWN)
+        press(ev2, 0, 1295, A)
         press(ev2, 0, 1340, DOWN)
-        press(ev2, 0, 1365, A)
-        press(ev2, 0, 1410, DOWN)
-        press(ev2, 0, 1430, DOWN)
-        press(ev2, 0, 1455, A)
+        press(ev2, 0, 1360, DOWN)
+        press(ev2, 0, 1385, A)
         # P2: Title -> Multi -> Ring Link (keeps default Off!)
         press(ev2, 1, 420, START)
-        press(ev2, 1, 540, START)
+        press(ev2, 1, 500, START)
+        press(ev2, 1, 570, DOWN)
+        press(ev2, 1, 595, A)
         press(ev2, 1, 640, DOWN)
-        press(ev2, 1, 665, A)
-        press(ev2, 1, 710, DOWN)
-        press(ev2, 1, 730, DOWN)
-        press(ev2, 1, 755, A)
+        press(ev2, 1, 660, DOWN)
+        press(ev2, 1, 685, A)
         # P1 starts Ring Link -> Mode select (VS -> Battle) -> Char -> Course -> Battle!
         press(ev2, 0, 1620, START)
         press(ev2, 0, 2100, DOWN)   # VS -> Battle

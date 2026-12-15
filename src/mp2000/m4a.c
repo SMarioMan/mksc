@@ -19,7 +19,11 @@ extern const u8 gCgb3Vol[];
 
 #define BSS_CODE __attribute__((section(".bss.code")))
 
+#ifdef MKSC_RING
+BSS_CODE ALIGNED(4) char SoundMainRAM_Buffer[0x3B0] = { 0 };
+#else
 BSS_CODE ALIGNED(4) char SoundMainRAM_Buffer[0x380] = { 0 };
+#endif
 
 extern struct SoundInfo gSoundInfo;
 extern MPlayFunc gMPlayJumpTable[36];
@@ -99,6 +103,10 @@ void m4aSoundInit(void)
                  (6 << SOUND_MODE_MAXCHN_SHIFT));
 #elif defined(MKSC_RING_MUSIC_RESTORE) && MKSC_RING_AUDIO_FREQ == 15768
     m4aSoundMode(SOUND_MODE_DA_BIT_8 | SOUND_MODE_FREQ_15768 |
+                 (12 << SOUND_MODE_MASVOL_SHIFT) |
+                 (6 << SOUND_MODE_MAXCHN_SHIFT));
+#elif defined(MKSC_RING_MUSIC_RESTORE) && MKSC_RING_AUDIO_FREQ == 13379
+    m4aSoundMode(SOUND_MODE_DA_BIT_8 | SOUND_MODE_FREQ_13379 |
                  (12 << SOUND_MODE_MASVOL_SHIFT) |
                  (6 << SOUND_MODE_MAXCHN_SHIFT));
 #else

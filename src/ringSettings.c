@@ -30,11 +30,14 @@ static u8 sHostActive;
 static u8 sHostSharedAudio;
 static u8 sHostJpBc2;
 static u8 sHostBattleCpuFill;
+static RingSettings* sCachedSettings;
+u8 gRingStereoEnabled;
 
-static RingSettings* settingsPtr(void)
+static inline RingSettings* settingsPtr(void)
 {
-    u8* base = (u8*)save_getSavePointer_805D9B0();
-    return (RingSettings*)(base + RING_SETTINGS_SAVE_OFFSET);
+    if (!sCachedSettings)
+        sCachedSettings = (RingSettings*)((u8*)save_getSavePointer_805D9B0() + RING_SETTINGS_SAVE_OFFSET);
+    return sCachedSettings;
 }
 
 static u16 defaultFlags(void)
@@ -60,13 +63,17 @@ void ringSettings_ensureInit(void)
     RingSettings* s = settingsPtr();
     int i;
     if (s->magic == RING_SETTINGS_MAGIC && s->version == RING_SETTINGS_VERSION)
+    {
+        gRingStereoEnabled = (u8)((s->flags & RING_OPT_STEREO_PANNING) != 0);
         return;
+    }
     s->magic = RING_SETTINGS_MAGIC;
     s->version = RING_SETTINGS_VERSION;
     s->battleCpuFill = RING_BATTLE_CPU_OFF;
     s->flags = defaultFlags();
     for (i = 0; i < 8; i++)
         s->reserved[i] = 0;
+    gRingStereoEnabled = (u8)((s->flags & RING_OPT_STEREO_PANNING) != 0);
 }
 
 void ringSettings_save(void)
@@ -80,25 +87,27 @@ void ringSettings_save(void)
 
 u16 ringSettings_getFlags(void)
 {
-    ringSettings_ensureInit();
-    return settingsPtr()->flags;
+    RingSettings* s = settingsPtr();
+    if (s->magic != RING_SETTINGS_MAGIC || s->version != RING_SETTINGS_VERSION)
+        ringSettings_ensureInit();
+    return s->flags;
 }
 
 bool32 ringSettings_getFlag(u16 bit)
 {
-    ringSettings_ensureInit();
-    return (settingsPtr()->flags & bit) != 0;
+    return (ringSettings_getFlags() & bit) != 0;
 }
 
 void ringSettings_setFlag(u16 bit, bool32 enabled)
 {
-    RingSettings* s;
+    RingSettings* s = settingsPtr();
     ringSettings_ensureInit();
-    s = settingsPtr();
     if (enabled)
         s->flags |= bit;
     else
         s->flags &= (u16)~bit;
+    if (bit == RING_OPT_STEREO_PANNING)
+        gRingStereoEnabled = enabled ? 1 : 0;
 }
 
 u8 ringSettings_getBattleCpuFill(void)
@@ -219,9 +228,23 @@ void ringSettings_applyAudioMode(void)
 {
     if (ringSettings_restoredAudio())
     {
+#if defined(MKSC_RING_MUSIC_RESTORE) && MKSC_RING_AUDIO_FREQ == 13379
+        m4aSoundMode(SOUND_MODE_DA_BIT_8 | SOUND_MODE_FREQ_13379 |
+                     (12 << SOUND_MODE_MASVOL_SHIFT) |
+                     (6 << SOUND_MODE_MAXCHN_SHIFT));
+#elif defined(MKSC_RING_MUSIC_RESTORE) && MKSC_RING_AUDIO_FREQ == 15768
+        m4aSoundMode(SOUND_MODE_DA_BIT_8 | SOUND_MODE_FREQ_15768 |
+                     (12 << SOUND_MODE_MASVOL_SHIFT) |
+                     (6 << SOUND_MODE_MAXCHN_SHIFT));
+#elif defined(MKSC_RING_MUSIC_RESTORE) && MKSC_RING_AUDIO_FREQ == 18157
+        m4aSoundMode(SOUND_MODE_DA_BIT_9 | SOUND_MODE_FREQ_18157 |
+                     (12 << SOUND_MODE_MASVOL_SHIFT) |
+                     (6 << SOUND_MODE_MAXCHN_SHIFT));
+#else
         m4aSoundMode(SOUND_MODE_DA_BIT_9 | SOUND_MODE_FREQ_21024 |
                      (12 << SOUND_MODE_MASVOL_SHIFT) |
                      (6 << SOUND_MODE_MAXCHN_SHIFT));
+#endif
     }
     else
     {

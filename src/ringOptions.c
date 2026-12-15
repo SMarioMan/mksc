@@ -78,60 +78,44 @@ static int optGlyph(char c)
     return 36;
 }
 
-/* Title screen "OPTIONS" OAM badge (matches native MKSC title lettering palette 9/10). */
+/* Title screen "OPTIONS" OAM badge composed directly from native MKSC title-screen
+ * glyphs (O, T from GHOST [2]; P from PLAYER [0]; I, N, S from SINGLE [0]) so it
+ * matches the other title menu options pixel-for-pixel. */
 void ringOptions_initTitleOption(void)
 {
-    static const char label[] = "OPTIONS";
+    extern const u16* off_80D8E4C[];
+    /* { optionIndex, srcX, width, dstX } — letters share 1-px black outline (color 6).
+     * Occupied columns 12..53 stay centered on column 32 of the 64x16 cell. */
+    static const s16 slices[7][4] = {
+        { 2, -32, 7, 12 }, /* O from GHOST */
+        { 0,   1, 7, 18 }, /* P from PLAYER */
+        { 2, -19, 8, 24 }, /* T from GHOST */
+        { 0, -33, 4, 31 }, /* I from SINGLE */
+        { 2, -32, 7, 34 }, /* O from GHOST */
+        { 0, -30, 8, 40 }, /* N from SINGLE */
+        { 0, -39, 7, 47 }, /* S from SINGLE */
+    };
     u16 tiles[256];
-    int i, row, col, x, y, offset;
+    int i, row, col, x, offset;
     for (i = 0; i < 256; i++) tiles[i] = 0;
 
-    /* Draw 7 bold outlined letters centered across 64x16 (cols 8..55, rows 3..12). */
     for (i = 0; i < 7; i++)
     {
-        int g = optGlyph(label[i]);
-        int bx = 11 + i * 6;
-        int by = 4;
-        /* Black 1px outline (color index 1 in native title OBJ palettes 9/10) */
-        for (row = 0; row < 7; row++)
+        for (row = 0; row < 16; row++)
         {
-            for (col = 0; col < 5; col++)
+            for (col = 0; col < slices[i][2]; col++)
             {
-                if (sOptFont[g][row] & (0x10 >> col))
+                u32 pixel = ring_titlePixel(off_80D8E4C[slices[i][0]], slices[i][1] + col, row - 8);
+                if (!pixel)
+                    continue;
+                x = slices[i][3] + col;
+                offset = (x / 32) * 128 + (row / 8) * 64 + ((x % 32) / 8) * 16 + (row % 8) * 2 + (x % 8) / 4;
                 {
-                    int dy, dx;
-                    for (dy = -1; dy <= 1; dy++)
-                    {
-                        for (dx = -1; dx <= 1; dx++)
-                        {
-                            x = bx + col + dx;
-                            y = by + row + dy;
-                            if (x < 0 || x >= 64 || y < 0 || y >= 16) continue;
-                            offset = (x / 32) * 128 + (y / 8) * 64 + ((x % 32) / 8) * 16 + (y % 8) * 2 + (x % 8) / 4;
-                            tiles[offset] = (tiles[offset] & ~(15 << ((x % 4) * 4))) | (1 << ((x % 4) * 4));
-                        }
-                    }
-                }
-            }
-        }
-    }
-    /* Interior fill with top-to-bottom bright gradient (indices 15, 14, 13 in native title palette) */
-    for (i = 0; i < 7; i++)
-    {
-        int g = optGlyph(label[i]);
-        int bx = 11 + i * 6;
-        int by = 4;
-        for (row = 0; row < 7; row++)
-        {
-            u16 cIdx = (row <= 1) ? 15 : (row <= 4 ? 14 : 13);
-            for (col = 0; col < 5; col++)
-            {
-                if (sOptFont[g][row] & (0x10 >> col))
-                {
-                    x = bx + col;
-                    y = by + row;
-                    offset = (x / 32) * 128 + (y / 8) * 64 + ((x % 32) / 8) * 16 + (y % 8) * 2 + (x % 8) / 4;
-                    tiles[offset] = (tiles[offset] & ~(15 << ((x % 4) * 4))) | (cIdx << ((x % 4) * 4));
+                    u32 shift = (u32)((x % 4) * 4);
+                    u32 existing = (tiles[offset] >> shift) & 15u;
+                    /* Preserve interior fill (1..5) over an adjacent letter's outline (6). */
+                    if (existing == 0 || existing == 6 || pixel != 6)
+                        tiles[offset] = (u16)((tiles[offset] & ~(15u << shift)) | (pixel << shift));
                 }
             }
         }
@@ -605,8 +589,15 @@ bool32 ringOptions_main(void)
     REG_BG2X = 0;
     REG_BG2Y = 0;
     ring_transformPalette(sOptPalette, (u16*)PLTT, 16);
+    CpuFastFill(0, (void*)VRAM, 0x14000);
     sOptPageReady = 0;
-    REG_DISPCNT = DISPCNT_MODE_4 | DISPCNT_BG2_ON;
+    REG_DISPCNT = DISPCNT_FORCED_BLANK | DISPCNT_MODE_4 | DISPCNT_BG2_ON;
+    /* Render initial frame into back buffer (page 1) while display is still blanked,
+     * then wait for VBlank before unblanking onto page 1 so Title VRAM never flashes. */
+    optDrawFrame(tab, cursor, scroll, bgmIdx, sfxId, stMode, fastTempo, playingId);
+    sOptPageReady = 0;
+    VBlankIntrWait();
+    REG_DISPCNT = DISPCNT_MODE_4 | DISPCNT_BG2_ON | 0x10;
     scene_setVBlankFunc(optVblank);
     m4aSongNumStartOrChange(SONG_MENU);
 
@@ -722,6 +713,7 @@ bool32 ringOptions_main(void)
     m4aMPlayTempoControl(gMPlayTable[0].info, 256);
     scene_setVBlankFunc(0);
     REG_DISPCNT = DISPCNT_FORCED_BLANK;
+    CpuFastFill(0, (void*)VRAM, 0x14000);
     scene_setMainFunc(title_main);
     return TRUE;
 }

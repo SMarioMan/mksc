@@ -7,6 +7,7 @@ void ring_initCode(void);
 void ring_allocateSpriteQueue(void);
 bool32 ring_main(void);
 bool32 ringOptions_main(void);
+u32 ring_titlePixel(const u16* data, int x, int y);
 void ringOptions_initTitleOption(void);
 void ringOptions_drawTitleOption(int y, bool32 selected);
 bool32 ring_active(void);

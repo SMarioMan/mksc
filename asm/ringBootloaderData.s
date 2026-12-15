@@ -20,4 +20,12 @@ ring_singlePakChildStats_bin:
 ring_singlePakChildStats_bin_end:
     .align 2
 .include "build-ring/singlepak-chars.inc"
+    .align 2
+    .global ring_colorLutGBP
+ring_colorLutGBP:
+    .incbin "build-ring/ringColorLutGBP.bin"
+    .align 2
+    .global ring_colorLutDS
+ring_colorLutDS:
+    .incbin "build-ring/ringColorLutDS.bin"
 .endif

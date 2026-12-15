@@ -18,8 +18,8 @@ p.add_argument("--music-restoration", action="store_true",
                help="Use bundled Music Restoration samples/instruments with fast 21,024 Hz mixer")
 p.add_argument("--music-restoration-ips", type=Path,
                help="Optional supplied Music Restore IPS: re-import its samples and instruments into data/restored-audio")
-p.add_argument("--audio-freq", type=int, choices=(10512, 15768, 18157, 21024), default=None,
-               help="Audio mixer output rate when --music-restoration is enabled (default: 21024)")
+p.add_argument("--audio-freq", type=int, choices=(10512, 13379, 15768, 18157, 21024), default=None,
+               help="Audio mixer output rate when --music-restoration is enabled (default: 13379)")
 p.add_argument("--unlock-all", action="store_true",
                help="Unlock all Special, Extra (SNES), Retro Battle, and Mirror modes by default even on a fresh save")
 p.add_argument("--region", choices=("us", "eu"), default="us",
@@ -30,7 +30,7 @@ a = p.parse_args()
 if a.music_restoration_ips:
     a.music_restoration_ips = a.music_restoration_ips.resolve()
     a.music_restoration = True
-audio_freq = a.audio_freq if a.audio_freq is not None else (21024 if a.music_restoration else 10512)
+audio_freq = a.audio_freq if a.audio_freq is not None else (13379 if a.music_restoration else 10512)
 if a.code_padding < 0 or a.code_padding > 65536 or a.code_padding % 4:
     p.error("Code padding must be a multiple of four from 0 to 65536 bytes")
 root = Path(__file__).resolve().parents[2]
@@ -53,7 +53,7 @@ if not stamp.exists() or stamp.read_text() != configuration:
 link = (root / 'ld_script.ld').read_text()
 # Native decompression scratch extends beyond the frame heap. Put counters
 # above the last native global (0x0203EC8C), outside all graphics scratch.
-link = link.replace('        . = 0x3EBE8;\n        gMenuState = .; . += 4;', '        . = 0x3E000;\n        ring_pcmBufferLeft = .; . += 0x630;\n        src/ringSoundControl.O3.o(.bss);\n        src/ringSoundControl.O3.o(COMMON);\n        src/ringBattleAi.o(.bss);\n        src/ringBattleAi.o(COMMON);\n        src/ringMap.O3.o(.bss);\n        src/ringMap.O3.o(COMMON);\n        ASSERT(. <= 0x3EB90, "Stereo/Battle/Map EWRAM overlaps native EWRAM globals");\n        . = 0x3EBE8;\n        gMenuState = .; . += 4;\n        . = 0x3EC90;\n        ring_audioTiming = .; . += 64;\n        ring_audioDmaOverride = .; . += 4;\n        ring_audioMenuStarts = .; . += 44;\n        . = 0x3ED00;\n        src/ringSessionState.o(.bss);\n        src/ringSessionState.o(COMMON);\n        src/ringColor.o(.bss);\n        src/ringColor.o(COMMON);\n        src/ringSave.o(.bss);\n        src/ringSave.o(COMMON);\n        src/ringSettings.o(.bss);\n        src/ringSettings.o(COMMON);\n        src/ringOptions.o(.bss);\n        src/ringOptions.o(COMMON);\n        src/ringTimeTrial.o(.bss);\n        src/ringTimeTrial.o(COMMON);\n        src/ringMirror.o(.bss);\n        src/ringMirror.o(COMMON);\n        src/ringSinglePak.o(.bss);\n        src/ringSinglePak.o(COMMON);\n        ASSERT(. <= 0x40000, "Audio counters exceed external RAM");')
+link = link.replace('        . = 0x3EBE8;\n        gMenuState = .; . += 4;', '        . = 0x3E000;\n        ring_pcmBufferLeft = .; . += 0x630;\n        src/ringSoundControl.O3.o(.bss);\n        src/ringSoundControl.O3.o(COMMON);\n        src/ringBattleAi.o(.bss);\n        src/ringBattleAi.o(COMMON);\n        src/ringMap.O3.o(.bss);\n        src/ringMap.O3.o(COMMON);\n        . = ALIGN(4);\n        ring_prevSrcPalette = .; . += 0x400;\n        ASSERT(. <= 0x3EB90, "Stereo/Battle/Map EWRAM overlaps native EWRAM globals");\n        . = 0x3EBE8;\n        gMenuState = .; . += 4;\n        . = 0x3EC90;\n        ring_audioTiming = .; . += 64;\n        ring_audioDmaOverride = .; . += 4;\n        ring_audioMenuStarts = .; . += 44;\n        . = 0x3ED00;\n        src/ringSessionState.o(.bss);\n        src/ringSessionState.o(COMMON);\n        src/ringColor.o(.bss);\n        src/ringColor.o(COMMON);\n        src/ringSave.o(.bss);\n        src/ringSave.o(COMMON);\n        src/ringSettings.o(.bss);\n        src/ringSettings.o(COMMON);\n        src/ringOptions.o(.bss);\n        src/ringOptions.o(COMMON);\n        src/ringTimeTrial.o(.bss);\n        src/ringTimeTrial.o(COMMON);\n        src/ringMirror.o(.bss);\n        src/ringMirror.o(COMMON);\n        src/ringSinglePak.o(.bss);\n        src/ringSinglePak.o(COMMON);\n        ASSERT(. <= 0x40000, "Audio counters exceed external RAM");')
 if a.code_padding:
     link = link.replace('        asm/crt0.o(.text);',
                         '        asm/crt0.o(.text);\n        . += %d;' % a.code_padding)

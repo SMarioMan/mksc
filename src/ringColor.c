@@ -6,60 +6,6 @@
 /* Stored in normal EWRAM/BSS via ringColor.o; zero IWRAM cost. */
 u8 ring_colorProfile;
 
-/* DS / DS Lite backlit LCD tables: gamma 2.55 -> 2.20, Q8 linear input (0..256). */
-static const u16 sLinDS[32] = {
-    0, 0, 0, 1, 1, 2, 4, 6,
-    8, 11, 14, 18, 23, 28, 34, 40,
-    47, 55, 64, 73, 84, 95, 107, 120,
-    133, 148, 163, 180, 197, 216, 235, 256,
-};
-static const u8 sEncDS[257] = {
-    0, 2, 3, 4, 5, 5, 6, 6, 6, 7, 7, 7, 8, 8, 8, 9,
-    9, 9, 9, 10, 10, 10, 10, 10, 11, 11, 11, 11, 11, 12, 12, 12,
-    12, 12, 12, 13, 13, 13, 13, 13, 13, 13, 14, 14, 14, 14, 14, 14,
-    14, 15, 15, 15, 15, 15, 15, 15, 16, 16, 16, 16, 16, 16, 16, 16,
-    17, 17, 17, 17, 17, 17, 17, 17, 17, 18, 18, 18, 18, 18, 18, 18,
-    18, 18, 18, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 20, 20, 20,
-    20, 20, 20, 20, 20, 20, 20, 20, 21, 21, 21, 21, 21, 21, 21, 21,
-    21, 21, 21, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 23,
-    23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 24, 24, 24, 24,
-    24, 24, 24, 24, 24, 24, 24, 24, 24, 25, 25, 25, 25, 25, 25, 25,
-    25, 25, 25, 25, 25, 25, 25, 26, 26, 26, 26, 26, 26, 26, 26, 26,
-    26, 26, 26, 26, 26, 26, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27,
-    27, 27, 27, 27, 27, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28,
-    28, 28, 28, 28, 28, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29,
-    29, 29, 29, 29, 29, 29, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30,
-    30, 30, 30, 30, 30, 30, 30, 30, 31, 31, 31, 31, 31, 31, 31, 31,
-    31,
-};
-
-/* Game Boy Player / sRGB monitor tables: gamma 2.75 -> 2.20, Q8 linear input (0..256). */
-static const u16 sLinGBP[32] = {
-    0, 0, 0, 0, 1, 2, 3, 4,
-    6, 8, 11, 15, 18, 23, 28, 34,
-    41, 48, 56, 65, 75, 86, 98, 110,
-    124, 139, 155, 172, 190, 209, 229, 251,
-};
-static const u8 sEncGBP[257] = {
-    0, 2, 3, 4, 5, 5, 6, 6, 6, 7, 7, 7, 8, 8, 8, 9,
-    9, 9, 9, 10, 10, 10, 10, 10, 11, 11, 11, 11, 11, 12, 12, 12,
-    12, 12, 12, 13, 13, 13, 13, 13, 13, 13, 14, 14, 14, 14, 14, 14,
-    14, 15, 15, 15, 15, 15, 15, 15, 16, 16, 16, 16, 16, 16, 16, 16,
-    17, 17, 17, 17, 17, 17, 17, 17, 17, 18, 18, 18, 18, 18, 18, 18,
-    18, 18, 18, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 20, 20, 20,
-    20, 20, 20, 20, 20, 20, 20, 20, 21, 21, 21, 21, 21, 21, 21, 21,
-    21, 21, 21, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 23,
-    23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 24, 24, 24, 24,
-    24, 24, 24, 24, 24, 24, 24, 24, 24, 25, 25, 25, 25, 25, 25, 25,
-    25, 25, 25, 25, 25, 25, 25, 26, 26, 26, 26, 26, 26, 26, 26, 26,
-    26, 26, 26, 26, 26, 26, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27,
-    27, 27, 27, 27, 27, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28,
-    28, 28, 28, 28, 28, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29,
-    29, 29, 29, 29, 29, 29, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30,
-    30, 30, 30, 30, 30, 30, 30, 30, 31, 31, 31, 31, 31, 31, 31, 31,
-    31,
-};
-
 #include "ringGbpLogo.h"
 
 /* SWI 0x0D (GetBiosChecksum): returns 0xBAAE187F on GBA/SP/Micro/GBP and
@@ -67,7 +13,7 @@ static const u8 sEncGBP[257] = {
 static u32 ring_getBiosChecksum(void)
 {
     register u32 r0 asm("r0");
-    asm volatile("swi 0x0D0000" : "=r"(r0) : : "r1", "r2", "r3", "lr");
+    asm volatile("swi 0x0D" : "=r"(r0) : : "r1", "r2", "r3", "lr");
     return r0;
 }
 
@@ -146,64 +92,71 @@ void ring_detectHardwareColorProfile(void)
     ring_colorProfile = gbp ? RING_COLOR_GBP : RING_COLOR_AGB;
 }
 
-/* Non-negative row-sum-1 shift-add matrices guarantee 0 <= ro, go, bo <= 256
- * with zero clamping and zero multiply instructions in ARM mode. */
-static inline u16 mapGBP(u16 c)
-{
-    u32 r, g, b, ro, go, bo;
-    if (!c) return 0;
-    r = sLinGBP[c & 31];
-    g = sLinGBP[(c >> 5) & 31];
-    b = sLinGBP[(c >> 10) & 31];
-    /* R = (27*r + 5*g + 16) >> 5; G = (5*r + 54*g + 5*b + 32) >> 6; B = (5*r + 9*g + 50*b + 32) >> 6 */
-    ro = ((r << 5) - (r << 2) - r + (g << 2) + g + 16) >> 5;
-    go = ((r << 2) + r + (g << 6) - (g << 3) - (g << 1) + (b << 2) + b + 32) >> 6;
-    bo = ((r << 2) + r + (g << 3) + g + (b << 6) - (b << 4) + (b << 1) + 32) >> 6;
-    return (u16)(sEncGBP[ro] | (sEncGBP[go] << 5) | (sEncGBP[bo] << 10));
-}
+extern const u16 ring_colorLutGBP[32768];
+extern const u16 ring_colorLutDS[32768];
 
-static inline u16 mapDS(u16 c)
+static inline const u16* activeLut(void)
 {
-    u32 r, g, b, ro, go, bo;
-    if (!c) return 0;
-    r = sLinDS[c & 31];
-    g = sLinDS[(c >> 5) & 31];
-    b = sLinDS[(c >> 10) & 31];
-    /* R = (28*r + 4*g + 16) >> 5; G = (2*r + 30*g + 16) >> 5; B = (2*r + 4*g + 26*b + 16) >> 5 */
-    ro = ((r << 5) - (r << 2) + (g << 2) + 16) >> 5;
-    go = ((r << 1) + (g << 5) - (g << 1) + 16) >> 5;
-    bo = ((r << 1) + (g << 2) + (b << 5) - (b << 2) - (b << 1) + 16) >> 5;
-    return (u16)(sEncDS[ro] | (sEncDS[go] << 5) | (sEncDS[bo] << 10));
+    if (ring_colorProfile == RING_COLOR_GBP)
+        return ring_colorLutGBP;
+    if (ring_colorProfile == RING_COLOR_DS)
+        return ring_colorLutDS;
+    return 0;
 }
 
 u16 ring_mapColor(u16 rgb555)
 {
-    if (ring_colorProfile == RING_COLOR_GBP)
-        return mapGBP(rgb555);
-    if (ring_colorProfile == RING_COLOR_DS)
-        return mapDS(rgb555);
-    return rgb555;
+    const u16* lut = activeLut();
+    return lut ? lut[rgb555 & 0x7FFFu] : rgb555;
 }
 
 void ring_transformPalette(const u16* src, u16* dst, u32 count)
 {
+    const u16* lut = activeLut();
     u32 i;
-    if (ring_colorProfile == RING_COLOR_GBP)
-    {
-        for (i = 0; i < count; i++) dst[i] = mapGBP(src[i]);
-    }
-    else if (ring_colorProfile == RING_COLOR_DS)
-    {
-        for (i = 0; i < count; i++) dst[i] = mapDS(src[i]);
-    }
-    else
+    if (!lut)
     {
         CpuFastCopy(src, dst, count * sizeof(u16));
+        return;
     }
+    for (i = 0; i < count; i++)
+        dst[i] = lut[src[i] & 0x7FFFu];
 }
 
-static u16 sHwPalette[512];
+extern u32 ring_prevSrcPalette[256];
+static u32 sHwPalette32[256];
 static bool8 sHwPaletteReady;
+static bool8 sPrevPaletteValid;
+
+static void updateHwPalette(const u16* src, u32 bytes)
+{
+    const u16* lut = activeLut();
+    const u32* src32 = (const u32*)src;
+    u32 words = bytes >> 2;
+    u32 i;
+    if (!lut)
+        return;
+    if (!sPrevPaletteValid)
+    {
+        for (i = 0; i < words; i++)
+        {
+            u32 w = src32[i];
+            ring_prevSrcPalette[i] = w;
+            sHwPalette32[i] = (u32)lut[w & 0x7FFFu] | ((u32)lut[(w >> 16) & 0x7FFFu] << 16);
+        }
+        sPrevPaletteValid = TRUE;
+        return;
+    }
+    for (i = 0; i < words; i++)
+    {
+        u32 w = src32[i];
+        if (w != ring_prevSrcPalette[i])
+        {
+            ring_prevSrcPalette[i] = w;
+            sHwPalette32[i] = (u32)lut[w & 0x7FFFu] | ((u32)lut[(w >> 16) & 0x7FFFu] << 16);
+        }
+    }
+}
 
 void ring_preparePaletteHw(const u16* src, u32 bytes)
 {
@@ -212,7 +165,7 @@ void ring_preparePaletteHw(const u16* src, u32 bytes)
         sHwPaletteReady = FALSE;
         return;
     }
-    ring_transformPalette(src, sHwPalette, bytes >> 1);
+    updateHwPalette(src, bytes);
     sHwPaletteReady = TRUE;
 }
 
@@ -224,8 +177,8 @@ void ring_copyPaletteToHw(const u16* src, u32 bytes)
         return;
     }
     if (!sHwPaletteReady)
-        ring_transformPalette(src, sHwPalette, bytes >> 1);
-    DmaCopy16(0, sHwPalette, PLTT, bytes);
+        updateHwPalette(src, bytes);
+    DmaCopy16(0, sHwPalette32, PLTT, bytes);
     sHwPaletteReady = FALSE;
 }
 #endif

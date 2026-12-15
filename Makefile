@@ -54,9 +54,9 @@ endif
 CPPFLAGS += -DMKSC_RING_FAST_MIXER=1
 ASFLAGS += --defsym MKSC_RING_FAST_MIXER=1
 ifeq ($(RING_MUSIC_RESTORE),1)
-RING_AUDIO_FREQ ?= 21024
-ifeq ($(filter $(RING_AUDIO_FREQ),10512 15768 18157 21024),)
-$(error RING_AUDIO_FREQ must be 10512, 15768, 18157, or 21024)
+RING_AUDIO_FREQ ?= 13379
+ifeq ($(filter $(RING_AUDIO_FREQ),10512 13379 15768 18157 21024),)
+$(error RING_AUDIO_FREQ must be 10512, 13379, 15768, 18157, or 21024)
 endif
 CPPFLAGS += -DMKSC_RING_MUSIC_RESTORE=1 -DMKSC_RING_AUDIO_FREQ=$(RING_AUDIO_FREQ)
 ASFLAGS += --defsym MKSC_RING_MUSIC_RESTORE=1
@@ -163,7 +163,7 @@ ifeq ($(RING),1)
 RING_FAST_MODE := -mthumb
 RING_FAST_OPT := -O3
 $(C_BUILDDIR)/ringLink.o: RING_FAST_OPT := -O2
-$(C_BUILDDIR)/ringTarget.O3.o $(C_BUILDDIR)/ringColor.o $(C_BUILDDIR)/ringSoundControl.O3.o: RING_FAST_MODE := -marm
+$(C_BUILDDIR)/ringTarget.O3.o $(C_BUILDDIR)/ringSoundControl.O3.o: RING_FAST_MODE := -marm
 # Ring renderer/target hot paths use the optimizing toolchain.
 # The clean matching build continues to use agbcc and its native byte layout.
 $(C_BUILDDIR)/ringLink.o $(C_BUILDDIR)/ringColor.o $(C_BUILDDIR)/ringSave.o $(C_BUILDDIR)/ringSettings.o $(C_BUILDDIR)/ringOptions.o $(C_BUILDDIR)/ringTimeTrial.o $(C_BUILDDIR)/ringBattleAi.o $(C_BUILDDIR)/ringGhostArchive.o $(C_BUILDDIR)/ringMirror.o $(C_BUILDDIR)/ringSinglePak.o $(C_BUILDDIR)/ringTarget.O3.o $(C_BUILDDIR)/ringProjection.O3.o $(C_BUILDDIR)/ringSoundControl.O3.o $(C_BUILDDIR)/ringIdentity.O3.o $(C_BUILDDIR)/ringMap.O3.o $(C_BUILDDIR)/soundQueries.o $(C_BUILDDIR)/collision.o $(C_BUILDDIR)/oam.O3.o : $(C_BUILDDIR)/%.o : $(C_SUBDIR)/%.c Makefile
@@ -206,6 +206,9 @@ $(OBJ_DIR)/ringBootloader.mb: tools/ring/bootloader/crt0.s tools/ring/bootloader
 $(OBJ_DIR)/singlepak-chars.inc: data/characterTiles.bin tools/ring/generate_singlepak_sprites.py
 	python3 tools/ring/generate_singlepak_sprites.py --char-tiles data/characterTiles.bin --output $(OBJ_DIR)
 
+$(OBJ_DIR)/ringColorLutGBP.bin $(OBJ_DIR)/ringColorLutDS.bin: tools/ring/generate_color_luts.py
+	python3 tools/ring/generate_color_luts.py --output-dir $(OBJ_DIR)
+
 $(OBJ_DIR)/singlepakChildPatch.bin: tools/ring/singlepak_child/crt0.s tools/ring/singlepak_child/main.c tools/ring/singlepak_child/link.ld
 	$(BIN_DIR)/./$(PREFIX)as -mcpu=arm7tdmi -o $(OBJ_DIR)/singlepak_child_crt0.o tools/ring/singlepak_child/crt0.s
 	$(BIN_DIR)/./$(PREFIX)gcc -mcpu=arm7tdmi -mthumb -mthumb-interwork -Os -fomit-frame-pointer -fno-jump-tables -ffreestanding -fno-builtin -c tools/ring/singlepak_child/main.c -o $(OBJ_DIR)/singlepak_child_main.o
@@ -217,7 +220,7 @@ $(OBJ_DIR)/singlepakChildStats.bin: tools/ring/singlepak_child/stats.c tools/rin
 	$(BIN_DIR)/./$(PREFIX)ld -T tools/ring/singlepak_child/stats.ld -o $(OBJ_DIR)/singlepakChildStats.elf $(OBJ_DIR)/singlepak_child_stats.o
 	$(OBJCOPY) -O binary $(OBJ_DIR)/singlepakChildStats.elf $@
 
-$(OBJ_DIR)/asm/ringBootloaderData.o: $(OBJ_DIR)/ringBootloader.mb $(OBJ_DIR)/singlepak-chars.inc $(OBJ_DIR)/singlepakChildPatch.bin $(OBJ_DIR)/singlepakChildStats.bin
+$(OBJ_DIR)/asm/ringBootloaderData.o: $(OBJ_DIR)/ringBootloader.mb $(OBJ_DIR)/singlepak-chars.inc $(OBJ_DIR)/singlepakChildPatch.bin $(OBJ_DIR)/singlepakChildStats.bin $(OBJ_DIR)/ringColorLutGBP.bin $(OBJ_DIR)/ringColorLutDS.bin
 
 $(OBJ_DIR)/retro-battle.stamp: baserom.gba tools/ring/restore_battle_assets.py tools/ring/fixtures/snes-battle-restoration.bps tools/ring/restore_sunset_assets.py tools/ring/fixtures/japanese-sunset-art.bps tools/ring/restore_jp_bc2.py tools/ring/fixtures/japanese-bc2-layout.bps
 	python3 tools/ring/restore_battle_assets.py --rom baserom.gba --output $(OBJ_DIR) $(if $(filter japanese,$(RING_SUNSET_ART)),--japanese-sunset) $(if $(filter 1,$(RING_JP_BC2)),--jp-bc2)

@@ -97,9 +97,11 @@ SoundMain_4:
 SoundMain_5:
 	str r5, [sp, 0x8]
 .ifdef MKSC_RING
-	push {r0-r3}
-	bl ring_stereoBeginFrame
-	pop {r0-r3}
+	ldr r2, lt_ring_pcmBufferLeft
+	ldr r1, lt_o_SoundInfo_pcmBuffer
+	adds r1, r0, r1
+	subs r2, r2, r1
+	mov r11, r2
 .endif
 	ldr r6, lt_PCM_DMA_BUF_SIZE
 	ldr r3, lt_SoundMainRAM_Buffer
@@ -112,10 +114,14 @@ lt_SoundMainRAM_Buffer:   .word SoundMainRAM_Buffer + 1
 lt_REG_VCOUNT:            .word REG_VCOUNT
 lt_o_SoundInfo_pcmBuffer: .word o_SoundInfo_pcmBuffer
 lt_PCM_DMA_BUF_SIZE:      .word PCM_DMA_BUF_SIZE
+.ifdef MKSC_RING
+lt_ring_pcmBufferLeft:    .word ring_pcmBufferLeft
+.endif
 	thumb_func_end SoundMain
 
 	thumb_func_start SoundMainRAM
 SoundMainRAM:
+.ifndef MKSC_RING
 	ldrb r3, [r0, o_SoundInfo_reverb]
 	cmp r3, #0
 	beq SoundMainRAM_NoReverb
@@ -141,8 +147,18 @@ SoundMainRAM_Reverb:
 	adr r0, _081DCF36 + 1 @ plus 1 because THUMB
 	bx r0
 	.thumb
+.endif
 SoundMainRAM_NoReverb:
 	movs r0, #0
+.ifdef MKSC_RING
+	mov r1, r8
+	lsrs r1, r1, #0x03
+SoundMainRAM_NoReverb_Loop:
+	stm r5!, {r0}
+	stm r5!, {r0}
+	subs r1, #1
+	bgt SoundMainRAM_NoReverb_Loop
+.else
 	mov r1, r8
 	lsrs r1, r1, #0x03
 	bcc SoundMainRAM_NoReverb_Ok
@@ -159,6 +175,7 @@ SoundMainRAM_NoReverb_Loop:
 	stm r5!, {r0}
 	subs r1, #1
 	bgt SoundMainRAM_NoReverb_Loop
+.endif
 _081DCF36:
 	ldr r4, [sp, #0x18]
 	ldr r0, [r4, o_SoundInfo_divFreq]
@@ -281,6 +298,10 @@ _0805F428:
 	muls r0, r5
 	lsrs r5, r0, 4
 .ifdef MKSC_RING
+	ldr r2, =gRingStereoEnabled
+	ldrb r2, [r2]
+	cmp r2, #0
+	beq _ring_mono_vol
 	ldrb r0, [r4, o_SoundChannel_rightVolume]
 	muls r0, r5
 	lsrs r0, r0, #0x08
@@ -289,6 +310,29 @@ _0805F428:
 	muls r1, r5
 	lsrs r1, r1, #0x08
 	strb r1, [r4, o_SoundChannel_el]
+	cmp r0, r1
+	bne _ring_defer_p2
+	b _ring_check_fix
+_ring_mono_vol:
+	ldrb r0, [r4, o_SoundChannel_rightVolume]
+	ldrb r1, [r4, o_SoundChannel_leftVolume]
+	adds r0, r0, r1
+	muls r0, r5
+	lsrs r0, r0, #0x09
+	strb r0, [r4, o_SoundChannel_er]
+	strb r0, [r4, o_SoundChannel_el]
+_ring_check_fix:
+	ldrb r0, [r4, o_SoundChannel_type]
+	movs r1, #8
+	tst r0, r1
+	beq _ring_setup_loop
+_ring_defer_p2:
+	mov r0, r11
+	movs r1, #1
+	orrs r0, r1
+	mov r11, r0
+	b _0805F600
+_ring_setup_loop:
 .else
 	ldrb r0, [r4, o_SoundChannel_rightVolume]
 	ldrb r1, [r4, o_SoundChannel_leftVolume]
@@ -320,9 +364,59 @@ _081DD044:
 	str r8, [sp]
 	ldrb r10, [r4, o_SoundChannel_er]
 	mov r10, r10, lsl #16
+.ifdef MKSC_RING
+	ldr r0, [sp, #0x14]
+	cmp r0, #0
+	blt _ring_stereo_arm
+	/* Pass 1: pure mono resampled IWRAM loop (zero EWRAM/left overhead) */
+	push {r4,r12}
+	ldr lr, [r4, o_SoundChannel_fw]
+	ldr r1, [r4, o_SoundChannel_freq]
+	mul r4, r12, r1
+	ldrsb r0, [r3]
+5:
+	ldr r6, [r5]
+6:
+	mul r12, r10, r0
+	bic r12, r12, #0xFF0000
+	add r6, r12, r6, ror #8
+	add lr, lr, r4
+	movs r9, lr, lsr #23
+	beq 8f
+	bic lr, lr, #0x3F800000
+	subs r2, r2, r9
+	ble 9f
+7:
+	ldrsb r0, [r3, r9]!
+8:
+	adds r5, r5, #0x40000000
+	bcc 6b
+	str r6, [r5], #4
+	subs r8, r8, #4
+	bgt 5b
+	pop {r4,r12}
+	b _081DD228
+9:
+	ldr r0, [sp, #0x18]
+	cmp r0, #0
+	beq _081DD158
+	ldr r3, [sp, #0x14]
+	rsb r9, r2, #0
+11:
+	adds r2, r0, r2
+	bgt 7b
+	sub r9, r9, r0
+	b 11b
+
+	/* Pass 2: stereo IWRAM mixer (panned or fixed-rate channels) */
+_ring_stereo_arm:
+	ldrb r1, [r4, o_SoundChannel_el]
+	mov r1, r1, lsl #16
+.endif
 	ldrb r0, [r4, o_SoundChannel_type]
 	tst r0, #8
 	beq _081DD19C
+.ifndef MKSC_RING
 _081DD07C:
 	cmp r2, 0x4
 	ble _081DD0EC
@@ -335,31 +429,6 @@ _081DD07C:
 	sub lr, lr, r8
 	ands r2, r2, 0x3
 	moveq r2, 0x4
-.ifdef MKSC_RING_FAST_MIXER
-_081DD0A8:
-	ldr r6, [r5]
-	ldrsb r0, [r3], 0x1
-	mul r1, r10, r0
-	bic r1, r1, 0xFF0000
-	add r6, r1, r6, ror 8
-	ldrsb r0, [r3], 0x1
-	mul r1, r10, r0
-	bic r1, r1, 0xFF0000
-	add r6, r1, r6, ror 8
-	ldrsb r0, [r3], 0x1
-	mul r1, r10, r0
-	bic r1, r1, 0xFF0000
-	add r6, r1, r6, ror 8
-	ldrsb r0, [r3], 0x1
-	mul r1, r10, r0
-	bic r1, r1, 0xFF0000
-	add r6, r1, r6, ror 8
-	str r6, [r5], 0x4
-	subs r8, r8, 0x4
-	bgt _081DD0A8
-	adds r8, r8, lr
-	beq _081DD22C
-.else
 _081DD0A8:
 	ldr r6, [r5]
 _081DD0B0:
@@ -377,19 +446,38 @@ _081DD0B0:
 .endif
 _081DD0EC:
 	ldr r6, [r5]
+.ifdef MKSC_RING
+	ldr r7, [r5, r11]
+.endif
 _081DD0F4:
 	ldrsb r0, [r3], 0x1
+.ifdef MKSC_RING
+	mul r9, r10, r0
+	bic r9, r9, 0xFF0000
+	add r6, r9, r6, ror 8
+	mul r9, r1, r0
+	bic r9, r9, 0xFF0000
+	add r7, r9, r7, ror 8
+.else
 	mul r1, r10, r0
 	bic r1, r1, 0xFF0000
 	add r6, r1, r6, ror 8
+.endif
 	subs r2, r2, 0x1
 	beq _081DD164
 _081DD118:
 	adds r5, r5, 0x40000000
 	bcc _081DD0F4
+.ifdef MKSC_RING
+	str r7, [r5, r11]
+.endif
 	str r6, [r5], 0x4
 	subs r8, r8, 0x4
+.ifdef MKSC_RING
+	bgt _081DD0EC
+.else
 	bgt _081DD07C
+.endif
 	b _081DD22C
 _081DD134:
 	ldr r0, [sp, 0x18]
@@ -418,21 +506,31 @@ _081DD174:
 	rsb r0, r0, 0x3
 	mov r0, r0, lsl 3
 	mov r6, r6, ror r0
+.ifdef MKSC_RING
+	ldr r9, [sp, #0x14]
+	cmp r9, #0
+	movlt r7, r7, ror r0
+	strlt r7, [r5, r11]
+.endif
 	str r6, [r5], 0x4
 	b _081DD234
 .ifdef MKSC_RING_FAST_MIXER
 _081DD19C:
 	push {r4,r12}
 	ldr lr, [r4, o_SoundChannel_fw]
-	ldr r1, [r4, o_SoundChannel_freq]
-	mul r4, r12, r1
+	ldr r9, [r4, o_SoundChannel_freq]
+	mul r4, r12, r9
 	ldrsb r0, [r3]
 _081DD1B4:
 	ldr r6, [r5]
+	ldr r7, [r5, r11]
 _081DD1BC:
 	mul r12, r10, r0
 	bic r12, r12, 0xFF0000
 	add r6, r12, r6, ror 8
+	mul r12, r1, r0
+	bic r12, r12, 0xFF0000
+	add r7, r12, r7, ror 8
 	add lr, lr, r4
 	movs r9, lr, lsr 23
 	beq _081DD208
@@ -444,6 +542,7 @@ _081DD1FC:
 _081DD208:
 	adds r5, r5, 0x40000000
 	bcc _081DD1BC
+	str r7, [r5, r11]
 	str r6, [r5], 0x4
 	subs r8, r8, 0x4
 	bgt _081DD1B4
@@ -501,13 +600,61 @@ _0805F600:
 	subs r0, #0x01
 	ble _0805F60A
 	adds r4, #0x40
+.ifdef MKSC_RING
+	ldr r1, [sp, #0x014]
+	cmp r1, #0
+	blt _ring_p2_chan
+.endif
 	b SoundMainRAM_ChanLoop
+.ifdef MKSC_RING
+_ring_p2_chan:
+	str r0, [sp, #0x004]
+	ldrb r6, [r4, o_SoundChannel_status]
+	movs r0, #0xC7
+	tst r0, r6
+	beq _0805F600
+	ldrb r0, [r4, o_SoundChannel_er]
+	ldrb r1, [r4, o_SoundChannel_el]
+	cmp r0, r1
+	bne _ring_p2_go
+	ldrb r0, [r4, o_SoundChannel_type]
+	movs r1, #8
+	tst r0, r1
+	beq _0805F600
+_ring_p2_go:
+	ldr r3, [r4, o_SoundChannel_wav]
+	b _ring_setup_loop
+.endif
 _0805F60A:
 .ifdef MKSC_RING
-	ldr r0, [sp, #0x018]
-	ldr r1, [sp, #0x008]
-	ldr r3, =ring_stereoFinishFrame
-	bl _0805F61E
+	ldr r1, [sp, #0x014]
+	cmp r1, #0
+	blt _ring_mix_done
+	mov r0, r11
+	movs r2, #1
+	movs r3, r0
+	ands r3, r2
+	bics r0, r2
+	mov r11, r0
+	ldr r5, [sp, #0x008]
+	adds r6, r5, r0
+	mov r7, r8
+	lsrs r7, r7, #0x03
+_ring_cp_loop:
+	ldmia r5!, {r0, r1}
+	stmia r6!, {r0, r1}
+	subs r7, #1
+	bgt _ring_cp_loop
+	cmp r3, #0
+	beq _ring_mix_done
+	movs r0, #0
+	mvns r0, r0
+	str r0, [sp, #0x014]
+	ldr r4, [sp, #0x018]
+	ldrb r0, [r4, o_SoundInfo_maxChans]
+	adds r4, o_SoundInfo_chans
+	b _ring_p2_chan
+_ring_mix_done:
 .endif
 	ldr r0, [sp, #0x018]
 	ldr r3, = ID_NUMBER

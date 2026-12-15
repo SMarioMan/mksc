@@ -57,22 +57,22 @@ def main():
     press(ev, 0, 866, RIGHT)   # Unlock All -> ON
     press(ev, 0, 895, B)       # Save & exit to Title
 
-    # P1: Title -> Multi -> Ring Link (same 120f/100f gaps as P2)
+    # P1: Title -> Multi -> Ring Link (60fps cadence matching test_options.py)
     press(ev, 0, 1120, START)
-    press(ev, 0, 1240, START)
+    press(ev, 0, 1200, START)
+    press(ev, 0, 1270, DOWN)
+    press(ev, 0, 1295, A)
     press(ev, 0, 1340, DOWN)
-    press(ev, 0, 1365, A)
-    press(ev, 0, 1410, DOWN)
-    press(ev, 0, 1430, DOWN)
-    press(ev, 0, 1455, A)
+    press(ev, 0, 1360, DOWN)
+    press(ev, 0, 1385, A)
     # P2: Title -> Multi -> Ring Link
     press(ev, 1, 420, START)
-    press(ev, 1, 540, START)
+    press(ev, 1, 500, START)
+    press(ev, 1, 570, DOWN)
+    press(ev, 1, 595, A)
     press(ev, 1, 640, DOWN)
-    press(ev, 1, 665, A)
-    press(ev, 1, 710, DOWN)
-    press(ev, 1, 730, DOWN)
-    press(ev, 1, 755, A)
+    press(ev, 1, 660, DOWN)
+    press(ev, 1, 685, A)
 
     # P1 starts Ring Link -> VS (default) -> 50cc -> Char -> Special Cup -> Rainbow Road!
     press(ev, 0, 1620, START)

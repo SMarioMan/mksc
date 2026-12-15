@@ -1619,7 +1619,7 @@ static void drawDiscoveryScreen(u32 packets, u32 ffWords, u32 lastTx, u32 lastRx
 
 /* Sample the stock lettering already loaded by title_init. Keeping palette
  * indices preserves its outline, shading, and selected/unselected colors. */
-static u32 titlePixel(const u16* cells, int x, int y)
+u32 ring_titlePixel(const u16* cells, int x, int y)
 {
     const vu8* tiles = (const vu8*)OBJ_VRAM0;
     static const u8 widths[3][4] = {{8,16,32,64},{16,32,32,64},{8,8,16,32}};
@@ -1662,7 +1662,7 @@ void ring_initTitleOption(void)
         for (row = 0; row < 16; row++)
             for (col = 0; col < slices[i][2]; col++)
             {
-                u32 pixel = titlePixel(off_80D8E4C[slices[i][0]], slices[i][1] + col, row - 8);
+                u32 pixel = ring_titlePixel(off_80D8E4C[slices[i][0]], slices[i][1] + col, row - 8);
                 x = slices[i][3] + col;
                 offset = (x / 32) * 128 + (row / 8) * 64 + ((x % 32) / 8) * 16 + (row % 8) * 2 + (x % 8) / 4;
                 if (pixel)
