@@ -5,6 +5,7 @@
 
 /* Stored in normal EWRAM/BSS via ringColor.o; zero IWRAM cost. */
 u8 ring_colorProfile;
+u8 ring_identityPalettePatched;
 
 #include "ringGbpLogo.h"
 
@@ -147,13 +148,34 @@ static void updateHwPalette(const u16* src, u32 bytes)
         sPrevPaletteValid = TRUE;
         return;
     }
-    for (i = 0; i < words; i++)
     {
-        u32 w = src32[i];
-        if (w != ring_prevSrcPalette[i])
+        const u32* s = src32;
+        u32* p = ring_prevSrcPalette;
+        u32* d = sHwPalette32;
+        u32* end = p + (words & ~3u);
+        while (p < end)
         {
-            ring_prevSrcPalette[i] = w;
-            sHwPalette32[i] = (u32)lut[w & 0x7FFFu] | ((u32)lut[(w >> 16) & 0x7FFFu] << 16);
+            u32 s0 = s[0], s1 = s[1], s2 = s[2], s3 = s[3];
+            u32 p0 = p[0], p1 = p[1], p2 = p[2], p3 = p[3];
+            if (((s0 ^ p0) | (s1 ^ p1) | (s2 ^ p2) | (s3 ^ p3)) != 0)
+            {
+                if (s0 != p0) { p[0] = s0; d[0] = (u32)lut[s0 & 0x7FFFu] | ((u32)lut[(s0 >> 16) & 0x7FFFu] << 16); }
+                if (s1 != p1) { p[1] = s1; d[1] = (u32)lut[s1 & 0x7FFFu] | ((u32)lut[(s1 >> 16) & 0x7FFFu] << 16); }
+                if (s2 != p2) { p[2] = s2; d[2] = (u32)lut[s2 & 0x7FFFu] | ((u32)lut[(s2 >> 16) & 0x7FFFu] << 16); }
+                if (s3 != p3) { p[3] = s3; d[3] = (u32)lut[s3 & 0x7FFFu] | ((u32)lut[(s3 >> 16) & 0x7FFFu] << 16); }
+            }
+            s += 4;
+            p += 4;
+            d += 4;
+        }
+        for (i = words & ~3u; i < words; i++)
+        {
+            u32 w = src32[i];
+            if (w != ring_prevSrcPalette[i])
+            {
+                ring_prevSrcPalette[i] = w;
+                sHwPalette32[i] = (u32)lut[w & 0x7FFFu] | ((u32)lut[(w >> 16) & 0x7FFFu] << 16);
+            }
         }
     }
 }

@@ -85,11 +85,19 @@ void MPlayFadeOut(struct MusicPlayerInfo* mplayInfo, u16 speed)
     }
 }
 
+#ifdef MKSC_RING
+extern char ring_SoundMixARM[];
+#endif
+
 void m4aSoundInit(void)
 {
     s32 i;
 
+#ifdef MKSC_RING
+    CpuCopy32((void*)((s32)ring_SoundMixARM & ~1), SoundMainRAM_Buffer, sizeof(SoundMainRAM_Buffer));
+#else
     CpuCopy32((void*)((s32)SoundMainRAM & ~1), SoundMainRAM_Buffer, sizeof(SoundMainRAM_Buffer));
+#endif
 
     SoundInit(&gSoundInfo);
     MPlayExtender(gCgbChans);

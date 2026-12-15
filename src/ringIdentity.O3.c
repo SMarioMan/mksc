@@ -299,9 +299,19 @@ void ring_beginIdentityPublication(void)
 void ring_publishIdentityPalette(void)
 {
     static const u16 colors[8] = {31,992,1023,31775,31744,543,32736,20500};
+    extern u8 ring_identityPalettePatched;
     u32 mask = ring_identityPendingUpload, index, started, elapsed;
     vu16* palette;
-    if (!ring_showRaceIdentity()) { ring_publishNativeMenuPalette(); return; }
+    if (!ring_showRaceIdentity())
+    {
+        if (ring_identityPalettePatched)
+        {
+            ring_identityPalettePatched = 0;
+            pltt_setDirtyFlag(TRUE);
+        }
+        ring_publishNativeMenuPalette();
+        return;
+    }
     started = REG_VCOUNT;
     for (index = 0; mask; index++, mask >>= 1)
         if (mask & 1)
@@ -321,7 +331,7 @@ void ring_publishIdentityPalette(void)
         for (index = 0; index < 8; index++) palette[(index + 1) * 16] = ring_mapColor(colors[index]);
         palette[144] = ring_mapColor(0x7FFF); palette[160] = 0;
     }
-    pltt_setDirtyFlag(TRUE);
+    ring_identityPalettePatched = 1;
     elapsed = REG_VCOUNT;
     if (elapsed < started) elapsed += 228;
     elapsed -= started;

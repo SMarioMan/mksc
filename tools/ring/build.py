@@ -19,7 +19,7 @@ p.add_argument("--music-restoration", action="store_true",
 p.add_argument("--music-restoration-ips", type=Path,
                help="Optional supplied Music Restore IPS: re-import its samples and instruments into data/restored-audio")
 p.add_argument("--audio-freq", type=int, choices=(10512, 13379, 15768, 18157, 21024), default=None,
-               help="Audio mixer output rate when --music-restoration is enabled (default: 13379)")
+               help="Audio mixer output rate when --music-restoration is enabled (default: 21024)")
 p.add_argument("--unlock-all", action="store_true",
                help="Unlock all Special, Extra (SNES), Retro Battle, and Mirror modes by default even on a fresh save")
 p.add_argument("--region", choices=("us", "eu"), default="us",
@@ -30,7 +30,7 @@ a = p.parse_args()
 if a.music_restoration_ips:
     a.music_restoration_ips = a.music_restoration_ips.resolve()
     a.music_restoration = True
-audio_freq = a.audio_freq if a.audio_freq is not None else (13379 if a.music_restoration else 10512)
+audio_freq = a.audio_freq if a.audio_freq is not None else (21024 if a.music_restoration else 10512)
 if a.code_padding < 0 or a.code_padding > 65536 or a.code_padding % 4:
     p.error("Code padding must be a multiple of four from 0 to 65536 bytes")
 root = Path(__file__).resolve().parents[2]

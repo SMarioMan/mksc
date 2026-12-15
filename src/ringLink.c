@@ -2232,13 +2232,22 @@ static const u16 sExtraCursorPalette[14] = {
 };
 void ring_publishNativeMenuPalette(void)
 {
+    static u8 sMenuPalettePatched;
     unsigned color;
-    if (!sRing.enabled || sRing.count <= 4 || !sNativeCharacterMenu || !sNativeMenuExtras->extendedCursorReady) return;
+    if (!sRing.enabled || sRing.count <= 4 || !sNativeCharacterMenu || !sNativeMenuExtras->extendedCursorReady)
+    {
+        if (sMenuPalettePatched)
+        {
+            sMenuPalettePatched = 0;
+            pltt_setDirtyFlag(TRUE);
+        }
+        return;
+    }
     {
         extern u16 ring_mapColor(u16 rgb555);
         for (color = 0; color < 14; color++) ((vu16*)OBJ_PLTT)[(color + 1) * 16] = ring_mapColor(sExtraCursorPalette[color]);
     }
-    pltt_setDirtyFlag(TRUE);
+    sMenuPalettePatched = 1;
 }
 
 /* Reuse the original multipak cursor frames and confirmed-player badges.
