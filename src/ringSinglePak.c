@@ -7,10 +7,22 @@
 extern const u8 ring_bootloader_bin[];
 extern const u8 ring_bootloader_bin_end[];
 
-/* Stock ROM symbols used by the Single-Pak handoff table */
+/* Embedded Single-Pak mbChild EWRAM patch payloads (tools/ring/singlepak_child/) */
+extern const u8 ring_singlePakChildPatch_bin[];
+extern const u8 ring_singlePakChildPatch_bin_end[];
+extern const u8 ring_singlePakChildStats_bin[];
+extern const u8 ring_singlePakChildStats_bin_end[];
+
+/* Stock ROM symbols used by the Single-Pak handoff table & dynamic char bundle */
 extern const void* const gTrackDefTable[];
 extern const u8 courseData_bin[];
+extern const u8 characterTiles_bin[];
 extern const u16 characterPalettes_bin[];
+extern const u32 _080EBF58[8];
+extern const s16 _080EBF78[8][16];
+extern const s16 _080EC078[8][6];
+extern const u16 _080EC0D8[8][16];
+extern const u32 _080EC6DC[8];
 extern u32 sub_80324B4(u32 courseId, void* dst);
 extern u32 sub_8032B94(u32 courseId, void* dst);
 extern int track_getRetroTrack(int index);
@@ -43,10 +55,102 @@ static const u8 sRosterChars[RING_SINGLEPAK_ROSTER_COUNT][4] = {
     { 7, 7, 7, 7 }, /* Stock: 4 Yoshis */
 };
 
+/* 8 x 512-byte mipmap 1 (32x32, 6 angles) + mipmap 2 (16x16, 6 angles) offsets
+ * inside each character's 0x16000-byte bank in data/characterTiles.bin. */
+static const u32 sCharSliceOffsets[8] = {
+    0x11000u, 0x11800u, 0x12200u, 0x13400u,
+    0x13C00u, 0x14000u, 0x14200u, 0x14400u,
+};
+
+typedef struct {
+    u32 baseSpeed;    /* +0:  _080EBF58[ch] */
+    s16 accel[16];    /* +4:  _080EBF78[ch] */
+    s16 surface[6];   /* +36: _080EC078[ch] */
+    u16 handling[16]; /* +48: _080EC0D8[ch] */
+    u32 weight;       /* +80: _080EC6DC[ch] */
+} SinglePakCharStats;
+
 extern const u8* const ring_singlePakRosterSheets[3];
 
-/* Single-Pak scratch buffer (128B = 4 x 16-color palettes) right below 0x02037850 */
-#define SINGLEPAK_PALETTE_SCRATCH ((u16*)0x020377C0)
+static void fillCharStats(SinglePakCharStats* dst, u32 ch)
+{
+    ch &= 7u;
+    dst->baseSpeed = _080EBF58[ch];
+    CpuCopy16(_080EBF78[ch], dst->accel, sizeof(dst->accel));
+    CpuCopy16(_080EC078[ch], dst->surface, sizeof(dst->surface));
+    CpuCopy16(_080EC0D8[ch], dst->handling, sizeof(dst->handling));
+    dst->weight = _080EC6DC[ch];
+}
+
+/* Copy all 4 selected characters' 4 KiB (32x32 + 16x16) slices into dstBase. */
+static void copyCharsTo(const u8* chars, void* dstBase)
+{
+    u32 p, k;
+    for (p = 0; p < 4u; p++)
+    {
+        const u8* charBase = characterTiles_bin + (chars[p] & 7u) * 0x16000u;
+        u8* dstSlice = (u8*)dstBase + p * 0x1000u;
+        for (k = 0; k < 8u; k++)
+            CpuCopy16(charBase + sCharSliceOffsets[k], dstSlice + k * 512u, 512u);
+    }
+}
+
+/* Called on Host (P1) in State 32 (0x02004322, replacing LZ77UnCompVram) right
+ * before race launch to restore P1's 16 KiB OBJ VRAM atlas at 0x06014000.
+ * Reads the final deduplicated characters stored at 0x02000558 (MB_PICKER->selected). */
+static void ringSinglePak_restoreHostKartVram(void)
+{
+    copyCharsTo((const u8*)0x02000558u, (void*)0x06014000u);
+}
+
+/* Host ROM callback invoked via *(fn*)0x02037854 once all players lock in their
+ * distinct characters on the in-session picker. Builds the 16,864-byte Phase 0
+ * bundle at 0x02037900..0x0203BAD3 (fits in one 0x4400-byte Multi-16 bulk phase):
+ *   0x02037900..0x0203B8FF (16 KiB): 4 x 4 KiB uncompressed 32x32+16x16 slices
+ *   0x0203B900..0x0203B97F (128B):   4 x 32-byte authentic character palettes
+ *   0x0203B980..0x0203BACF (336B):   4 x 84-byte authentic character stat blocks
+ *   0x0203BAD0..0x0203BAD3 (4B):     final deduplicated selectedChars[4] */
+static void ringSinglePak_buildCharBundle(const u8* selectedChars, u32 playerCount)
+{
+    u8* dstSel = (u8*)0x02000558u;
+    u32 usedMask = 0;
+    u32 p;
+
+    if (playerCount > 4u) playerCount = 4u;
+
+    /* Enforce strict uniqueness for active players and fill unused slots */
+    for (p = 0; p < 4u; p++)
+    {
+        u32 ch = (p < playerCount) ? (selectedChars[p] & 7u) : 0u;
+        if (usedMask & (1u << ch))
+        {
+            for (ch = 0; ch < 8u; ch++)
+            {
+                if (!(usedMask & (1u << ch))) break;
+            }
+        }
+        usedMask |= 1u << ch;
+        dstSel[p] = (u8)ch;
+    }
+
+    copyCharsTo(dstSel, (void*)0x02037900u);
+    for (p = 0; p < 4u; p++)
+    {
+        u32 ch = dstSel[p];
+        CpuCopy16(characterPalettes_bin + ch * 256u, (u16*)0x0203B900u + p * 16u, 32u);
+        fillCharStats((SinglePakCharStats*)0x0203B980u + p, ch);
+        ((u8*)0x0203BAD0u)[p] = (u8)ch;
+    }
+}
+
+static void patchThumbBl(u32 siteAddr, u32 targetAddr)
+{
+    s32 rel = (s32)(targetAddr & ~1u) - (s32)(siteAddr + 4u);
+    u16 hi = (u16)(0xF000u | (((u32)rel >> 12) & 0x7FFu));
+    u16 lo = (u16)(0xF800u | (((u32)rel >> 1) & 0x7FFu));
+    ((vu16*)siteAddr)[0] = hi;
+    ((vu16*)siteAddr)[1] = lo;
+}
 
 const u8* ringSinglePak_getCupCourses(u32 cup)
 {
@@ -83,7 +187,6 @@ void ringSinglePak_populateHandoff(void)
     u32* previewPtrs = (u32*)0x0203788C;
     u32* overviewPtrs = (u32*)0x0203787C;
     const u8* courses = ringSinglePak_getCupCourses(gSinglePakCup);
-    const u8* chars = ringSinglePak_getRosterChars(gSinglePakRoster);
     u32 rosterIdx = gSinglePakRoster < RING_SINGLEPAK_ROSTER_COUNT ? gSinglePakRoster : 0;
     u32 i;
 
@@ -100,15 +203,12 @@ void ringSinglePak_populateHandoff(void)
         overviewPtrs[i] = (u32)(rec + overviewOff);
     }
 
-    /* Hook course/sky ROM loaders in handoff table */
+    /* Hook course/sky ROM loaders and dynamic character bundle builder in handoff table */
+    *(u32*)0x02037854 = (u32)&ringSinglePak_buildCharBundle;
     *(u32*)0x020378A0 = (u32)&ringSinglePak_loadCourse;
     *(u32*)0x0203789C = (u32)&ringSinglePak_loadSky;
 
-    /* 0x0203786C = LZ77-compressed 16 KiB 4-character atlas (4 x 4 KiB slices at
-     *              0x06014000, tiles 0x200 / 0x280 / 0x300 / 0x380).
-     * 0x02037870 = 4 x 32-byte authentic character palettes at 0x0202A0EC inside
-     *              mbChild.bin (written by ringSinglePak_patchChildEwram after DMA3). */
-    *(u32*)0x0203786C = (u32)ring_singlePakRosterSheets[rosterIdx];
+    *(u32*)0x0203786C = (u32)&ringSinglePak_restoreHostKartVram;
     *(u32*)0x02037870 = 0x0202A0ECu;
 }
 
@@ -121,6 +221,9 @@ void ringSinglePak_copyRosterToStreamBuf(void)
 void ringSinglePak_patchChildEwram(void)
 {
     const u8* chars = ringSinglePak_getRosterChars(gSinglePakRoster);
+    u32 patchSize = (u32)(ring_singlePakChildPatch_bin_end - ring_singlePakChildPatch_bin);
+    u32 statsSize = (u32)(ring_singlePakChildStats_bin_end - ring_singlePakChildStats_bin);
+    const u32* hdr;
     u32 i;
 
     /* 1. Widen skyBuf (0x02037900..0x0203ABFF = 13,056B > max 12,440B sky) and
@@ -131,10 +234,10 @@ void ringSinglePak_patchChildEwram(void)
     if (*(vu32*)0x0200B2D4 == 0x0203A100)
         *(vu32*)0x0200B2D4 = 0x0203AC00;
 
-    /* 2. Write the 4 authentic character palettes (ch * 0x200 bytes in
-     *    characterPalettes_bin) directly into mbChild.bin's embedded 4-palette
-     *    table at 0x0202A0EC (128 bytes) BEFORE MultiBoot transfers 0x02002000
-     *    to P2-P4, so all 4 consoles share authentic character colors! */
+    /* 2. Seed initial 4 character palettes (overwritten per-race by Phase 0
+     *    after all players lock in their characters on the in-session picker).
+     *    NOTE: Do NOT touch 0x02000000..0x02001FFF here — Nintendo's active
+     *    MultiBoot loader lives there until mbChild.bin finishes booting! */
     if (gSinglePakRoster < 2)
     {
         for (i = 0; i < 4; i++)
@@ -180,6 +283,61 @@ void ringSinglePak_patchChildEwram(void)
         *(vu16*)0x02003290 = 0x2503; /* 4 palettes (8..11) */
         *(vu16*)0x0200329E = 0x2020; /* movs r0, #32 (32-byte stride) */
         *(vu16*)0x020032A0 = 0x46C0; /* nop */
+    }
+
+    /* 4. Install Option B In-Session Per-Player Character Picker + Phase 0 dynamic
+     *    bundle streamer + authentic per-player character stats inside mbChild.bin:
+     *    - 0x020373E8..0x020377FF (<= 1048B): picker + Phase 0 unpacker + weight hook
+     *    - 0x02010A58..0x02010B73 (<= 284B):  in-place per-player stat init */
+    if (patchSize <= 0x418u && statsSize <= 0x11Cu)
+    {
+        CpuCopy16(ring_singlePakChildPatch_bin, (void*)0x020373E8u, (patchSize + 1u) & ~1u);
+        CpuCopy16(ring_singlePakChildStats_bin, (void*)0x02010A58u, (statsSize + 1u) & ~1u);
+        hdr = (const u32*)0x020373E8u;
+
+        /* Skip State 28 early course/sky load (now runs after Phase 0 unpacks) */
+        if (*(vu16*)0x02003E1A == 0xF000u && *(vu16*)0x02003E1C == 0xFBADu)
+        {
+            *(vu16*)0x02003E1A = 0x46C0u;
+            *(vu16*)0x02003E1C = 0x46C0u;
+        }
+
+        /* State 30 entry: init picker UI + state (replaces bl 0x2004638) */
+        if (*(vu16*)0x02003F50 == 0xF000u && *(vu16*)0x02003F52 == 0xFB72u)
+            patchThumbBl(0x02003F50u, hdr[0]);
+
+        /* State 31 substate 3 pre-sync: picker input + txBuf + readyFlag gating */
+        if (*(vu16*)0x020040D4 == 0x491Cu)
+        {
+            *(vu16*)0x020040D4 = 0x1C30u; /* adds r0, r6, #0 */
+            patchThumbBl(0x020040D6u, hdr[1]);
+            *(vu16*)0x020040DA = 0xE00Au; /* b 0x020040F2 */
+        }
+
+        /* State 31 substate 3 post-sync: tie-break, draw, Phase 0 bundle/unpack */
+        if (*(vu16*)0x02004118 == 0x4B0Eu)
+        {
+            *(vu16*)0x02004118 = 0x1C30u; /* adds r0, r6, #0 */
+            patchThumbBl(0x0200411Au, hdr[2]);
+            *(vu16*)0x0200411E = 0xE093u; /* b 0x02004248 */
+        }
+
+        /* 3 bulk transfer phases: 0 = CharBundle, 1 = Sky+Course0, 2 = Course1 */
+        if (*(vu16*)0x0200416C == 0x2802u)
+            *(vu16*)0x0200416C = 0x2803u; /* cmp r0, #3 */
+
+        /* State 32 (Host only): call ringSinglePak_restoreHostKartVram via 0x0203786C
+         * (replaces bl LZ77UnCompVram at 0x02004322 with bl _call_via_r0 = 0x0202142C) */
+        if (*(vu16*)0x02004322 == 0xF01Du && *(vu16*)0x02004324 == 0xF86Bu)
+            patchThumbBl(0x02004322u, 0x0202142Cu);
+
+        /* Clamp loading bar at 100% (176 px) instead of wrapping to 0 during 3 phases */
+        if (*(vu16*)0x020045DC == 0x2300u)
+            *(vu16*)0x020045DC = 0x23B0u; /* movs r3, #176 */
+
+        /* Per-player kart weight (driver+0x58) from MB_CHAR_STATS[playerIdx].weight */
+        if (*(vu16*)0x02010BC2 == 0x205Bu && *(vu16*)0x02010BC4 == 0x8010u)
+            patchThumbBl(0x02010BC2u, hdr[3]);
     }
 }
 
