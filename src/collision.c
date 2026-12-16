@@ -29,18 +29,36 @@ static void sortByCheckpoint(Actor** actorList, int actorCount, u8* cpoiStartInd
     int idx;
 #ifdef MKSC_RING
     u8 checkpointKeys[64];
-    for (i = 0; i < actorCount; i++) checkpointKeys[i] = actorList[i]->checkpointId;
-#endif
+    bool32 sorted = TRUE;
+    u8 prevKey = 0;
+    for (i = 0; i < actorCount; i++)
+    {
+        u8 key = actorList[i]->checkpointId;
+        checkpointKeys[i] = key;
+        if (key < prevKey)
+            sorted = FALSE;
+        prevKey = key;
+    }
+    if (!sorted)
+    {
+        for (i = 0; i < actorCount - 1; i++)
+        {
+            idx = firstMinimumCheckpoint(checkpointKeys, i, actorCount);
+            if (idx != i)
+            {
+                int key = checkpointKeys[idx];
+                Actor* tempActor = actorList[idx];
+                checkpointKeys[idx] = checkpointKeys[i];
+                checkpointKeys[i] = key;
+                actorList[idx] = actorList[i];
+                actorList[i] = tempActor;
+            }
+        }
+    }
+#else
     for (i = 0; i < actorCount - 1; i++)
     {
         Actor* tempActor;
-#ifdef MKSC_RING
-        int key;
-        idx = firstMinimumCheckpoint(checkpointKeys, i, actorCount);
-        key = checkpointKeys[idx];
-        checkpointKeys[idx] = checkpointKeys[i];
-        checkpointKeys[i] = key;
-#else
         int checkpointId = actorList[i]->checkpointId;
         idx = i;
         for (j = i + 1; j < actorCount; j++)
@@ -51,20 +69,18 @@ static void sortByCheckpoint(Actor** actorList, int actorCount, u8* cpoiStartInd
                 idx = j;
             }
         }
-#endif
         tempActor = actorList[idx];
         actorList[idx] = actorList[i];
         actorList[i] = tempActor;
     }
+#endif
     j = 0;
     i = 0;
     idx = 0;
     for (; j < actorCount; j++)
     {
 #ifdef MKSC_RING
-        /* The IWRAM checkpoint-index arrays are separate from the actors.
-         * Their writes cannot change this actor's checkpoint. */
-        int checkpoint = actorList[j]->checkpointId;
+        int checkpoint = checkpointKeys[j];
         while (i <= checkpoint)
 #else
         while (i <= actorList[j]->checkpointId)

@@ -27,11 +27,7 @@ static bool32 oam_300218C;
 
 bool32 oam_renderCell(OamCell* cell);
 void oam_renderCellData(const u16* cellData, Vec2s16* position, int scaleX, int scaleY, int rotation, struc_6* a6);
-#ifdef MKSC_RING
-OamCellListEntry* oam_sortCellsByPriority(OamCellListEntry* a1) __attribute__((section(".ring_irq")));
-#else
 OamCellListEntry* oam_sortCellsByPriority(OamCellListEntry* a1);
-#endif
 void oam_init(void);
 void oam_update(void);
 void oam_reset(void);
@@ -111,7 +107,7 @@ static bool32 ring_renderSingleScaledCell(OamCell* cell, BalloonOffsetCache* cac
     if (offset > 511) return -1;
     if (attr1 & 0x1000) { cell->affinePa = -cell->affinePa; cell->affinePb = -cell->affinePb; }
     if (attr1 & 0x2000) { cell->affinePc = -cell->affinePc; cell->affinePd = -cell->affinePd; }
-    if ((attr2 & 1023) >= 0x3E8 && (attr2 & 1023) < 0x3F0 && (attr2 >> 12) < 8)
+    if (((attr2 & 1023) - 0x3E8u) < 8u && (attr2 >> 12) < 8)
     {
         int previous;
         id = attr2 >> 12;
@@ -143,15 +139,22 @@ static bool32 ring_renderSingleScaledCell(OamCell* cell, BalloonOffsetCache* cac
     }
     else
     {
+        int sx = cell->scaleX, sy = cell->scaleY;
         if (x > 255) x = -(x ^ 511);
         x += halfWidth;
         y += halfHeight;
-        x = (attr1 & 511) + ring_spriteDivide(x * 256, cell->scaleX) - x;
-        y = (attr0 & 255) + ring_spriteDivide(y * 256, cell->scaleY) - y;
+        if (!x || ((u32)(x + 1) <= 2u && sx > 256))
+            x = (int)(attr1 & 511) - x;
+        else
+            x = (int)(attr1 & 511) + ring_spriteDivide(x * 256, sx) - x;
+        if (!y || ((u32)(y + 1) <= 2u && sy > 256))
+            y = (int)(attr0 & 255) - y;
+        else
+            y = (int)(attr0 & 255) + ring_spriteDivide(y * 256, sy) - y;
         if (flags == 0x300) { x -= halfWidth; y -= halfHeight; }
         if (cache && id >= 0)
         {
-            cache[id].scaleX = cell->scaleX; cache[id].scaleY = cell->scaleY;
+            cache[id].scaleX = sx; cache[id].scaleY = sy;
             cache[id].x = x; cache[id].y = y;
         }
     }
@@ -184,13 +187,13 @@ static void ring_renderAllCells(void)
     {
         OamCell* cell = &entry->cell;
         const u16* data = cell->cellData;
-        if ((cell->scaleX != 256 || cell->scaleY != 256 || cell->affinePa != 256 || cell->affinePb) &&
-            data[0] == 1 && (data[1] >> 14) < 3)
+        bool32 scaled = (*(u32*)&cell->scaleX != 0x01000100u || *(u32*)&cell->affinePa != 0x00000100u);
+        if (scaled && data[0] == 1 && (data[1] >> 14) < 3)
             /* Queued cells are created only by oam_renderCellData, which
              * initializes their masks to all ones and their bits to zero.
              * Sorting changes links and priority, never these masks. */
             ring_renderSingleScaledCell(cell, cache, TRUE);
-        else if (cell->scaleX == 256 && cell->scaleY == 256 && cell->affinePa == 256 && !cell->affinePb)
+        else if (!scaled)
         {
             int count = *data++, offset = sBufferOffset;
             /* Queued cells have the factory's default masks. Emit flat
@@ -423,20 +426,6 @@ static void oam_renderCellDataGeneral(const u16*, Vec2s16*, int, int, int, struc
 
 void oam_renderCellData(const u16* data, Vec2s16* position, int scaleX, int scaleY, int rotation, struc_6* priority)
 {
-    if (!priority && !rotation && ((!scaleX || !scaleY) || (scaleX == 256 && scaleY == 256)) && ring_active())
-    {
-        int count = *data++, offset = sBufferOffset;
-        while (count-- > 0 && offset <= 511)
-        {
-            u32 attr0 = *data++, attr1 = *data++;
-            *(u32*)&sBuffer[offset] = ((((attr0 + position->y) & 255) | (attr0 & 0xFF00))
-                | ((((attr1 + position->x) & 511) | (attr1 & 0xFE00)) << 16)) & ~0x300;
-            sBuffer[offset + 2] = *data++;
-            offset += 4;
-        }
-        sBufferOffset = offset;
-        return;
-    }
     if (priority && !rotation)
     {
         OamCellListEntry* entry;
@@ -444,7 +433,6 @@ void oam_renderCellData(const u16* data, Vec2s16* position, int scaleX, int scal
         int index = sCellListEntryCount;
         if (index > OAM_CELL_LAST) return;
         entry = index < 32 ? &sCellListEntries[index] : &ring_sOamCells[index - 32];
-        entry->prev = sCellListTail;
         entry->next = 0;
         if (sCellListTail) sCellListTail->next = entry;
         else sCellListHead = entry;
@@ -457,8 +445,11 @@ void oam_renderCellData(const u16* data, Vec2s16* position, int scaleX, int scal
         /* Entries are word-aligned. Pair adjacent halfwords so the GBA
          * spends fewer instructions initializing each queued world sprite. */
         *(u32*)&cell->offsetX = (u16)position->x | ((u32)(u16)position->y << 16);
-        cell->attr01Bits = cell->attr2Bits = 0;
-        cell->attr01Mask = cell->attr2Mask = -1;
+        if (!ring_active() || data[0] != 1)
+        {
+            cell->attr01Bits = cell->attr2Bits = 0;
+            cell->attr01Mask = cell->attr2Mask = -1;
+        }
         {
             extern u8 gRingMirrorMode;
             s16 pa = gRingMirrorMode ? (s16)-scaleX : (s16)scaleX;
@@ -467,6 +458,20 @@ void oam_renderCellData(const u16* data, Vec2s16* position, int scaleX, int scal
         *(u32*)&cell->affinePc = (u32)(u16)scaleY << 16;
         *(u32*)&cell->scaleX = (u16)scaleX | ((u32)(u16)scaleY << 16);
         sCellListEntryCount = index + 1;
+        return;
+    }
+    if (!priority && !rotation && ((!scaleX || !scaleY) || (scaleX == 256 && scaleY == 256)) && ring_active())
+    {
+        int count = *data++, offset = sBufferOffset;
+        while (count-- > 0 && offset <= 511)
+        {
+            u32 attr0 = *data++, attr1 = *data++;
+            *(u32*)&sBuffer[offset] = ((((attr0 + position->y) & 255) | (attr0 & 0xFF00))
+                | ((((attr1 + position->x) & 511) | (attr1 & 0xFE00)) << 16)) & ~0x300;
+            sBuffer[offset + 2] = *data++;
+            offset += 4;
+        }
+        sBufferOffset = offset;
         return;
     }
     oam_renderCellDataGeneral(data, position, scaleX, scaleY, rotation, priority);
@@ -601,6 +606,64 @@ void oam_renderCellData(const u16* cellData, Vec2s16* position, int scaleX, int 
     }
 }
 
+#ifdef MKSC_RING
+static OamCellListEntry* ring_mergeCellLists(OamCellListEntry* left, OamCellListEntry* right)
+    __attribute__((section(".ring_irq"), noinline));
+static OamCellListEntry* ring_mergeCellLists(OamCellListEntry* left, OamCellListEntry* right)
+{
+    OamCellListEntry* head;
+    OamCellListEntry** tail = &head;
+    while (left && right)
+    {
+        if ((left->field8.priority > right->field8.priority) ||
+            ((left->field8.priority == right->field8.priority) && (left->field8.field0 > right->field8.field0)))
+        {
+            *tail = right;
+            tail = &right->next;
+            right = right->next;
+        }
+        else
+        {
+            *tail = left;
+            tail = &left->next;
+            left = left->next;
+        }
+    }
+    *tail = left ? left : right;
+    return head;
+}
+
+OamCellListEntry* oam_sortCellsByPriority(OamCellListEntry* listEntry)
+{
+    OamCellListEntry* pending[8];
+    OamCellListEntry* cur;
+    OamCellListEntry* result;
+    int i;
+    if (!listEntry || !listEntry->next)
+        return listEntry;
+    for (i = 0; i < 8; i++)
+        pending[i] = 0;
+    while (listEntry)
+    {
+        cur = listEntry;
+        listEntry = listEntry->next;
+        cur->next = 0;
+        for (i = 0; i < 7 && pending[i]; i++)
+        {
+            cur = ring_mergeCellLists(pending[i], cur);
+            pending[i] = 0;
+        }
+        pending[i] = cur;
+    }
+    result = 0;
+    for (i = 0; i < 8; i++)
+    {
+        if (pending[i])
+            result = result ? ring_mergeCellLists(pending[i], result) : pending[i];
+    }
+    return result;
+}
+#else
 OamCellListEntry* oam_sortCellsByPriority(OamCellListEntry* listEntry)
 {
     OamCellListEntry* fast;
@@ -664,6 +727,7 @@ OamCellListEntry* oam_sortCellsByPriority(OamCellListEntry* listEntry)
 
     return merged.next;
 }
+#endif
 
 void oam_init(void)
 {

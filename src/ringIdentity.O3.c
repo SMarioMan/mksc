@@ -246,34 +246,45 @@ void ring_prepareIdentityGraphics(void)
     if (!ring_showRaceIdentity()) return;
     oam = oam_ringBuffer(); objects = oam_ringObjectCount();
     wanted = ring_identityWanted();
-    if (ring_identityAllocated == wanted && !ring_identityPendingUpload && !ring_identityPendingRestore && !identityDmaCollision())
+    if (ring_identityAllocated == wanted && !ring_identityPendingUpload && !ring_identityPendingRestore &&
+        (!dmaq_getVBlankDmaQueue()->list.head || !identityDmaCollision()))
     {
         u32 patched[4];
-        for (object = 0; object < 4; object++) ((volatile u32*)patched)[object] = 0;
+        unsigned firstTile = ring_identityFirstTile;
+        ((volatile u32*)patched)[0] = 0;
+        ((volatile u32*)patched)[1] = 0;
+        ((volatile u32*)patched)[2] = 0;
+        ((volatile u32*)patched)[3] = 0;
         for (object = 0; object < objects; object++)
         {
             u16* cell = oam + object * 4;
             u32 attr0 = cell[0], attr2 = cell[2];
+            u32 tile;
             unsigned shape, count;
-            int identity;
             if ((attr0 & 0x300) == 0x200) continue;
-            /* No 4-bpp object spans more than 64 tiles. Most native HUD and
-             * particle sprites therefore cannot reach this high atlas. */
-            if (!(attr0 & 0x2000) && (attr2 & 1023) + 64 <= ring_identityFirstTile) continue;
-            identity = identityIndex(attr2);
-            if (identity >= 0)
+            tile = attr2 & 1023;
+            if (tile >= 512)
             {
-                cell[0] = attr0 | 0x2000;
-                cell[2] = (attr2 & ~1023) | ring_identityTiles[identity];
-                patched[object >> 5] |= 1U << (object & 31);
+                if (tile >= 0x3E0 && (attr2 >> 12) < 8)
+                {
+                    int identity = identityIndex(attr2);
+                    if (identity >= 0)
+                    {
+                        cell[0] = attr0 | 0x2000;
+                        cell[2] = (attr2 & ~1023) | ring_identityTiles[identity];
+                        patched[object >> 5] |= 1U << (object & 31);
+                    }
+                }
                 continue;
             }
-            if ((attr2 & 1023) >= 512) continue;
+            /* No 4-bpp object spans more than 64 tiles. Most native HUD and
+             * particle sprites therefore cannot reach this high atlas. */
+            if (!(attr0 & 0x2000) && tile + 64 <= firstTile) continue;
             shape = attr0 >> 14;
             if (shape >= 3) continue;
             count = widths[shape][cell[1] >> 14] * heights[shape][cell[1] >> 14];
             if (attr0 & 0x2000) { count *= 2; ring_identityNative8bpp++; }
-            if (intersectsResident(attr2 & 1023, count))
+            if (intersectsResident(tile, count))
             {
                 unpatchIdentityObjects(oam, object, patched);
                 prepareIdentityCache(oam, objects, wanted);

@@ -102,6 +102,7 @@ link = link.replace('    /* Discard everything not specifically mentioned above.
         src/camera.o(.ring_irq);
         src/oam.O3.o(.ring_irq);
         src/collision.o(.ring_irq);
+        src/ringColor.o(.ring_irq);
         . = ALIGN(4);
         __ring_irq_end = .;
 

@@ -470,12 +470,8 @@ void ring_serviceAudio(void)
  * requires an early rescue if rendering crosses an additional video frame. */
 void ring_serviceRenderAudio(void)
 {
-    if (ringSettings_activeSharedAudio())
-    {
-        ring_serviceAudio();
-        return;
-    }
-    if (gSceneState.field14 - sLastAudioFrame > 2) ring_mixFrameAudio();
+    if (gSceneState.field14 - sLastAudioFrame > (ringSettings_activeSharedAudio() ? 1u : 2u))
+        ring_mixFrameAudio();
 }
 
 static bool32 results_main(void);
