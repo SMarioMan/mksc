@@ -89,7 +89,7 @@ void ringOptions_initTitleOption(void)
     static const s16 slices[7][4] = {
         { 2, -32, 7, 12 }, /* O from GHOST */
         { 0,   1, 7, 18 }, /* P from PLAYER */
-        { 2, -19, 8, 24 }, /* T from GHOST */
+        { 2, -19, 7, 25 }, /* T from GHOST */
         { 0, -33, 4, 31 }, /* I from SINGLE */
         { 2, -32, 7, 34 }, /* O from GHOST */
         { 0, -30, 8, 40 }, /* N from SINGLE */
@@ -165,20 +165,42 @@ static void optPixel(u16* fb, int x, int y, u8 c)
 
 static void optRect(u16* fb, int x, int y, int w, int h, u8 c)
 {
-    int r, col;
+    int r, col, endX;
     u16 pair = (u16)(c | ((u16)c << 8));
+    u32 quad = (u32)pair | ((u32)pair << 16);
+    if (x < 0) { w += x; x = 0; }
+    endX = x + w;
+    if (endX > 240) endX = 240;
+    if (x >= endX) return;
     for (r = y; r < y + h; r++)
     {
+        u16* rowPtr;
         if ((u32)r >= 160) continue;
+        rowPtr = fb + r * 120;
         col = x;
-        if (col < 0) col = 0;
-        if ((col & 1) && col < x + w) { optPixel(fb, col, r, c); col++; }
-        while (col + 1 < x + w && col + 1 < 240)
+        if (col & 1) { optPixel(fb, col, r, c); col++; }
+        if ((col & 2) && col + 1 < endX)
         {
-            fb[r * 120 + (col >> 1)] = pair;
+            rowPtr[col >> 1] = pair;
             col += 2;
         }
-        if (col < x + w && col < 240) optPixel(fb, col, r, c);
+        if (endX - col >= 16)
+        {
+            u32 bytes = (u32)((endX - col) & ~3);
+            DMA_FILL(3, quad, &rowPtr[col >> 1], bytes, 32);
+            col += (int)bytes;
+        }
+        while (col + 3 < endX)
+        {
+            *(u32*)&rowPtr[col >> 1] = quad;
+            col += 4;
+        }
+        if (col + 1 < endX)
+        {
+            rowPtr[col >> 1] = pair;
+            col += 2;
+        }
+        if (col < endX) optPixel(fb, col, r, c);
     }
 }
 
@@ -192,21 +214,38 @@ static void optFrame(u16* fb, int x, int y, int w, int h, u8 fill, u8 border, u8
     optRect(fb, x + 2, y + 1, w - 4, 1, highlight);
 }
 
+static inline void optRowPixel(u16* rowPtr, int x, u8 c)
+{
+    u16* p = rowPtr + (x >> 1);
+    u16 w = *p;
+    if (x & 1)
+        *p = (u16)((w & 0x00FF) | ((u16)c << 8));
+    else
+        *p = (u16)((w & 0xFF00) | c);
+}
+
 static void optText(u16* fb, int x, int y, const char* s, u8 fg, u8 shadow)
 {
     while (*s)
     {
         int g = optGlyph(*s++);
-        int row, col;
-        for (row = 0; row < 7; row++)
+        int row;
+        if (g != 36 && x >= 0 && x + 6 <= 240 && y >= 0 && y + 8 <= 160)
         {
-            u8 bits = sOptFont[g][row];
-            for (col = 0; col < 5; col++)
+            const u8* glyph = sOptFont[g];
+            u16* rowPtr = fb + y * 120;
+            for (row = 0; row < 7; row++, rowPtr += 120)
             {
-                if (bits & (0x10 >> col))
+                u8 bits = glyph[row];
+                int col;
+                if (!bits) continue;
+                for (col = 0; col < 5; col++)
                 {
-                    if (shadow) optPixel(fb, x + col + 1, y + row + 1, shadow);
-                    optPixel(fb, x + col, y + row, fg);
+                    if (bits & (0x10 >> col))
+                    {
+                        if (shadow) optRowPixel(rowPtr + 120, x + col + 1, shadow);
+                        optRowPixel(rowPtr, x + col, fg);
+                    }
                 }
             }
         }
@@ -572,6 +611,7 @@ bool32 ringOptions_main(void)
     int playingId = SONG_MENU;
     bool32 fastTempo = FALSE;
     bool32 dirty = FALSE;
+    bool32 needsDraw = FALSE;
     int scroll = 0;
 
     ringSettings_ensureInit();
@@ -604,14 +644,21 @@ bool32 ringOptions_main(void)
     while (1)
     {
         u16 trig;
-        optDrawFrame(tab, cursor, scroll, bgmIdx, sfxId, stMode, fastTempo, playingId);
+        if (needsDraw)
+        {
+            optDrawFrame(tab, cursor, scroll, bgmIdx, sfxId, stMode, fastTempo, playingId);
+            needsDraw = FALSE;
+        }
         main_frameProc();
         scroll++;
+        if ((scroll & 3) == 0)
+            needsDraw = TRUE;
         trig = gKeyTriggerBuf[0];
 
         if (trig & (L_BUTTON | R_BUTTON))
         {
             tab ^= 1;
+            needsDraw = TRUE;
             m4aSongNumStart(0x93);
         }
         else if (tab == 0)
@@ -619,11 +666,13 @@ bool32 ringOptions_main(void)
             if (trig & DPAD_UP)
             {
                 cursor = (cursor > 0) ? cursor - 1 : OPT_ROW_COUNT - 1;
+                needsDraw = TRUE;
                 m4aSongNumStart(SONG_141);
             }
             else if (trig & DPAD_DOWN)
             {
                 cursor = (cursor + 1 < OPT_ROW_COUNT) ? cursor + 1 : 0;
+                needsDraw = TRUE;
                 m4aSongNumStart(SONG_141);
             }
             else if (trig & (DPAD_LEFT | DPAD_RIGHT | A_BUTTON))
@@ -631,6 +680,7 @@ bool32 ringOptions_main(void)
                 int dir = (trig & DPAD_LEFT) ? -1 : 1;
                 optToggleRow(cursor, dir);
                 dirty = TRUE;
+                needsDraw = TRUE;
                 m4aSongNumStart(SONG_142);
             }
             else if (trig & B_BUTTON)
@@ -644,11 +694,13 @@ bool32 ringOptions_main(void)
             if (trig & START_BUTTON)
             {
                 stMode ^= 1;
+                needsDraw = TRUE;
                 m4aSongNumStart(SONG_141);
             }
             else if (trig & SELECT_BUTTON)
             {
                 fastTempo = !fastTempo;
+                needsDraw = TRUE;
                 m4aMPlayTempoControl(gMPlayTable[0].info, fastTempo ? 320 : 256);
                 m4aSongNumStart(SONG_141);
             }
@@ -657,28 +709,33 @@ bool32 ringOptions_main(void)
                 if (trig & DPAD_UP)
                 {
                     bgmIdx = (bgmIdx > 0) ? bgmIdx - 1 : BGM_LIST_COUNT - 1;
+                    needsDraw = TRUE;
                     m4aSongNumStart(SONG_141);
                 }
                 else if (trig & DPAD_DOWN)
                 {
                     bgmIdx = (bgmIdx + 1 < BGM_LIST_COUNT) ? bgmIdx + 1 : 0;
+                    needsDraw = TRUE;
                     m4aSongNumStart(SONG_141);
                 }
                 else if (trig & DPAD_LEFT)
                 {
                     bgmIdx -= 5;
                     if (bgmIdx < 0) bgmIdx += BGM_LIST_COUNT;
+                    needsDraw = TRUE;
                     m4aSongNumStart(SONG_141);
                 }
                 else if (trig & DPAD_RIGHT)
                 {
                     bgmIdx += 5;
                     if (bgmIdx >= BGM_LIST_COUNT) bgmIdx -= BGM_LIST_COUNT;
+                    needsDraw = TRUE;
                     m4aSongNumStart(SONG_141);
                 }
                 else if (trig & A_BUTTON)
                 {
                     playingId = sBgmList[bgmIdx].id;
+                    needsDraw = TRUE;
                     m4aMPlayStop(gMPlayTable[0].info);
                     m4aSongNumStart((u16)playingId);
                     m4aMPlayTempoControl(gMPlayTable[0].info, fastTempo ? 320 : 256);
@@ -691,10 +748,10 @@ bool32 ringOptions_main(void)
             }
             else
             {
-                if (trig & DPAD_LEFT) sfxId = (sfxId > 70) ? sfxId - 1 : 402;
-                else if (trig & DPAD_RIGHT) sfxId = (sfxId < 402) ? sfxId + 1 : 70;
-                else if (trig & DPAD_UP) sfxId = (sfxId + 10 <= 402) ? sfxId + 10 : 70;
-                else if (trig & DPAD_DOWN) sfxId = (sfxId - 10 >= 70) ? sfxId - 10 : 402;
+                if (trig & DPAD_LEFT) { sfxId = (sfxId > 70) ? sfxId - 1 : 402; needsDraw = TRUE; }
+                else if (trig & DPAD_RIGHT) { sfxId = (sfxId < 402) ? sfxId + 1 : 70; needsDraw = TRUE; }
+                else if (trig & DPAD_UP) { sfxId = (sfxId + 10 <= 402) ? sfxId + 10 : 70; needsDraw = TRUE; }
+                else if (trig & DPAD_DOWN) { sfxId = (sfxId - 10 >= 70) ? sfxId - 10 : 402; needsDraw = TRUE; }
                 else if (trig & A_BUTTON)
                 {
                     m4aSongNumStart((u16)sfxId);
