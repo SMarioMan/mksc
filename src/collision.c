@@ -8,18 +8,36 @@ extern u8 col_sCpoiStartIndicesPassive[128];
 #ifdef MKSC_RING
 /* No callbacks run during sorting. Cache the immutable checkpoint bytes on
  * the fast system stack instead of chasing two EWRAM pointers per comparison.
- * Swap keys with actors to preserve the native selection sort's tie order. */
-static int firstMinimumCheckpoint(const u8* keys, int first, int count) __attribute__((section(".ring_irq"), target("arm"), noinline));
-static int firstMinimumCheckpoint(const u8* keys, int first, int count)
+ * Run the entire selection-sort loop in ARM IWRAM to avoid per-element ROM->IWRAM
+ * veneer calls while preserving the native selection sort's exact tie order. */
+static void ring_sortCheckpointSelection(u8* keys, Actor** actorList, int count)
+    __attribute__((section(".ring_irq"), target("arm"), noinline));
+static void ring_sortCheckpointSelection(u8* keys, Actor** actorList, int count)
 {
-    int selected = first, lowest = keys[first], cursor;
-    for (cursor = first + 1; cursor < count; cursor++)
-        if (keys[cursor] < lowest)
+    int i;
+    for (i = 0; i < count - 1; i++)
+    {
+        int selected = i;
+        int lowest = keys[i];
+        int cursor;
+        for (cursor = i + 1; cursor < count; cursor++)
         {
-            lowest = keys[cursor];
-            selected = cursor;
+            int k = keys[cursor];
+            if (k < lowest)
+            {
+                lowest = k;
+                selected = cursor;
+            }
         }
-    return selected;
+        if (selected != i)
+        {
+            Actor* tempActor = actorList[selected];
+            keys[selected] = keys[i];
+            keys[i] = (u8)lowest;
+            actorList[selected] = actorList[i];
+            actorList[i] = tempActor;
+        }
+    }
 }
 #endif
 
@@ -40,21 +58,7 @@ static void sortByCheckpoint(Actor** actorList, int actorCount, u8* cpoiStartInd
         prevKey = key;
     }
     if (!sorted)
-    {
-        for (i = 0; i < actorCount - 1; i++)
-        {
-            idx = firstMinimumCheckpoint(checkpointKeys, i, actorCount);
-            if (idx != i)
-            {
-                int key = checkpointKeys[idx];
-                Actor* tempActor = actorList[idx];
-                checkpointKeys[idx] = checkpointKeys[i];
-                checkpointKeys[i] = key;
-                actorList[idx] = actorList[i];
-                actorList[i] = tempActor;
-            }
-        }
-    }
+        ring_sortCheckpointSelection(checkpointKeys, actorList, actorCount);
 #else
     for (i = 0; i < actorCount - 1; i++)
     {
@@ -128,6 +132,55 @@ static inline void collide(Actor* actorA, Actor* actorB)
     }
 }
 
+#ifdef MKSC_RING
+/* Hoist actorA's position/size into registers across the inner j-loop.
+ * Reload only if a collision callback actually fires (rare). */
+static bool32 __attribute__((noinline)) collideAfterX(Actor* actorA, Actor* actorB)
+{
+    int size = (actorA->sizeY + actorB->sizeY) << 14;
+    if (math_abs(actorA->posY - actorB->posY) > size)
+        return FALSE;
+
+    size = (actorA->sizeZ + actorB->sizeZ) << 14;
+    if (math_abs(actorA->posZ - actorB->posZ) > size)
+        return FALSE;
+
+    if (somethingField38(actorA, actorB))
+    {
+        if (actorA->collideFunc)
+            actorA->collideFunc(actorA, actorB);
+        if (actorB->collideFunc)
+            actorB->collideFunc(actorB, actorA);
+        return TRUE;
+    }
+    return FALSE;
+}
+
+static void collideRangeCached(Actor* actorA, Actor* const* list, int start, int end)
+{
+    s32 aX = actorA->posX;
+    int aSizeX = actorA->sizeX;
+    Actor* const* p = list + start;
+    Actor* const* endP = list + end;
+    while (p < endP)
+    {
+        Actor* actorB = *p++;
+        s32 dx;
+        if (actorB == actorA)
+            continue;
+        dx = aX - actorB->posX;
+        if (dx < 0) dx = -dx;
+        if (dx > ((aSizeX + actorB->sizeX) << 14))
+            continue;
+        if (collideAfterX(actorA, actorB))
+        {
+            aX = actorA->posX;
+            aSizeX = actorA->sizeX;
+        }
+    }
+}
+#endif
+
 static void collideActiveActiveFast(const CollisionList* colList, u8* cpoiStartIndices, int nrCheckpoints)
 {
     int i, j;
@@ -154,15 +207,26 @@ static void collideActiveActiveFast(const CollisionList* colList, u8* cpoiStartI
             startIdx = i + 1;
         if (startIdx < endIdx)
         {
+#ifdef MKSC_RING
+            collideRangeCached(actorA, colList->activeList, startIdx, endIdx);
+#else
             for (j = startIdx; j < endIdx; j++)
                 collide(actorA, colList->activeList[j]);
+#endif
         }
         else
         {
+#ifdef MKSC_RING
+            if (i + 1 < endIdx)
+                collideRangeCached(actorA, colList->activeList, i + 1, endIdx);
+            if (startIdx < colList->activeCount)
+                collideRangeCached(actorA, colList->activeList, startIdx, colList->activeCount);
+#else
             for (j = i + 1; j < endIdx; j++)
                 collide(actorA, colList->activeList[j]);
             for (j = startIdx; j < colList->activeCount; j++)
                 collide(actorA, colList->activeList[j]);
+#endif
         }
     }
 }
@@ -206,17 +270,28 @@ static void collideActivePassiveFast(const CollisionList* colList, u8* cpoiStart
         endIdx = cpoiStartIndices[endCpoi];
         if (startIdx < endIdx)
         {
+#ifdef MKSC_RING
+            collideRangeCached(actorA, colList->passiveList, startIdx, endIdx);
+#else
             for (j = startIdx; j < endIdx; j++)
                 collide(actorA, colList->passiveList[j]);
+#endif
         }
         else
         {
+#ifdef MKSC_RING
+            if (endIdx > 0)
+                collideRangeCached(actorA, colList->passiveList, 0, endIdx);
+            if (startIdx < colList->passiveCount)
+                collideRangeCached(actorA, colList->passiveList, startIdx, colList->passiveCount);
+#else
             for (j = 0; j < endIdx; j++)
                 collide(actorA, colList->passiveList[j]);
 
             actorA2 = actorA;
             for (j = startIdx; j < colList->passiveCount; j++)
                 collide(actorA2, colList->passiveList[j]);
+#endif
         }
     }
 }

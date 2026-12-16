@@ -137,25 +137,40 @@ static inline void main_publishGraphics(void)
 static bool32 main_ringPublicationFits(u32 line)
 {
     DmaQueueEntry* entry = (DmaQueueEntry*)dmaq_getVBlankDmaQueue()->list.head;
-    u32 cycles = 8000 + ring_identityPublicationCost();
+    u32 cycles = 6000 + ring_identityPublicationCost();
     /* The display client replaces streamed perspective tiles with its
      * complete overview and marker atlas after the native DMA queue. */
     if (ring_isMapDisplay()) cycles += 20480;
-    /* Conservative DMA cost plus chunk setup. Leave eight complete scanlines
-     * for the native callback/IRQ tail. Large texture uploads keep an early
-     * deadline; small Battle updates can use more of the blanking interval. */
+    /* Conservative DMA3 cost (~2 cycles/byte) plus chunk setup, leaving seven
+     * scanlines for the native callback/IRQ tail (221..227) so gfxOverruns==0. */
     while (entry)
     {
         u32 count = entry->config & 0xFFFF;
         u32 bytes;
         if (!count) return FALSE;
         bytes = count << ((entry->config & (DMA_32BIT << 16)) ? 2 : 1);
-        cycles += bytes * 3 + ((bytes + 2047) >> 11) * 192;
+        cycles += bytes * 2 + ((bytes + 2047) >> 11) * 160;
         entry = (DmaQueueEntry*)entry->link.next;
     }
     line = REG_VCOUNT;
-    return line >= 160 && line < 220 && cycles < (220 - line) * 1232;
+    return line >= 160 && line < 221 && cycles < (221 - line) * 1232;
 }
+
+#ifdef MKSC_RING
+extern void ring_runWithSerialIrq(void (*fn)(void));
+static void main_publishAndVBlankHelper(void)
+{
+    main_publishGraphics();
+    ring_graphicsPublished();
+    if (gSceneState.vBlankFunc)
+        gSceneState.vBlankFunc();
+}
+static void main_vblankFuncHelper(void)
+{
+    if (gSceneState.vBlankFunc)
+        gSceneState.vBlankFunc();
+}
+#endif
 
 bool32 main_tryPublishRingGraphics(void)
 {
@@ -165,13 +180,20 @@ bool32 main_tryPublishRingGraphics(void)
     /* Rendering can finish just after the VBlank IRQ rejected an incomplete
      * buffer. Publish in the same blanking interval when enough time remains,
      * rather than discard an entire game tick waiting for the next IRQ. */
-    if ((REG_IE & IRQ_MASK_VBLANK) && REG_VCOUNT >= 160 && REG_VCOUNT <= 212 &&
+    if ((REG_IE & IRQ_MASK_VBLANK) && REG_VCOUNT >= 160 && REG_VCOUNT <= 214 &&
         ring_canPublishLateGraphics() && main_ringPublicationFits(REG_VCOUNT))
     {
+        u16 savedIe = REG_IE;
         DmaStop(0);
+        /* Keep SIO and Timer 2 IRQs active while DMA/palette publication and
+         * vBlankFunc run so slaves never miss link packets during late publish. */
+        REG_IE = savedIe & (IRQ_MASK_SIO | IRQ_MASK_TIMER2);
+        REG_IME = ime;
         main_publishGraphics();
         ring_graphicsPublished();
         if (gSceneState.vBlankFunc) gSceneState.vBlankFunc();
+        REG_IME = 0;
+        REG_IE = savedIe;
         if (REG_VCOUNT < 160) ring_graphicsOverruns++;
         published = TRUE;
     }
@@ -195,20 +217,34 @@ void main_vblankHandler(void)
 #endif
     DmaStop(0);
 #ifdef MKSC_RING
-    /* Forwarding must not be interrupted by bulk graphics DMA. The frame's
-     * normal VBlank publishes graphics before entering the input barrier. */
+    /* Forwarding must not be interrupted by bulk graphics DMA or vBlankFunc.
+     * Allow SIO and Timer 2 IRQs to preempt them when Ring is active. */
     if (ring_canPublishGraphics())
-#endif
+    {
+        if (ring_active())
+            ring_runWithSerialIrq(main_publishAndVBlankHelper);
+        else
+        {
+            main_publishGraphics();
+            ring_graphicsPublished();
+            if (sceneState->vBlankFunc)
+                sceneState->vBlankFunc();
+        }
+    }
+    else if (sceneState->vBlankFunc)
+    {
+        if (ring_active())
+            ring_runWithSerialIrq(main_vblankFuncHelper);
+        else
+            sceneState->vBlankFunc();
+    }
+#else
     {
         main_publishGraphics();
-#ifdef MKSC_RING
-        ring_graphicsPublished();
-#endif
     }
-    /* The native callback rearms the horizon VCOUNT interrupt every video
-     * frame. Deferring OAM/VRAM publication must not leave it disabled. */
     if (sceneState->vBlankFunc)
         sceneState->vBlankFunc();
+#endif
     sio2_vblank();
     sceneState->field14++;
     main_setVBlankCheckFlag();

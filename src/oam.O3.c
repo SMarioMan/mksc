@@ -114,7 +114,7 @@ typedef struct
 
 /* Most scaled game objects contain one sprite. Avoid the general renderer's
  * repeated buffer/mask loads while retaining its native coordinate rounding. */
-static bool32 ring_renderSingleScaledCell(OamCell* cell, BalloonOffsetCache* cache, bool32 defaultMasks)
+static inline bool32 ring_renderSingleScaledCell(OamCell* cell, BalloonOffsetCache* cache, bool32 defaultMasks)
 {
     const u16* data = cell->cellData + 1;
     u32 attr0 = data[0], attr1 = data[1], attr2 = data[2];
@@ -292,6 +292,33 @@ static void ring_renderAllCells(void)
     u32 i;
     for (i = 0; i < 8; i++) { cache[i].scaleX = 0; cache[i].scaleY = 0; }
     if (ring_active()) ring_serviceRenderAudio();
+    if (!gRingSubpixelEnabled)
+    {
+        while (entry)
+        {
+            OamCell* cell = &entry->cell;
+            const u16* data = cell->cellData;
+            bool32 scaled = (*(u32*)&cell->scaleX != 0x01000100u || *(u32*)&cell->affinePa != 0x00000100u);
+            if (scaled && data[0] == 1 && (data[1] >> 14) < 3)
+                ring_renderSingleScaledCell(cell, cache, TRUE);
+            else if (!scaled)
+            {
+                int count = *data++, offset = sBufferOffset;
+                while (count-- > 0 && offset <= 511)
+                {
+                    u32 attr0 = *data++, attr1 = *data++;
+                    *(u32*)&sBuffer[offset] = ((((attr0 + cell->offsetY) & 255) | (attr0 & 0xFF00)) |
+                        ((((attr1 + cell->offsetX) & 511) | (attr1 & 0xFE00)) << 16)) & ~0x300;
+                    sBuffer[offset + 2] = *data++;
+                    offset += 4;
+                }
+                sBufferOffset = offset;
+            }
+            else oam_renderCell(cell);
+            entry = entry->next;
+        }
+        return;
+    }
     while (entry)
     {
         OamCell* cell = &entry->cell;
@@ -319,8 +346,7 @@ static void ring_renderAllCells(void)
             sBufferOffset = offset;
         }
         else oam_renderCell(cell);
-        if (gRingSubpixelEnabled)
-            ring_applyCellSubpixel(cell, (u16)(u32)entry->prev, startOffset, sBufferOffset);
+        ring_applyCellSubpixel(cell, (u16)(u32)entry->prev, startOffset, sBufferOffset);
         entry = entry->next;
     }
 }
@@ -935,11 +961,14 @@ void oam_dmaCopyToHw(void)
 {
     if (!sCopyDisabled)
     {
-        DmaCopy32(0, sBuffer, (void*)OAM, sizeof(sBuffer));
 #ifdef MKSC_RING
+        u32 offset;
+        for (offset = 0; offset < sizeof(sBuffer); offset += 256)
+            DmaCopy32(0, (const u8*)sBuffer + offset, (u8*)OAM + offset, 256);
         if (gRingSubpixelEnabled)
         {
-            DmaCopy32(0, sSubpixelBuffer, (void*)0x04FFF800, sizeof(sSubpixelBuffer));
+            for (offset = 0; offset < sizeof(sSubpixelBuffer); offset += 256)
+                DmaCopy32(0, (const u8*)sSubpixelBuffer + offset, (u8*)0x04FFF800 + offset, 256);
             sSubpixelWasActive = 1;
         }
         else if (sSubpixelWasActive)
@@ -947,6 +976,8 @@ void oam_dmaCopyToHw(void)
             DMA_FILL(0, 0, (void*)0x04FFF800, sizeof(sSubpixelBuffer), 32);
             sSubpixelWasActive = 0;
         }
+#else
+        DmaCopy32(0, sBuffer, (void*)OAM, sizeof(sBuffer));
 #endif
     }
 }

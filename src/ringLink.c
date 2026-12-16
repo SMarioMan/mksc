@@ -38,12 +38,12 @@
  * margin for slave SIO IRQ turnaround; a 768-cycle (12-bit) slave resync delay
  * keeps aligned slaves (K=0) inside [0, 1024] and converges any bit offset
  * K=1..31 into the idle gap within at most three shifts. */
-#define RING_TURNAROUND 1024
-#define RING_RESYNC_DELAY 768
+#define RING_TURNAROUND 512
+#define RING_RESYNC_DELAY 384
 #ifdef MKSC_RING_MUSIC_SHARED
-#define RING_IDLE_TURNAROUND (RING_TURNAROUND * 2)
+#define RING_IDLE_TURNAROUND 1536
 #else
-#define RING_IDLE_TURNAROUND (RING_TURNAROUND * 4)
+#define RING_IDLE_TURNAROUND 2048
 #endif
 #define RING_IRQ __attribute__((section(".ring_irq")))
 
@@ -399,8 +399,14 @@ void ring_waitGraphics(void)
     extern bool32 main_tryPublishRingGraphics(void);
     while (sRing.enabled && sGraphicsReady)
     {
+        u32 startFrame;
         if (main_tryPublishRingGraphics()) break;
-        VBlankIntrWait();
+        startFrame = gSceneState.field14;
+        /* Avoid VBlankIntrWait()'s BIOS IME=0 loop, which stalls SIO IRQs on
+         * every non-VBlank wakeup while waiting for graphics publication. */
+        while (sRing.enabled && *(volatile bool32*)&sGraphicsReady &&
+               *(volatile u32*)&gSceneState.field14 == startFrame)
+            ;
         /* Start the input train before mixing the newly published frame.
          * Timer 2 can then clock it while SoundMain runs in the main thread. */
         if (sGraphicsReady) ring_serviceAudio();
@@ -470,7 +476,8 @@ void ring_serviceAudio(void)
  * requires an early rescue if rendering crosses an additional video frame. */
 void ring_serviceRenderAudio(void)
 {
-    if (gSceneState.field14 - sLastAudioFrame > (ringSettings_activeSharedAudio() ? 1u : 2u))
+    u32 diff = gSceneState.field14 - sLastAudioFrame;
+    if (diff > 1u && (diff > 2u || ringSettings_activeSharedAudio()))
         ring_mixFrameAudio();
 }
 
@@ -828,6 +835,7 @@ static void ring_serviceRetries(void)
         for (i = 0; i < sRing.count; i++)
             enqueue(packet(READY, i, sRing.sequence, sRing.staged[i]));
         enqueue(packet(COMMIT, 0, sRing.sequence, 0));
+        sRing.commitPacket = sRing.packets;
     }
 }
 
@@ -845,7 +853,6 @@ static void RING_IRQ ring_serialHandler(void)
     /* Idle polling clocks have no packet to decode. Avoid the decoder's
      * register saves while peers are still rendering or mixing audio. */
     if (word) receive(word);
-    if (!(sRing.packets & 15)) ring_serviceRetries();
     if (sRing.failed) return;
     if (!sRing.owner)
     {
@@ -853,6 +860,7 @@ static void RING_IRQ ring_serialHandler(void)
         {
             ring_diag.resyncPending = FALSE;
             delay = RING_RESYNC_DELAY;
+            if (!(sRing.packets & 15)) ring_serviceRetries();
         }
         else
         {
@@ -860,18 +868,28 @@ static void RING_IRQ ring_serialHandler(void)
             RING_DATA = dequeue();
             sRing.inFlight = TRUE;
             REG_SIOCNT = control | RING_START;
+            if (!(sRing.packets & 15)) ring_serviceRetries();
             return;
         }
     }
-    else if (!sRing.complete)
+    else
     {
-        delay = RING_TURNAROUND;
-        /* Once our READY has circled, idle clocks only probe peers still
-         * rendering. Avoid flooding their audio/physics with NOP IRQs; keep
-         * full-rate forwarding whenever data or COMMIT is in circulation. */
-        if (!word && !sRing.queued && sRing.count >= 5 && sRing.inGame &&
-            sTickEpochStarted && sRing.ownReturned && !sRing.frameStarted)
-            delay = RING_IDLE_TURNAROUND;
+        if (!(sRing.packets & 15) ||
+            (sRing.frameStarted && !sRing.complete &&
+             sRing.packets - sRing.commitPacket == sRing.count + 2))
+            ring_serviceRetries();
+        if (sRing.failed) return;
+        if (!sRing.complete)
+        {
+            delay = RING_TURNAROUND;
+            /* Once our READY has circled, idle clocks only probe peers still
+             * rendering. Avoid flooding their audio/physics with NOP IRQs; keep
+             * full-rate forwarding whenever data or COMMIT is in circulation. */
+            if (!word && !sRing.queued && sRing.count >= 5 && sRing.inGame &&
+                sTickEpochStarted && sRing.ownReturned && !sRing.frameStarted &&
+                REG_VCOUNT < 160)
+                delay = RING_IDLE_TURNAROUND;
+        }
     }
     if (delay)
     {
@@ -904,17 +922,10 @@ static void RING_IRQ ring_timerHandler(void)
 
 static void waitForLinkInterrupt(void)
 {
-    /* Serial and VBlank IRQs wake HALT even with IME masked. Check and sleep
-     * atomically so a COMMIT between the check and HALT cannot strand a peer.
-     * The clock owner can sleep too: an active transfer completes through
-     * SIO, and its forwarding turnaround is driven by the Timer 2 IRQ.
-     * Use BIOS Halt (SWI 2) because REG_HALTCNT (0x04000301) is BIOS-protected
-     * on real GBA hardware and when running with a real GBA BIOS. */
-    REG_IME = 0;
-    if (sRing.enabled && !sRing.complete && !sRing.failed &&
-        (sRing.inFlight || (REG_TM2CNT_H & 0x80)))
-        __asm__ volatile("swi 2" ::: "r0", "r1", "r2", "r3", "memory");
-    REG_IME = 1;
+    /* Keep REG_IME=1 while waiting in the exchange barrier. Entering BIOS Halt
+     * (SWI 2) with REG_IME=0 adds SWI-exit latency before intr_main dispatches
+     * SIO, causing slaves to miss back-to-back 512-cycle ring shifts. */
+    (void)0;
 }
 
 u16* ring_peerWords(Sio2State* nativeState)

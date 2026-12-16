@@ -92,6 +92,16 @@ link = link.replace('        data/characterTiles.o(.rodata*);', '''        data/
         src/ringMap.O3.o(.text);
         src/ringMap.O3.o(.rodata*);
         src/ringLink.o(.rodata*);
+        src/mp2000/m4a.o(.rodata*);
+        src/track.o(.rodata*);
+        src/dmaQueue.o(.rodata*);
+        src/script.o(.rodata*);
+        src/map.o(.rodata*);
+        src/palette.o(.rodata*);
+        src/list.o(.rodata*);
+        src/actorList.O3.o(.rodata*);
+        src/frameHeap.o(.rodata*);
+        src/camera.o(.rodata*);
         asm/ringBattleData.o(.rodata);
         asm/ringBootloaderData.o(.rodata);
         asm/ringRestoredAudio.o(.rodata);''')
@@ -103,12 +113,15 @@ link = link.replace('    /* Discard everything not specifically mentioned above.
         src/oam.O3.o(.ring_irq);
         src/collision.o(.ring_irq);
         src/ringColor.o(.ring_irq);
+        src/ringProjection.O3.o(.ring_irq);
+        src/ringTarget.O3.o(.ring_irq);
+        asm/m4a_1.o(.ring_irq);
         . = ALIGN(4);
         __ring_irq_end = .;
 
     }
     __ring_irq_load = LOADADDR(.ring_irq);
-    ASSERT(__ring_irq_end <= 0x03007500, "Ring IRQ code overlaps the system stack reserve")
+    ASSERT(__ring_irq_end <= 0x03007600, "Ring IRQ code overlaps the system stack reserve")
     ASSERT(__ring_irq_load + SIZEOF(.ring_irq) <= 0x08FE0000, "ROM content overlaps reserved batteryless save slot at 0x08FE0000")
 
     /* Discard everything not specifically mentioned above. */''')

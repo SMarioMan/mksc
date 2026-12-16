@@ -128,7 +128,41 @@ ring_spriteDivide:
     .ltorg
 .size ring_spriteDivide, .-ring_spriteDivide
 
-/* High 32 bits of unsigned 32x32 product in 0-waitstate ARM IWRAM. */
+/* Compute both projected screen coordinates (px, py) in 0-waitstate ARM IWRAM
+ * and return packed (u16)(s16)px | ((u32)(u16)(s16)py << 16). */
+.align 2
+.global ring_projectDivPair
+.type ring_projectDivPair, %function
+ring_projectDivPair:
+    push {r4, r5, lr}
+    mov r4, r1
+    bl .Lproj_div
+    mov r1, r0
+    mov r0, r4
+    mov r4, r1
+    bl .Lproj_div
+    mov r4, r4, lsl #16
+    mov r4, r4, lsr #16
+    orr r0, r4, r0, lsl #16
+    pop {r4, r5, lr}
+    bx lr
+.Lproj_div:
+    movs r1, r0
+    rsbmi r1, r1, #0
+    umull r5, ip, r1, r3
+    mul r5, ip, r2
+    sub r1, r1, r5
+    cmp r1, r2
+    addhs ip, ip, #1
+    cmp r0, #0
+    rsblt r0, ip, #0
+    movge r0, ip
+    bx lr
+.size ring_projectDivPair, .-ring_projectDivPair
+
+/* High 32 bits of unsigned 32x32 product (used by subpixel path). */
+.text
+.arm
 .align 2
 .global ring_umul3232H32
 .type ring_umul3232H32, %function
@@ -137,5 +171,32 @@ ring_umul3232H32:
     mov r0, r3
     bx lr
 .size ring_umul3232H32, .-ring_umul3232H32
+
+/* Run a VBlank graphics-publication callback in SYS mode with ONLY SIO (0x80)
+ * and Timer 2 (0x20) IRQs enabled so slaves never miss link packets during DMA. */
+.align 2
+.global ring_runWithSerialIrq
+.type ring_runWithSerialIrq, %function
+ring_runWithSerialIrq:
+    push {r4, r5, lr}
+    mrs r4, spsr
+    ldr r5, =0x04000200
+    ldrh r3, [r5]
+    push {r3, r4}
+    and r3, r3, #0xA0
+    strh r3, [r5]
+    msr cpsr_c, #0x1F
+    push {r0, lr}
+    mov lr, pc
+    bx r0
+    pop {r0, lr}
+    msr cpsr_c, #0x92
+    pop {r3, r4}
+    strh r3, [r5]
+    msr spsr_cxsf, r4
+    pop {r4, r5, lr}
+    bx lr
+    .ltorg
+.size ring_runWithSerialIrq, .-ring_runWithSerialIrq
 .thumb
 .text

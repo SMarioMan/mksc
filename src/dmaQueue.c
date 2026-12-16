@@ -34,7 +34,11 @@ void dmaq_process(DmaQueue* queue)
             dstMode = entry->config & 0x600000;
             do
             {
+#ifdef MKSC_RING
+                size = left > 256 ? 256 : left;
+#else
                 size = left > 2048 ? 2048 : left;
+#endif
                 dmaRegs[0] = (u32)src;
                 dmaRegs[1] = (u32)dst;
                 dmaRegs[2] = entry->config & 0xFFFF0000 | ((size >> shift) & 0xFFFF);

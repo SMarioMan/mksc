@@ -62,7 +62,7 @@ int main(void) {
     for (;;) {}
 }
 ''')
-(a.results / 'div.s').write_text('.include "asm/macros.inc"\n.syntax unified\n.text\nthumb_func_start Div\nDiv:\n swi 6\n bx lr\nthumb_func_start umul3232H32\numul3232H32:\n.global ring_umul3232H32\n.thumb_func\n.type ring_umul3232H32, %function\nring_umul3232H32:\n adr r2, highMultiply\n bx r2\n.align 2\n.arm\nhighMultiply:\n umull r2,r3,r0,r1\n mov r0,r3\n bx lr\n')
+(a.results / 'div.s').write_text('.include "asm/macros.inc"\n.syntax unified\n.text\nthumb_func_start Div\nDiv:\n swi 6\n bx lr\nthumb_func_start umul3232H32\numul3232H32:\n.global ring_umul3232H32\n.thumb_func\n.type ring_umul3232H32, %function\nring_umul3232H32:\n adr r2, highMultiply\n bx r2\n.align 2\n.arm\nhighMultiply:\n umull r2,r3,r0,r1\n mov r0,r3\n bx lr\n.align 2\n.global ring_projectDivPair\n.type ring_projectDivPair, %function\nring_projectDivPair:\n push {r4, r5, lr}\n mov r4, r1\n bl .Lproj_div\n mov r1, r0\n mov r0, r4\n mov r4, r1\n bl .Lproj_div\n mov r4, r4, lsl #16\n mov r4, r4, lsr #16\n orr r0, r4, r0, lsl #16\n pop {r4, r5, lr}\n bx lr\n.Lproj_div:\n movs r1, r0\n rsbmi r1, r1, #0\n umull r5, ip, r1, r3\n mul r5, ip, r2\n sub r1, r1, r5\n cmp r1, r2\n addhs ip, ip, #1\n cmp r0, #0\n rsblt r0, ip, #0\n movge r0, ip\n bx lr\n')
 library = subprocess.check_output(['arm-none-eabi-gcc', '-print-libgcc-file-name'], text=True).strip().rsplit('/', 1)[0]
 commands = [
     ['arm-none-eabi-as', '-mcpu=arm7tdmi', '--defsym', 'MKSC_RING=1', '-I', str(root), '-o', str(a.results/'native.o'), str(root/'nonmatching/camProjectActor.s')],

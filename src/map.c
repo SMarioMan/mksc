@@ -34,13 +34,25 @@ void map_copyBuffersToHw(void)
 {
     if (sBufferDirtyMask & MAP_MASK_BUFFER_0)
     {
+#ifdef MKSC_RING
+        u32 offset;
+        for (offset = 0; offset < sizeof(sBuffer[0]); offset += 256)
+            DmaCopy32(0, (const u8*)sBuffer[0] + offset, (u8*)sBufferDestinations[0] + offset, 256);
+#else
         DmaCopy32(0, sBuffer[0], sBufferDestinations[0], sizeof(sBuffer[0]));
+#endif
         sBufferDirtyMask &= ~MAP_MASK_BUFFER_0;
     }
 
     if (sBufferDirtyMask & MAP_MASK_BUFFER_1)
     {
+#ifdef MKSC_RING
+        u32 offset;
+        for (offset = 0; offset < sizeof(sBuffer[1]); offset += 256)
+            DmaCopy32(0, (const u8*)sBuffer[1] + offset, (u8*)sBufferDestinations[1] + offset, 256);
+#else
         DmaCopy32(0, sBuffer[1], sBufferDestinations[1], sizeof(sBuffer[1]));
+#endif
         sBufferDirtyMask &= ~MAP_MASK_BUFFER_1;
     }
 }

@@ -712,7 +712,7 @@ _rmix_stereo_arm:
 	mov r1, r1, lsl #16
 	ldrb r0, [r4, #o_SoundChannel_type]
 	tst r0, #8
-	ldrne pc, =_rmix_fix_slow
+	ldrne pc, =ring_mixFixFast
 
 	/* Resampled stereo: dispatch < 1.0 or >= 1.0 */
 	push {r4, r12}
@@ -863,6 +863,35 @@ _rmix_mono_wrap:
 	sub r9, r9, r0
 	b 1b
 
+	.section .ring_irq,"ax",%progbits
+	.arm
+	.align 2
+	.global ring_mixFixFast
+ring_mixFixFast:
+	cmp r2, r8
+	ldrle pc, =_rmix_fix_slow
+	sub r2, r2, r8
+1:
+	ldr r6, [r5]
+	ldr r7, [r5, r11]
+	.rept 4
+	ldrsb r0, [r3], #1
+	mul r9, r10, r0
+	bic r9, r9, #0xFF0000
+	add r6, r9, r6, ror #8
+	mul r9, r1, r0
+	bic r9, r9, #0xFF0000
+	add r7, r9, r7, ror #8
+	.endr
+	str r7, [r5, r11]
+	str r6, [r5], #4
+	subs r8, r8, #4
+	bgt 1b
+	ldr pc, =_rmix_rom_store_ct
+	.pool
+	.text
+	.arm
+	.align 2
 _rmix_fix_slow:
 	ldr r6, [r5]
 	ldr r7, [r5, r11]
