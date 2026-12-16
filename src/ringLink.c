@@ -2558,6 +2558,7 @@ static void ring_rollRandomTrack(SpmState* menu, int state)
     if ((menu->gamemode == GAMEMODE_QUICKRUN || menu->gamemode == GAMEMODE_VS) &&
         (state == 3 || state == 5))
     {
+        extern void spm_loadCupGfx(SpmState*, int cup);
         extern void sub_8002E08(SpmState*, int cup);
         extern void sub_8002E50(SpmState*, int track);
         u32 candidates[20];
@@ -2596,12 +2597,30 @@ static void ring_rollRandomTrack(SpmState* menu, int state)
             if (globalId < 32u) sRandomTrackBagRaceLo |= 1u << globalId;
             else sRandomTrackBagRaceHi |= 1u << (globalId - 32u);
         }
-        menu->cup = (int)(pick >> 2);
-        menu->track = (int)(pick & 3u);
-        menu->trackSelectState.cup = menu->cup;
-        menu->trackSelectState.track = menu->track;
+        {
+            int oldCup = menu->trackSelectState.cup;
+            menu->cup = (int)(pick >> 2);
+            menu->track = (int)(pick & 3u);
+            menu->trackSelectState.cup = menu->cup;
+            menu->trackSelectState.track = menu->track;
+            if (state == 5 && oldCup != menu->cup && (u32)oldCup < 5u && (u32)menu->cup < 5u)
+            {
+                u8* a = (u8*)&menu->trackSelectState.unkCupContainer[oldCup];
+                u8* b = (u8*)&menu->trackSelectState.unkCupContainer[menu->cup];
+                u32 k;
+                for (k = 0; k < sizeof(CupUnkContainer); k++)
+                {
+                    u8 tmp = a[k];
+                    a[k] = b[k];
+                    b[k] = tmp;
+                }
+            }
+        }
         sub_8002E08(menu, menu->cup);
         sub_8002E50(menu, menu->track);
+        spm_loadCupGfx(menu, menu->cup);
+        menu->trackSelectState.field41_0x100 = 0;
+        menu->trackSelectState.field16_0xac = 1;
         *previewPhase = 2;
         gRingRandomRollCount++;
         m4aSongNumStart(0x8E);
