@@ -26,13 +26,19 @@
 #define RING_BATTLE_CPU_4P        1u
 #define RING_BATTLE_CPU_8P        2u
 
+/* Sprite LOD modes (per-user; AUTO checks mGBA OpenGL render scale register). */
+#define RING_SPRITE_LOD_AUTO      0u
+#define RING_SPRITE_LOD_FULL      1u
+#define RING_SPRITE_LOD_STOCK     2u
+
 typedef struct
 {
     u32 magic;
     u8 version;
     u8 battleCpuFill;
     u16 flags;
-    u8 reserved[8];
+    u8 spriteLod;
+    u8 reserved[7];
 } RingSettings; /* 16 bytes: 0x8D0..0x8DF */
 
 /* Initialization & persistence */
@@ -45,6 +51,9 @@ void ringSettings_setFlag(u16 bit, bool32 enabled);
 bool32 ringSettings_getFlag(u16 bit);
 u8 ringSettings_getBattleCpuFill(void);
 void ringSettings_setBattleCpuFill(u8 mode);
+u8 ringSettings_getSpriteLod(void);
+void ringSettings_setSpriteLod(u8 mode);
+void ringSettings_refreshSpriteLod(void);
 
 /* Effective runtime getters (respect host-authoritative overrides in MP) */
 bool32 ringSettings_unlockAll(void);

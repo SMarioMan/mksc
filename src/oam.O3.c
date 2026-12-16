@@ -783,6 +783,10 @@ void oam_reset(void)
 
     sBufferOffset = 0;
 #ifdef MKSC_RING
+    {
+        extern void ringSettings_refreshSpriteLod(void);
+        ringSettings_refreshSpriteLod();
+    }
     for (i = 0; i < 8; i++) ring_balloonAffineIndex[i] = 255;
 #endif
     sNextAffineId = 0;
@@ -823,6 +827,15 @@ void oam_cpuCopyToHw(void)
 }
 void oam_renderMipmapCellDataUniform(const OamMipmapCellData* cellData, Vec2s16* position, int scale, struc_6* a4)
 {
+#ifdef MKSC_RING
+    extern u8 gRingForceFullResSprites;
+    if (gRingForceFullResSprites)
+    {
+        oam_renderCellData(cellData->level0Data, position, scale >> cellData->level0Shift,
+                           scale >> cellData->level0Shift, 0, a4);
+        return;
+    }
+#endif
     if (scale <= 511)
         oam_renderCellData(cellData->level0Data, position, scale >> cellData->level0Shift,
                            scale >> cellData->level0Shift, 0, a4);
@@ -840,6 +853,15 @@ void oam_renderMipmapCellDataUniform(const OamMipmapCellData* cellData, Vec2s16*
 void oam_renderMipmapCellData(const OamMipmapCellData* cellData, Vec2s16* position, int mipmapScale, int scaleX,
                               int scaleY, int rotation, struc_6* a7)
 {
+#ifdef MKSC_RING
+    extern u8 gRingForceFullResSprites;
+    if (gRingForceFullResSprites)
+    {
+        oam_renderCellData(cellData->level0Data, position, scaleX >> cellData->level0Shift,
+                           scaleY >> cellData->level0Shift, rotation, a7);
+        return;
+    }
+#endif
     if (mipmapScale <= 511)
         oam_renderCellData(cellData->level0Data, position, scaleX >> cellData->level0Shift,
                            scaleY >> cellData->level0Shift, rotation, a7);

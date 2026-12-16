@@ -32,6 +32,7 @@ static u8 sHostJpBc2;
 static u8 sHostBattleCpuFill;
 static RingSettings* sCachedSettings;
 u8 gRingStereoEnabled;
+u8 gRingForceFullResSprites;
 
 static inline RingSettings* settingsPtr(void)
 {
@@ -71,7 +72,8 @@ void ringSettings_ensureInit(void)
     s->version = RING_SETTINGS_VERSION;
     s->battleCpuFill = RING_BATTLE_CPU_OFF;
     s->flags = defaultFlags();
-    for (i = 0; i < 8; i++)
+    s->spriteLod = RING_SPRITE_LOD_AUTO;
+    for (i = 0; i < 7; i++)
         s->reserved[i] = 0;
     gRingStereoEnabled = (u8)((s->flags & RING_OPT_STEREO_PANNING) != 0);
 }
@@ -122,6 +124,44 @@ void ringSettings_setBattleCpuFill(u8 mode)
     if (mode > RING_BATTLE_CPU_8P)
         mode = RING_BATTLE_CPU_OFF;
     settingsPtr()->battleCpuFill = mode;
+}
+
+u8 ringSettings_getSpriteLod(void)
+{
+    u8 mode;
+    ringSettings_ensureInit();
+    mode = settingsPtr()->spriteLod;
+    return mode <= RING_SPRITE_LOD_STOCK ? mode : RING_SPRITE_LOD_AUTO;
+}
+
+void ringSettings_setSpriteLod(u8 mode)
+{
+    ringSettings_ensureInit();
+    if (mode > RING_SPRITE_LOD_STOCK)
+        mode = RING_SPRITE_LOD_AUTO;
+    settingsPtr()->spriteLod = mode;
+    ringSettings_refreshSpriteLod();
+}
+
+void ringSettings_refreshSpriteLod(void)
+{
+    u8 mode = ringSettings_getSpriteLod();
+    if (mode == RING_SPRITE_LOD_FULL)
+    {
+        gRingForceFullResSprites = 1;
+    }
+    else if (mode == RING_SPRITE_LOD_STOCK)
+    {
+        gRingForceFullResSprites = 0;
+    }
+    else
+    {
+        /* Read custom mGBA OpenGL render scale register (0x04FFF782).
+         * Returns 0x5C00 | scale when running in our mGBA build; real GBA
+         * hardware and stock emulators return open bus. */
+        u16 reg = *(vu16*)0x04FFF782;
+        gRingForceFullResSprites = ((reg & 0xFF00u) == 0x5C00u && (reg & 0x00FFu) > 1u) ? 1 : 0;
+    }
 }
 
 /* Effective runtime getters */

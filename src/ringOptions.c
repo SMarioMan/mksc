@@ -335,6 +335,7 @@ enum {
     OPT_ROW_UNLOCK_ALL,
     OPT_ROW_TT_DELTAS,
     OPT_ROW_CON9_AUDIO,
+    OPT_ROW_SPRITE_LOD,
     OPT_ROW_COUNT
 };
 
@@ -350,6 +351,7 @@ static const char* const sOptNames[OPT_ROW_COUNT] = {
     "UNLOCK ALL",
     "TT LAP DELTAS",
     "CON 9 AUDIO",
+    "SPRITE LOD",
 };
 
 static const char* const sOptScopes[OPT_ROW_COUNT] = {
@@ -364,6 +366,7 @@ static const char* const sOptScopes[OPT_ROW_COUNT] = {
     "LOCAL - DOES NOT ALTER SAVE",
     "LOCAL - TIME TRIAL SPLIT HUD",
     "LOCAL - MONITOR CONSOLE AUDIO",
+    "LOCAL - AUTO USES MGBA HI-RES",
 };
 
 static void optValueText(int row, char* out, u8* colorOut)
@@ -416,6 +419,14 @@ static void optValueText(int row, char* out, u8* colorOut)
     case OPT_ROW_CON9_AUDIO:
         if (ringSettings_getFlag(RING_OPT_DIRECTOR_AUDIO)) { out[0]='O';out[1]='N';out[2]=0; c = 10; }
         else { out[0]='O';out[1]='F';out[2]='F';out[3]=0; c = 11; }
+        break;
+    case OPT_ROW_SPRITE_LOD:
+        {
+            u8 lod = ringSettings_getSpriteLod();
+            if (lod == RING_SPRITE_LOD_FULL) { out[0]='F';out[1]='U';out[2]='L';out[3]='L';out[4]=0; c = 8; }
+            else if (lod == RING_SPRITE_LOD_STOCK) { out[0]='S';out[1]='T';out[2]='O';out[3]='C';out[4]='K';out[5]=0; c = 9; }
+            else { out[0]='A';out[1]='U';out[2]='T';out[3]='O';out[4]=0; c = 10; }
+        }
         break;
     default:
         out[0] = 0;
@@ -489,6 +500,14 @@ static void optToggleRow(int row, int dir)
     case OPT_ROW_CON9_AUDIO:
         ringSettings_setFlag(RING_OPT_DIRECTOR_AUDIO, !ringSettings_getFlag(RING_OPT_DIRECTOR_AUDIO));
         break;
+    case OPT_ROW_SPRITE_LOD:
+        {
+            int cur = (int)ringSettings_getSpriteLod() + dir;
+            if (cur < 0) cur = 2;
+            if (cur > 2) cur = 0;
+            ringSettings_setSpriteLod((u8)cur);
+        }
+        break;
     }
 }
 
@@ -511,12 +530,12 @@ static void optDrawFrame(int tab, int cursor, int scroll, int bgmIdx, int sfxId,
     {
         for (i = 0; i < OPT_ROW_COUNT; i++)
         {
-            int ry = 29 + i * 11;
+            int ry = 29 + i * 10;
             char val[16];
             u8 vc = 6;
             bool32 sel = (i == cursor);
             if (sel)
-                optRect(fb, 11, ry - 1, 218, 10, 5);
+                optRect(fb, 11, ry - 1, 218, 9, 5);
             optText(fb, sel ? 20 : 15, ry, sOptNames[i], sel ? 8 : 6, 4);
             if (sel)
                 optText(fb, 12, ry, ">", 8, 4);
