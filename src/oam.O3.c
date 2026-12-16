@@ -58,7 +58,15 @@ inline int oam_bufferCellAffineMtx(OamCell* cell)
 }
 
 #ifdef MKSC_RING
+extern u8 gRingSubpixelEnabled;
+extern u16 gRingSubpixelOam[128];
+extern u8 gRingSubpixelWasActive;
+extern void ring_resetSubpixel(void);
+extern u16 ring_lookupSubpixel(const Vec2s16* position);
+#define sSubpixelBuffer gRingSubpixelOam
+#define sSubpixelWasActive gRingSubpixelWasActive
 static void ring_renderAllCells(void);
+static void ring_applyCellSubpixel(const OamCell* cell, u16 baseSub, int startOffset, int endOffset);
 #endif
 
 inline void oam_renderAllCells(void)
@@ -74,6 +82,15 @@ inline void oam_renderAllCells(void)
     listEntry = sCellListHead;
     while (1)
     {
+#ifdef MKSC_RING
+        if (gRingSubpixelEnabled)
+        {
+            int startOffset = sBufferOffset;
+            oam_renderCell(&listEntry->cell);
+            ring_applyCellSubpixel(&listEntry->cell, (u16)(u32)listEntry->prev, startOffset, sBufferOffset);
+        }
+        else
+#endif
         oam_renderCell(&listEntry->cell);
         if (!listEntry->next)
             break;
@@ -176,6 +193,96 @@ static bool32 ring_renderSingleScaledCell(OamCell* cell, BalloonOffsetCache* cac
     return 0;
 }
 
+static void ring_applyCellSubpixel(const OamCell* cell, u16 baseSub, int startOffset, int endOffset)
+{
+    int baseFx = (s8)(baseSub & 0xFF);
+    int baseFy = (s8)(baseSub >> 8);
+    int sx = cell->scaleX;
+    int sy = cell->scaleY;
+    bool32 scaled = (sx != 256 || sy != 256 || cell->affinePa != 256 || cell->affinePb != 0);
+    int offset;
+
+    if (endOffset <= startOffset)
+        return;
+
+    if (!scaled)
+    {
+        if (!baseSub)
+            return;
+        for (offset = startOffset; offset < endOffset; offset += 4)
+            sSubpixelBuffer[offset >> 2] = baseSub;
+        return;
+    }
+
+    {
+        const u16* data = cell->cellData + 1;
+        for (offset = startOffset; offset < endOffset; offset += 4)
+        {
+            u32 attr0 = data[0];
+            u32 attr1 = data[1];
+            int shape = attr0 >> 14;
+            int size = attr1 >> 14;
+            int ancFx = 0;
+            int ancFy = 0;
+            int fx, fy;
+            data += 3;
+            if (shape < 3)
+            {
+                int halfWidth = sObjHalfWidth[shape][size];
+                int halfHeight = sObjHalfHeight[shape][size];
+                int x = attr1 & 511;
+                int y = (s8)(attr0 & 255);
+                if (x > 255) x = -(x ^ 511);
+                x += halfWidth;
+                y += halfHeight;
+                if (x && sx != 256)
+                {
+                    int numX = x * 256;
+                    int qX = ring_spriteDivide(numX, sx);
+                    int remX = numX - qX * sx;
+                    if (remX)
+                        ancFx = ring_spriteDivide(remX * 16, sx);
+                }
+                if (y && sy != 256)
+                {
+                    int numY = y * 256;
+                    int qY = ring_spriteDivide(numY, sy);
+                    int remY = numY - qY * sy;
+                    if (remY)
+                        ancFy = ring_spriteDivide(remY * 16, sy);
+                }
+            }
+            fx = baseFx + ancFx;
+            fy = baseFy + ancFy;
+            if (fx >= 16)
+            {
+                u16 a1 = sBuffer[offset + 1];
+                sBuffer[offset + 1] = ((a1 + 1) & 511) | (a1 & 0xFE00);
+                fx -= 16;
+            }
+            else if (fx <= -16)
+            {
+                u16 a1 = sBuffer[offset + 1];
+                sBuffer[offset + 1] = ((a1 - 1) & 511) | (a1 & 0xFE00);
+                fx += 16;
+            }
+            if (fy >= 16)
+            {
+                u16 a0 = sBuffer[offset];
+                sBuffer[offset] = ((a0 + 1) & 255) | (a0 & 0xFF00);
+                fy -= 16;
+            }
+            else if (fy <= -16)
+            {
+                u16 a0 = sBuffer[offset];
+                sBuffer[offset] = ((a0 - 1) & 255) | (a0 & 0xFF00);
+                fy += 16;
+            }
+            sSubpixelBuffer[offset >> 2] = (u16)((u8)fx | ((u16)(u8)fy << 8));
+        }
+    }
+}
+
 static void ring_renderAllCells(void)
 {
     BalloonOffsetCache cache[8];
@@ -187,6 +294,7 @@ static void ring_renderAllCells(void)
     {
         OamCell* cell = &entry->cell;
         const u16* data = cell->cellData;
+        int startOffset = sBufferOffset;
         bool32 scaled = (*(u32*)&cell->scaleX != 0x01000100u || *(u32*)&cell->affinePa != 0x00000100u);
         if (scaled && data[0] == 1 && (data[1] >> 14) < 3)
             /* Queued cells are created only by oam_renderCellData, which
@@ -209,6 +317,8 @@ static void ring_renderAllCells(void)
             sBufferOffset = offset;
         }
         else oam_renderCell(cell);
+        if (gRingSubpixelEnabled)
+            ring_applyCellSubpixel(cell, (u16)(u32)entry->prev, startOffset, sBufferOffset);
         entry = entry->next;
     }
 }
@@ -434,6 +544,8 @@ void oam_renderCellData(const u16* data, Vec2s16* position, int scaleX, int scal
         if (index > OAM_CELL_LAST) return;
         entry = index < 32 ? &sCellListEntries[index] : &ring_sOamCells[index - 32];
         entry->next = 0;
+        if (gRingSubpixelEnabled)
+            entry->prev = (OamCellListEntry*)(u32)ring_lookupSubpixel(position);
         if (sCellListTail) sCellListTail->next = entry;
         else sCellListHead = entry;
         sCellListTail = entry;
@@ -560,6 +672,8 @@ void oam_renderCellData(const u16* cellData, Vec2s16* position, int scaleX, int 
             sCellListTail = v12;
         }
 #ifdef MKSC_RING
+        if (gRingSubpixelEnabled)
+            v12->prev = (OamCellListEntry*)(u32)ring_lookupSubpixel(position);
         v16 = &v12->field8;
 #else
         v16 = &OAM_CELL_ENTRIES[sCellListEntryCount].field8;
@@ -787,6 +901,8 @@ void oam_reset(void)
         extern void ringSettings_refreshSpriteLod(void);
         ringSettings_refreshSpriteLod();
     }
+    if (gRingSubpixelEnabled)
+        ring_resetSubpixel();
     for (i = 0; i < 8; i++) ring_balloonAffineIndex[i] = 255;
 #endif
     sNextAffineId = 0;
@@ -817,13 +933,41 @@ void oam_reset(void)
 void oam_dmaCopyToHw(void)
 {
     if (!sCopyDisabled)
+    {
         DmaCopy32(0, sBuffer, (void*)OAM, sizeof(sBuffer));
+#ifdef MKSC_RING
+        if (gRingSubpixelEnabled)
+        {
+            DmaCopy32(0, sSubpixelBuffer, (void*)0x04FFF800, sizeof(sSubpixelBuffer));
+            sSubpixelWasActive = 1;
+        }
+        else if (sSubpixelWasActive)
+        {
+            DMA_FILL(0, 0, (void*)0x04FFF800, sizeof(sSubpixelBuffer), 32);
+            sSubpixelWasActive = 0;
+        }
+#endif
+    }
 }
 
 void oam_cpuCopyToHw(void)
 {
     if (!sCopyDisabled)
+    {
         CpuCopy32(sBuffer, (void*)OAM, sizeof(sBuffer));
+#ifdef MKSC_RING
+        if (gRingSubpixelEnabled)
+        {
+            CpuCopy32(sSubpixelBuffer, (void*)0x04FFF800, sizeof(sSubpixelBuffer));
+            sSubpixelWasActive = 1;
+        }
+        else if (sSubpixelWasActive)
+        {
+            CpuFastFill(0, (void*)0x04FFF800, sizeof(sSubpixelBuffer));
+            sSubpixelWasActive = 0;
+        }
+#endif
+    }
 }
 void oam_renderMipmapCellDataUniform(const OamMipmapCellData* cellData, Vec2s16* position, int scale, struc_6* a4)
 {

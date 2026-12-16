@@ -10,6 +10,37 @@ static const u32 sProjectionReciprocal[] = {
 #include "ringProjectionReciprocal.inc"
 };
 
+typedef struct
+{
+    u16 keyLo;
+    s8 fracX;
+    s8 fracY;
+} RingSubpixelEntry;
+
+static RingSubpixelEntry sProjSubpixel[64];
+u16 gRingSubpixelOam[128];
+u8 gRingSubpixelWasActive;
+
+void ring_resetSubpixel(void)
+{
+    CpuFastFill(0, sProjSubpixel, sizeof(sProjSubpixel));
+    CpuFastFill(0, gRingSubpixelOam, sizeof(gRingSubpixelOam));
+}
+
+u16 ring_lookupSubpixel(const Vec2s16* position)
+{
+    u16 keyLo = (u16)(u32)position;
+    const RingSubpixelEntry* e = &sProjSubpixel[((u32)position >> 2) & 63];
+    if (e->keyLo == keyLo)
+        return (u16)((u8)e->fracX | ((u16)(u8)e->fracY << 8));
+    /* Course objects project ground position to obj+0x1C, then copy/elevate
+     * to obj+0x20 via sub_804AF24 before calling oam_renderMipmapCellData. */
+    e = &sProjSubpixel[(((u32)position - 4) >> 2) & 63];
+    if (e->keyLo == (u16)(keyLo - 4))
+        return (u16)((u8)e->fracX | ((u16)(u8)e->fracY << 8));
+    return 0;
+}
+
 static inline s32 projectScreenCoordinateWithRecip(s32 value, u32 divisor, u32 recip)
 {
     u32 magnitude = value < 0 ? -(u32)value : (u32)value;
@@ -18,6 +49,30 @@ static inline s32 projectScreenCoordinateWithRecip(s32 value, u32 divisor, u32 r
      * at most one below the exact quotient, including INT_MIN. */
     if (magnitude - quotient * divisor >= divisor) quotient++;
     return value < 0 ? -(s32)quotient : (s32)quotient;
+}
+
+static inline s32 projectScreenCoordinateSubpixel(s32 value, u32 divisor, u32 recip, s8* outFrac)
+{
+    u32 magnitude = value < 0 ? -(u32)value : (u32)value;
+    u32 quotient = umul3232H32(magnitude, recip);
+    u32 rem = magnitude - quotient * divisor;
+    u32 frac;
+    if (rem >= divisor)
+    {
+        quotient++;
+        rem -= divisor;
+    }
+    /* rem < divisor <= 262144, so (rem << 4) fits in 22 bits. */
+    frac = umul3232H32(rem << 4, recip);
+    if ((rem << 4) - frac * divisor >= divisor) frac++;
+    if (frac > 15) frac = 15;
+    if (value < 0)
+    {
+        *outFrac = -(s8)frac;
+        return -(s32)quotient;
+    }
+    *outFrac = (s8)frac;
+    return (s32)quotient;
 }
 
 /* Preserve the native fixed-point truncation at every matrix product. The
@@ -49,21 +104,59 @@ void cam_CalcProjectActor(Camera* camera, Actor* actor, Vec2s16* position, s16* 
     screenY = ((matrix[0].y / 16 * x) / 32) + ((matrix[1].y / 16 * y) / 32) + ((matrix[2].y / 16 * z) / 32);
     {
         extern u8 gRingMirrorMode;
+        extern u8 gRingSubpixelEnabled;
         s32 px, py;
-        if (s == 256)
+        if (gRingSubpixelEnabled)
         {
-            px = screenX / 65536;
-            py = screenY / 65536;
+            s8 fx, fy;
+            RingSubpixelEntry* e;
+            if (s == 256)
+            {
+                u32 mx = screenX < 0 ? -(u32)screenX : (u32)screenX;
+                u32 my = screenY < 0 ? -(u32)screenY : (u32)screenY;
+                px = screenX / 65536;
+                py = screenY / 65536;
+                fx = (s8)((mx >> 12) & 15);
+                fy = (s8)((my >> 12) & 15);
+                if (screenX < 0) fx = -fx;
+                if (screenY < 0) fy = -fy;
+            }
+            else
+            {
+                u32 divisor = (u32)s * 256;
+                u32 recip = sProjectionReciprocal[s - 32];
+                px = projectScreenCoordinateSubpixel(screenX, divisor, recip, &fx);
+                py = projectScreenCoordinateSubpixel(screenY, divisor, recip, &fy);
+            }
+            if (gRingMirrorMode)
+            {
+                px = -px;
+                fx = -fx;
+            }
+            position->x = px + camera->screenPos.x;
+            position->y = py + camera->screenPos.y + camera->unk380;
+            e = &sProjSubpixel[((u32)position >> 2) & 63];
+            e->keyLo = (u16)(u32)position;
+            e->fracX = fx;
+            e->fracY = fy;
         }
         else
         {
-            u32 divisor = (u32)s * 256;
-            u32 recip = sProjectionReciprocal[s - 32];
-            px = projectScreenCoordinateWithRecip(screenX, divisor, recip);
-            py = projectScreenCoordinateWithRecip(screenY, divisor, recip);
+            if (s == 256)
+            {
+                px = screenX / 65536;
+                py = screenY / 65536;
+            }
+            else
+            {
+                u32 divisor = (u32)s * 256;
+                u32 recip = sProjectionReciprocal[s - 32];
+                px = projectScreenCoordinateWithRecip(screenX, divisor, recip);
+                py = projectScreenCoordinateWithRecip(screenY, divisor, recip);
+            }
+            position->x = (gRingMirrorMode ? -px : px) + camera->screenPos.x;
+            position->y = py + camera->screenPos.y + camera->unk380;
         }
-        position->x = (gRingMirrorMode ? -px : px) + camera->screenPos.x;
-        position->y = py + camera->screenPos.y + camera->unk380;
     }
     *scale = (s16)(s * 4);
     return;

@@ -33,6 +33,7 @@ static u8 sHostBattleCpuFill;
 static RingSettings* sCachedSettings;
 u8 gRingStereoEnabled;
 u8 gRingForceFullResSprites;
+u8 gRingSubpixelEnabled;
 
 static inline RingSettings* settingsPtr(void)
 {
@@ -145,23 +146,19 @@ void ringSettings_setSpriteLod(u8 mode)
 
 void ringSettings_refreshSpriteLod(void)
 {
+    /* Read custom mGBA OpenGL render scale register (0x04FFF782).
+     * Returns 0x5C00 | scale when running in our mGBA build; real GBA
+     * hardware and stock emulators return open bus. */
+    u16 reg = *(vu16*)0x04FFF782;
+    u8 hiRes = ((reg & 0xFF00u) == 0x5C00u && (reg & 0x00FFu) > 1u) ? 1 : 0;
     u8 mode = ringSettings_getSpriteLod();
+    gRingSubpixelEnabled = hiRes;
     if (mode == RING_SPRITE_LOD_FULL)
-    {
         gRingForceFullResSprites = 1;
-    }
     else if (mode == RING_SPRITE_LOD_STOCK)
-    {
         gRingForceFullResSprites = 0;
-    }
     else
-    {
-        /* Read custom mGBA OpenGL render scale register (0x04FFF782).
-         * Returns 0x5C00 | scale when running in our mGBA build; real GBA
-         * hardware and stock emulators return open bus. */
-        u16 reg = *(vu16*)0x04FFF782;
-        gRingForceFullResSprites = ((reg & 0xFF00u) == 0x5C00u && (reg & 0x00FFu) > 1u) ? 1 : 0;
-    }
+        gRingForceFullResSprites = hiRes;
 }
 
 /* Effective runtime getters */
