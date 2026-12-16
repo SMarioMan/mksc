@@ -4,7 +4,7 @@
 #include "ringLink.h"
 
 void ring_stockProjectActor(Camera*, Actor*, Vec2s16*, s16*);
-u32 umul3232H32(u32, u32);
+u32 ring_umul3232H32(u32, u32);
 
 static const u32 sProjectionReciprocal[] = {
 #include "ringProjectionReciprocal.inc"
@@ -44,7 +44,7 @@ u16 ring_lookupSubpixel(const Vec2s16* position)
 static inline s32 projectScreenCoordinateWithRecip(s32 value, u32 divisor, u32 recip)
 {
     u32 magnitude = value < 0 ? -(u32)value : (u32)value;
-    u32 quotient = umul3232H32(magnitude, recip);
+    u32 quotient = ring_umul3232H32(magnitude, recip);
     /* The reciprocal rounds down. For a 32-bit magnitude its estimate is
      * at most one below the exact quotient, including INT_MIN. */
     if (magnitude - quotient * divisor >= divisor) quotient++;
@@ -54,7 +54,7 @@ static inline s32 projectScreenCoordinateWithRecip(s32 value, u32 divisor, u32 r
 static inline s32 projectScreenCoordinateSubpixel(s32 value, u32 divisor, u32 recip, s8* outFrac)
 {
     u32 magnitude = value < 0 ? -(u32)value : (u32)value;
-    u32 quotient = umul3232H32(magnitude, recip);
+    u32 quotient = ring_umul3232H32(magnitude, recip);
     u32 rem = magnitude - quotient * divisor;
     u32 frac;
     if (rem >= divisor)
@@ -63,7 +63,7 @@ static inline s32 projectScreenCoordinateSubpixel(s32 value, u32 divisor, u32 re
         rem -= divisor;
     }
     /* rem < divisor <= 262144, so (rem << 4) fits in 22 bits. */
-    frac = umul3232H32(rem << 4, recip);
+    frac = ring_umul3232H32(rem << 4, recip);
     if ((rem << 4) - frac * divisor >= divisor) frac++;
     if (frac > 15) frac = 15;
     if (value < 0)
@@ -97,8 +97,8 @@ void cam_CalcProjectActor(Camera* camera, Actor* actor, Vec2s16* position, s16* 
     /* Native race cameras use a 256.0 focal distance. Both original divide
      * branches then reduce exactly to this shift; preserve the BIOS path
      * for other camera configurations instead of dividing for every actor. */
-    if (camera->elevation == 0x1000000) s = depth >> 16;
-    else s = depth < 0x200000 ? Div(depth * 256, camera->elevation) : Div(depth, camera->elevation / 256);
+    if (camera->elevation == 0x1000000) s = (s16)(depth >> 16);
+    else s = (s16)(depth < 0x200000 ? Div(depth * 256, camera->elevation) : Div(depth, camera->elevation / 256));
     if (s < 32 || s > 1024) goto clipped;
     screenX = ((matrix[0].x / 16 * x) / 32) + ((matrix[1].x / 16 * y) / 32);
     screenY = ((matrix[0].y / 16 * x) / 32) + ((matrix[1].y / 16 * y) / 32) + ((matrix[2].y / 16 * z) / 32);

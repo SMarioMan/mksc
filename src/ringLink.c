@@ -518,22 +518,9 @@ static const u8 sCrc8[256] = {
 /* Scaled OAM coordinates use small numerators and positive scales. The
  * reciprocal estimate is at most one below truncation toward zero; testing
  * the remainder restores the exact BIOS quotient without invoking a SWI. */
-extern s32 __divsi3(s32 numerator, s32 denominator);
-static const u16 sSpriteReciprocal[] = {
+const u16 ring_sSpriteReciprocal[] = {
 #include "ringReciprocal.inc"
 };
-
-s32 RING_IRQ ring_spriteDivide(s32 numerator, s32 denominator)
-{
-    u32 magnitude, quotient;
-    if (denominator == 1) return numerator;
-    if (denominator < 2 || denominator > 4096 || numerator < -65536 || numerator > 65536)
-        return __divsi3(numerator, denominator);
-    magnitude = numerator < 0 ? -numerator : numerator;
-    quotient = (magnitude * sSpriteReciprocal[denominator - 2]) >> 16;
-    if (magnitude - quotient * denominator >= denominator) quotient++;
-    return numerator < 0 ? -quotient : quotient;
-}
 
 static inline u8 RING_IRQ checksum(u32 value)
 {
@@ -920,11 +907,13 @@ static void waitForLinkInterrupt(void)
     /* Serial and VBlank IRQs wake HALT even with IME masked. Check and sleep
      * atomically so a COMMIT between the check and HALT cannot strand a peer.
      * The clock owner can sleep too: an active transfer completes through
-     * SIO, and its forwarding turnaround is driven by the Timer 2 IRQ. */
+     * SIO, and its forwarding turnaround is driven by the Timer 2 IRQ.
+     * Use BIOS Halt (SWI 2) because REG_HALTCNT (0x04000301) is BIOS-protected
+     * on real GBA hardware and when running with a real GBA BIOS. */
     REG_IME = 0;
     if (sRing.enabled && !sRing.complete && !sRing.failed &&
         (sRing.inFlight || (REG_TM2CNT_H & 0x80)))
-        *(vu8*)0x04000301 = 0;
+        __asm__ volatile("swi 2" ::: "r0", "r1", "r2", "r3", "memory");
     REG_IME = 1;
 }
 

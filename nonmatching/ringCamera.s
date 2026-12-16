@@ -34,28 +34,27 @@ sub_SetHDMA:
     ldr r5, [r8, #0x28]
     rsb r5, r5, #159
     add r6, r8, #0x300
-    add r6, r6, #0x78
+    add r6, r6, #0x80
     ldr r9, [r8, #0x50]
     ldr r7, =BgAffineBuf
     add r7, r7, r9, lsl #9
     add r7, r7, r9, lsl #10
     add r7, r7, #0x500
-    add r7, r7, #0xf0
-    mov r8, #96
+    add r7, r7, #0x100
+    mov r8, #190
     ldr r11, =gRingMirrorMode
     ldrb r11, [r11]
     cmp r11, #0
-    orrne r8, r8, #0x80000000
+    orrne r8, r8, #1
 .Lring_hdma_line:
-    ldr r9, [r6]
-    ldr r10, [r6, #4]
-    tst r8, #0x80000000
+    ldmdb r6!, {r9, r10}
+    tst r8, #1
     rsbne r10, r10, #0
     mul r11, r10, r0
     mov ip, r11, asr #31
     add r11, r11, ip, lsr #17
     mov r11, r11, asr #15
-    strh r11, [r7]
+    strh r11, [r7, #-16]!
     mul ip, r4, r11
     add ip, ip, r2
     mul r11, r9, r1
@@ -80,12 +79,9 @@ sub_SetHDMA:
     strh r11, [r7, #6]
     mla ip, r5, r11, ip
     str ip, [r7, #12]
-    sub r6, r6, #8
-    sub r7, r7, #16
     sub r5, r5, #1
-    sub r8, r8, #1
-    tst r8, #0xFF
-    bne .Lring_hdma_line
+    subs r8, r8, #2
+    bpl .Lring_hdma_line
     /* Match the supplied USA 60 FPS patch: leave the selected write bank
      * unchanged. The road display consumes bank zero; alternating writes
      * previously made only every other projection visible (0x08030C18 in
@@ -94,5 +90,52 @@ sub_SetHDMA:
     bx lr
     .ltorg
 .size sub_SetHDMA, .-sub_SetHDMA
+
+/* ARM IWRAM reciprocal divider for scaled OAM coordinates. Bit-identical to
+ * BIOS Div / __divsi3 across all inputs without invoking a SWI on the fast path. */
+.align 2
+.global ring_spriteDivide
+.type ring_spriteDivide, %function
+ring_spriteDivide:
+    cmp r1, #1
+    bxeq lr
+    cmp r1, #2
+    blt .Lring_div_fallback
+    cmp r1, #4096
+    bgt .Lring_div_fallback
+    add r3, r0, #0x10000
+    cmp r3, #0x20000
+    bhi .Lring_div_fallback
+    sub r2, r1, #2
+    movs r3, r0
+    rsbmi r3, r3, #0
+    ldr ip, =ring_sSpriteReciprocal
+    add ip, ip, r2, lsl #1
+    ldrh r2, [ip]
+    mul r2, r3, r2
+    mov r2, r2, lsr #16
+    mul ip, r2, r1
+    sub ip, r3, ip
+    cmp ip, r1
+    addhs r2, r2, #1
+    cmp r0, #0
+    rsblt r0, r2, #0
+    movge r0, r2
+    bx lr
+.Lring_div_fallback:
+    ldr ip, =__divsi3
+    bx ip
+    .ltorg
+.size ring_spriteDivide, .-ring_spriteDivide
+
+/* High 32 bits of unsigned 32x32 product in 0-waitstate ARM IWRAM. */
+.align 2
+.global ring_umul3232H32
+.type ring_umul3232H32, %function
+ring_umul3232H32:
+    umull r2, r3, r0, r1
+    mov r0, r3
+    bx lr
+.size ring_umul3232H32, .-ring_umul3232H32
 .thumb
 .text

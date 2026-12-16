@@ -19,6 +19,14 @@ bool32 ring_active(void) { return TRUE; }
 void ring_serviceAudio(void) {}
 void ring_serviceRenderAudio(void) {}
 void ring_drawNativeMenuCursors(void) {}
+u8 gRingMirrorMode = 0;
+u8 gRingSubpixelEnabled = 0;
+u16 gRingSubpixelOam[128];
+u8 gRingSubpixelWasActive = 0;
+u8 gRingForceFullResSprites = 0;
+void ring_resetSubpixel(void) {}
+u16 ring_lookupSubpixel(const Vec2s16* p) { (void)p; return 0; }
+void ringSettings_refreshSpriteLod(void) {}
 s32 ring_spriteDivide(s32 n, s32 d) { return Div(n,d); }
 static u32 state;
 static u32 random32(void) { state^=state<<13;state^=state>>17;state^=state<<5;return state; }

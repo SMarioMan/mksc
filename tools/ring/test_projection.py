@@ -18,6 +18,9 @@ static Actor actor;
 static u32 randomState;
 static u32 random32(void) { randomState ^= randomState << 13; randomState ^= randomState >> 17; randomState ^= randomState << 5; return randomState; }
 int ring_active(void) { return 1; }
+u8 gRingMirrorMode = 0;
+u8 gRingSubpixelEnabled = 0;
+void CpuFastSet(const void* s, void* d, u32 c) { (void)s; (void)d; (void)c; }
 void ring_stockProjectActor(Camera*, Actor*, Vec2s16*, s16*);
 int main(void) {
     volatile u32* result = (volatile u32*)0x02000000;
@@ -59,7 +62,7 @@ int main(void) {
     for (;;) {}
 }
 ''')
-(a.results / 'div.s').write_text('.include "asm/macros.inc"\n.syntax unified\n.text\nthumb_func_start Div\nDiv:\n swi 6\n bx lr\nthumb_func_start umul3232H32\numul3232H32:\n adr r2, highMultiply\n bx r2\n.align 2\n.arm\nhighMultiply:\n umull r2,r3,r0,r1\n mov r0,r3\n bx lr\n')
+(a.results / 'div.s').write_text('.include "asm/macros.inc"\n.syntax unified\n.text\nthumb_func_start Div\nDiv:\n swi 6\n bx lr\nthumb_func_start umul3232H32\numul3232H32:\n.global ring_umul3232H32\n.thumb_func\n.type ring_umul3232H32, %function\nring_umul3232H32:\n adr r2, highMultiply\n bx r2\n.align 2\n.arm\nhighMultiply:\n umull r2,r3,r0,r1\n mov r0,r3\n bx lr\n')
 library = subprocess.check_output(['arm-none-eabi-gcc', '-print-libgcc-file-name'], text=True).strip().rsplit('/', 1)[0]
 commands = [
     ['arm-none-eabi-as', '-mcpu=arm7tdmi', '--defsym', 'MKSC_RING=1', '-I', str(root), '-o', str(a.results/'native.o'), str(root/'nonmatching/camProjectActor.s')],

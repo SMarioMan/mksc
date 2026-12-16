@@ -71,10 +71,11 @@ static void ring_applyCellSubpixel(const OamCell* cell, u16 baseSub, int startOf
 
 inline void oam_renderAllCells(void)
 {
-    OamCellListEntry* listEntry;
 #ifdef MKSC_RING
-    if (ring_active()) { ring_renderAllCells(); return; }
-#endif
+    ring_renderAllCells();
+    return;
+#else
+    OamCellListEntry* listEntry;
 
     if (!sCellListHead)
         return;
@@ -96,6 +97,7 @@ inline void oam_renderAllCells(void)
             break;
         listEntry = listEntry->next;
     }
+#endif
 }
 
 #ifndef NONMATCHING
@@ -289,7 +291,7 @@ static void ring_renderAllCells(void)
     OamCellListEntry* entry = sCellListHead;
     u32 i;
     for (i = 0; i < 8; i++) { cache[i].scaleX = 0; cache[i].scaleY = 0; }
-    ring_serviceRenderAudio();
+    if (ring_active()) ring_serviceRenderAudio();
     while (entry)
     {
         OamCell* cell = &entry->cell;
@@ -326,7 +328,6 @@ bool32 oam_renderCell(OamCell* cell)
 {
     const u16* data = cell->cellData;
     int count, offset = sBufferOffset;
-    if (!ring_active()) return ring_stockRenderCell(cell);
     if (cell->scaleX != 256 || cell->scaleY != 256 || cell->affinePa != 256 || cell->affinePb)
     {
         if (data[0] == 1 && (data[1] >> 14) < 3)
@@ -557,7 +558,7 @@ void oam_renderCellData(const u16* data, Vec2s16* position, int scaleX, int scal
         /* Entries are word-aligned. Pair adjacent halfwords so the GBA
          * spends fewer instructions initializing each queued world sprite. */
         *(u32*)&cell->offsetX = (u16)position->x | ((u32)(u16)position->y << 16);
-        if (!ring_active() || data[0] != 1)
+        if (data[0] != 1)
         {
             cell->attr01Bits = cell->attr2Bits = 0;
             cell->attr01Mask = cell->attr2Mask = -1;
@@ -572,7 +573,7 @@ void oam_renderCellData(const u16* data, Vec2s16* position, int scaleX, int scal
         sCellListEntryCount = index + 1;
         return;
     }
-    if (!priority && !rotation && ((!scaleX || !scaleY) || (scaleX == 256 && scaleY == 256)) && ring_active())
+    if (!priority && !rotation && ((!scaleX || !scaleY) || (scaleX == 256 && scaleY == 256)))
     {
         int count = *data++, offset = sBufferOffset;
         while (count-- > 0 && offset <= 511)

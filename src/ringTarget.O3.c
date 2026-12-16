@@ -21,7 +21,6 @@ static void applyLookAsideAnimation(Driver* driver, int right)
 void driver_requestLookAsideAnimation(Driver* driver, int right)
 {
     u8 facing;
-    if (!ring_active()) { ring_stockLookAsideAnimation(driver, right); return; }
     if ((driver->animationCode & 15) || driver->actor.drawScale > 511) return;
     facing = sub_803CA78(driver);
     if (facing && facing != 127) return;
@@ -72,10 +71,9 @@ void race_updateNearbyTargets(Driver* driver)
     unsigned prev = (cp ? cp - 1 : (u8)state->nrCheckpoints - 1) & 255;
     unsigned next = cp == state->nrCheckpoints - 1 ? 0 : cp + 1;
     int depth = driver->actor.drawPos.y;
-    if (!ring_active()) { ring_stockTargetResponse(driver); return; }
     /* Service audio between native driver updates as well as at graphics
      * publication. A heavy item/terrain update can cross a video boundary. */
-    ring_serviceRenderAudio();
+    if (ring_active()) ring_serviceRenderAudio();
     for (i = 0; i < state->driverCapacity; i++)
     {
         Driver* other = state->drivers[i];
