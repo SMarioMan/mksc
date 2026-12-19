@@ -616,7 +616,12 @@ void oam_renderCellData(const u16* data, Vec2s16* position, int scaleX, int scal
         }
         {
             extern u8 gRingMirrorMode;
-            s16 pa = gRingMirrorMode ? (s16)-scaleX : (s16)scaleX;
+            s16 pa = (s16)scaleX;
+            if (gRingMirrorMode)
+            {
+                if (!(data[0] == 1 && (data[3] & 0x3FF) == 0x132 && !(data[1] & 0x2000)))
+                    pa = (s16)-scaleX;
+            }
             *(u32*)&cell->affinePa = (u16)pa;
         }
         *(u32*)&cell->affinePc = (u32)(u16)scaleY << 16;
