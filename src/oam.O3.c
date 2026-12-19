@@ -112,6 +112,19 @@ typedef struct
     s16 x, y;
 } BalloonOffsetCache;
 
+static inline s32 ring_spriteDivideInline(s32 num, int den)
+{
+    extern const u16 ring_sSpriteReciprocal[];
+    if ((u32)(den - 2) <= 4094u && (u32)(num + 0x10000) <= 0x20000u)
+    {
+        u32 mag = num < 0 ? -(u32)num : (u32)num;
+        u32 q = (mag * ring_sSpriteReciprocal[den - 2]) >> 16;
+        if (mag - q * (u32)den >= (u32)den) q++;
+        return num < 0 ? -(s32)q : (s32)q;
+    }
+    return ring_spriteDivide(num, den);
+}
+
 /* Most scaled game objects contain one sprite. Avoid the general renderer's
  * repeated buffer/mask loads while retaining its native coordinate rounding. */
 static inline bool32 ring_renderSingleScaledCell(OamCell* cell, BalloonOffsetCache* cache, bool32 defaultMasks)
@@ -123,19 +136,20 @@ static inline bool32 ring_renderSingleScaledCell(OamCell* cell, BalloonOffsetCac
     int halfWidth = sObjHalfWidth[shape][size], halfHeight = sObjHalfHeight[shape][size];
     int x = attr1 & 511, y = (s8)(attr0 & 255), flags, reused = 0, id = -1;
     u32 packed;
+    s16 pa = cell->affinePa, pb = cell->affinePb, pc = cell->affinePc, pd = cell->affinePd;
     if (offset > 511) return -1;
-    if (attr1 & 0x1000) { cell->affinePa = -cell->affinePa; cell->affinePb = -cell->affinePb; }
-    if (attr1 & 0x2000) { cell->affinePc = -cell->affinePc; cell->affinePd = -cell->affinePd; }
+    if (attr1 & 0x1000) { pa = -pa; pb = -pb; cell->affinePa = pa; cell->affinePb = pb; }
+    if (attr1 & 0x2000) { pc = -pc; pd = -pd; cell->affinePc = pc; cell->affinePd = pd; }
     if (((attr2 & 1023) - 0x3E8u) < 8u && (attr2 >> 12) < 8)
     {
         int previous;
         id = attr2 >> 12;
         previous = ring_balloonAffineIndex[id];
         if (previous < sNextAffineId &&
-            sBuffer[3 + 16 * previous] == (u16)cell->affinePa &&
-            sBuffer[7 + 16 * previous] == (u16)cell->affinePb &&
-            sBuffer[11 + 16 * previous] == (u16)cell->affinePc &&
-            sBuffer[15 + 16 * previous] == (u16)cell->affinePd)
+            sBuffer[3 + 16 * previous] == (u16)pa &&
+            sBuffer[7 + 16 * previous] == (u16)pb &&
+            sBuffer[11 + 16 * previous] == (u16)pc &&
+            sBuffer[15 + 16 * previous] == (u16)pd)
         {
             affine = previous;
             reused = 1;
@@ -144,10 +158,10 @@ static inline bool32 ring_renderSingleScaledCell(OamCell* cell, BalloonOffsetCac
     if (affine > 31) return -1;
     if (!reused)
     {
-        sBuffer[3 + 16 * affine] = cell->affinePa;
-        sBuffer[7 + 16 * affine] = cell->affinePb;
-        sBuffer[11 + 16 * affine] = cell->affinePc;
-        sBuffer[15 + 16 * affine] = cell->affinePd;
+        sBuffer[3 + 16 * affine] = pa;
+        sBuffer[7 + 16 * affine] = pb;
+        sBuffer[11 + 16 * affine] = pc;
+        sBuffer[15 + 16 * affine] = pd;
         sNextAffineId = affine + 1;
         if (id >= 0) ring_balloonAffineIndex[id] = affine;
     }
@@ -165,11 +179,11 @@ static inline bool32 ring_renderSingleScaledCell(OamCell* cell, BalloonOffsetCac
         if (!x || ((u32)(x + 1) <= 2u && sx > 256))
             x = (int)(attr1 & 511) - x;
         else
-            x = (int)(attr1 & 511) + ring_spriteDivide(x * 256, sx) - x;
+            x = (int)(attr1 & 511) + ring_spriteDivideInline(x * 256, sx) - x;
         if (!y || ((u32)(y + 1) <= 2u && sy > 256))
             y = (int)(attr0 & 255) - y;
         else
-            y = (int)(attr0 & 255) + ring_spriteDivide(y * 256, sy) - y;
+            y = (int)(attr0 & 255) + ring_spriteDivideInline(y * 256, sy) - y;
         if (flags == 0x300) { x -= halfWidth; y -= halfHeight; }
         if (cache && id >= 0)
         {
@@ -290,7 +304,7 @@ static void ring_renderAllCells(void)
     BalloonOffsetCache cache[8];
     OamCellListEntry* entry = sCellListHead;
     u32 i;
-    for (i = 0; i < 8; i++) { cache[i].scaleX = 0; cache[i].scaleY = 0; }
+    for (i = 0; i < 8; i++) cache[i].scaleX = 0;
     if (ring_active()) ring_serviceRenderAudio();
     if (!gRingSubpixelEnabled)
     {
@@ -304,11 +318,12 @@ static void ring_renderAllCells(void)
             else if (!scaled)
             {
                 int count = *data++, offset = sBufferOffset;
+                int ox = cell->offsetX, oy = cell->offsetY;
                 while (count-- > 0 && offset <= 511)
                 {
                     u32 attr0 = *data++, attr1 = *data++;
-                    *(u32*)&sBuffer[offset] = ((((attr0 + cell->offsetY) & 255) | (attr0 & 0xFF00)) |
-                        ((((attr1 + cell->offsetX) & 511) | (attr1 & 0xFE00)) << 16)) & ~0x300;
+                    *(u32*)&sBuffer[offset] = ((((attr0 + oy) & 255) | (attr0 & 0xFF00)) |
+                        ((((attr1 + ox) & 511) | (attr1 & 0xFE00)) << 16)) & ~0x300;
                     sBuffer[offset + 2] = *data++;
                     offset += 4;
                 }
@@ -333,13 +348,14 @@ static void ring_renderAllCells(void)
         else if (!scaled)
         {
             int count = *data++, offset = sBufferOffset;
+            int ox = cell->offsetX, oy = cell->offsetY;
             /* Queued cells have the factory's default masks. Emit flat
              * markers/particles directly, preserving affine matrix words. */
             while (count-- > 0 && offset <= 511)
             {
                 u32 attr0 = *data++, attr1 = *data++;
-                *(u32*)&sBuffer[offset] = ((((attr0 + cell->offsetY) & 255) | (attr0 & 0xFF00)) |
-                    ((((attr1 + cell->offsetX) & 511) | (attr1 & 0xFE00)) << 16)) & ~0x300;
+                *(u32*)&sBuffer[offset] = ((((attr0 + oy) & 255) | (attr0 & 0xFF00)) |
+                    ((((attr1 + ox) & 511) | (attr1 & 0xFE00)) << 16)) & ~0x300;
                 sBuffer[offset + 2] = *data++;
                 offset += 4;
             }
@@ -362,15 +378,20 @@ bool32 oam_renderCell(OamCell* cell)
     }
     if (offset > 511) return -1;
     count = *data++;
-    while (count-- > 0 && offset <= 511)
     {
-        u32 attr0 = *data++, attr1 = *data++, attr2 = *data++;
-        u32 packed = (((attr0 + cell->offsetY) & 255) | (attr0 & 0xFF00))
-                   | ((((attr1 + cell->offsetX) & 511) | (attr1 & 0xFE00)) << 16);
-        *(u32*)&sBuffer[offset] = ((packed & cell->attr01Mask) | cell->attr01Bits) & ~0x300;
-        sBuffer[offset + 2] = attr2;
-        *(u32*)&sBuffer[offset + 2] = (*(u32*)&sBuffer[offset + 2] & cell->attr2Mask) | cell->attr2Bits;
-        offset += 4;
+        int ox = cell->offsetX, oy = cell->offsetY;
+        u32 m01 = cell->attr01Mask, b01 = cell->attr01Bits;
+        u32 m2 = cell->attr2Mask, b2 = cell->attr2Bits;
+        while (count-- > 0 && offset <= 511)
+        {
+            u32 attr0 = *data++, attr1 = *data++, attr2 = *data++;
+            u32 packed = (((attr0 + oy) & 255) | (attr0 & 0xFF00))
+                       | ((((attr1 + ox) & 511) | (attr1 & 0xFE00)) << 16);
+            *(u32*)&sBuffer[offset] = ((packed & m01) | b01) & ~0x300;
+            sBuffer[offset + 2] = attr2;
+            *(u32*)&sBuffer[offset + 2] = (*(u32*)&sBuffer[offset + 2] & m2) | b2;
+            offset += 4;
+        }
     }
     sBufferOffset = offset;
     return 0;
@@ -568,12 +589,16 @@ void oam_renderCellData(const u16* data, Vec2s16* position, int scaleX, int scal
         OamCellListEntry* entry;
         OamCell* cell;
         int index = sCellListEntryCount;
-        if (index > OAM_CELL_LAST) return;
-        entry = index < 32 ? &sCellListEntries[index] : &ring_sOamCells[index - 32];
+        if (index < 32)
+            entry = &sCellListEntries[index];
+        else if (ring_sOamCells && index < 128)
+            entry = &ring_sOamCells[index - 32];
+        else
+            return;
         entry->next = 0;
         if (gRingSubpixelEnabled)
             entry->prev = (OamCellListEntry*)(u32)ring_lookupSubpixel(position);
-        if (sCellListTail) sCellListTail->next = entry;
+        if (index) sCellListTail->next = entry;
         else sCellListHead = entry;
         sCellListTail = entry;
         entry->field8.field0 = priority->field0;
@@ -602,11 +627,12 @@ void oam_renderCellData(const u16* data, Vec2s16* position, int scaleX, int scal
     if (!priority && !rotation && ((!scaleX || !scaleY) || (scaleX == 256 && scaleY == 256)))
     {
         int count = *data++, offset = sBufferOffset;
+        int px = position->x, py = position->y;
         while (count-- > 0 && offset <= 511)
         {
             u32 attr0 = *data++, attr1 = *data++;
-            *(u32*)&sBuffer[offset] = ((((attr0 + position->y) & 255) | (attr0 & 0xFF00))
-                | ((((attr1 + position->x) & 511) | (attr1 & 0xFE00)) << 16)) & ~0x300;
+            *(u32*)&sBuffer[offset] = ((((attr0 + py) & 255) | (attr0 & 0xFF00))
+                | ((((attr1 + px) & 511) | (attr1 & 0xFE00)) << 16)) & ~0x300;
             sBuffer[offset + 2] = *data++;
             offset += 4;
         }
@@ -930,7 +956,8 @@ void oam_reset(void)
     }
     if (gRingSubpixelEnabled)
         ring_resetSubpixel();
-    for (i = 0; i < 8; i++) ring_balloonAffineIndex[i] = 255;
+    ((u32*)ring_balloonAffineIndex)[0] = 0xFFFFFFFFu;
+    ((u32*)ring_balloonAffineIndex)[1] = 0xFFFFFFFFu;
 #endif
     sNextAffineId = 0;
     sCellListHead = 0;

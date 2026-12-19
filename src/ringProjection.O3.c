@@ -6,7 +6,7 @@
 void ring_stockProjectActor(Camera*, Actor*, Vec2s16*, s16*);
 u32 ring_umul3232H32(u32, u32);
 
-static const u32 sProjectionReciprocal[] = {
+const u32 ring_sProjectionReciprocal[] = {
 #include "ringProjectionReciprocal.inc"
 };
 
@@ -77,10 +77,9 @@ static inline s32 projectScreenCoordinateSubpixel(s32 value, u32 divisor, u32 re
 
 static void __attribute__((noinline)) ring_projectActorSubpixel(Camera* camera, Actor* actor, Vec2s16* position, s16* scale);
 
-/* Preserve the native fixed-point truncation at every matrix product. The
- * final two quotients can combine their positive divisors exactly:
- * trunc(trunc(value / scale) / 256) == trunc(value / (scale * 256)). */
-void cam_CalcProjectActor(Camera* camera, Actor* actor, Vec2s16* position, s16* scale)
+/* Fallback for subpixel projection or non-standard camera elevation; the
+ * standard race path runs in 0-waitstate ARM IWRAM (cam_CalcProjectActor). */
+void ring_projectActorSlow(Camera* camera, Actor* actor, Vec2s16* position, s16* scale)
 {
     extern u8 gRingSubpixelEnabled;
     s32 x, y, z, screenX, screenY, projectedZ, depth, s, px, py;
@@ -114,10 +113,10 @@ void cam_CalcProjectActor(Camera* camera, Actor* actor, Vec2s16* position, s16* 
     }
     else
     {
-        extern u32 ring_projectDivPair(s32 screenX, s32 screenY, u32 divisor, u32 recip);
-        u32 packed = ring_projectDivPair(screenX, screenY, (u32)s * 256, sProjectionReciprocal[s - 32]);
-        px = (s16)(packed & 0xFFFF);
-        py = (s16)(packed >> 16);
+        u32 divisor = (u32)s * 256;
+        u32 recip = ring_sProjectionReciprocal[s - 32];
+        px = projectScreenCoordinateWithRecip(screenX, divisor, recip);
+        py = projectScreenCoordinateWithRecip(screenY, divisor, recip);
     }
     position->x = (gRingMirrorMode ? -px : px) + camera->screenPos.x;
     position->y = py + camera->screenPos.y + camera->unk380;
@@ -164,7 +163,7 @@ static void __attribute__((noinline)) ring_projectActorSubpixel(Camera* camera, 
         else
         {
             u32 divisor = (u32)s * 256;
-            u32 recip = sProjectionReciprocal[s - 32];
+            u32 recip = ring_sProjectionReciprocal[s - 32];
             px = projectScreenCoordinateSubpixel(screenX, divisor, recip, &fx);
             py = projectScreenCoordinateSubpixel(screenY, divisor, recip, &fy);
         }
@@ -185,4 +184,146 @@ static void __attribute__((noinline)) ring_projectActorSubpixel(Camera* camera, 
 clipped:
     *scale = -1;
 }
+
+/* Full actor projection fast path in 0-waitstate ARM IWRAM. Handles standard
+ * non-subpixel projection (camera->elevation == 0x1000000) bit-identically to
+ * stock cam_CalcProjectActor; subpixel and non-standard elevations tail-call
+ * ring_projectActorSlow in ROM. */
+asm_unified(
+    ".section .ring_irq,\"ax\",%progbits\n"
+    ".arm\n"
+    ".align 2\n"
+    ".global cam_CalcProjectActor\n"
+    ".type cam_CalcProjectActor, %function\n"
+    "cam_CalcProjectActor:\n"
+    "    ldr ip, =gRingSubpixelEnabled\n"
+    "    ldrb ip, [ip]\n"
+    "    cmp ip, #0\n"
+    "    bne .Lproj_slow\n"
+    "    ldr ip, [r0, #0x10]\n"
+    "    cmp ip, #0x1000000\n"
+    "    bne .Lproj_slow\n"
+    "    push {r4-r11, lr}\n"
+    "    mov r4, r0\n"
+    "    mov r5, r2\n"
+    "    mov r6, r3\n"
+    "    ldmia r1, {r7, r8}\n"
+    "    add ip, r0, #0x38\n"
+    "    ldmia ip, {r9, r10, r11}\n"
+    "    sub r7, r7, r9\n"
+    "    sub r8, r8, r10\n"
+    "    rsb r9, r11, #0\n"
+    "    mvn r10, #0xFC000000\n"
+    "    mov r11, r10, lsl #1\n"
+    "    add ip, r7, r10\n"
+    "    cmp ip, r11\n"
+    "    addls ip, r8, r10\n"
+    "    cmpls ip, r11\n"
+    "    addls ip, r9, r10\n"
+    "    cmpls ip, r11\n"
+    "    bhi .Lproj_clipped\n"
+    "    cmp r7, #0\n"
+    "    addlt r7, r7, #127\n"
+    "    mov r7, r7, asr #7\n"
+    "    cmp r8, #0\n"
+    "    addlt r8, r8, #127\n"
+    "    mov r8, r8, asr #7\n"
+    "    cmp r9, #0\n"
+    "    addlt r9, r9, #127\n"
+    "    mov r9, r9, asr #7\n"
+    "    ldr r0, [r4, #0x64]\n"
+    "    mov r1, r7\n"
+    "    bl .Lproj_term\n"
+    "    mov r10, r0\n"
+    "    ldr r0, [r4, #0x70]\n"
+    "    mov r1, r8\n"
+    "    bl .Lproj_term\n"
+    "    add r10, r10, r0\n"
+    "    ldr r0, [r4, #0x7c]\n"
+    "    mov r1, r9\n"
+    "    bl .Lproj_term\n"
+    "    add r10, r10, r0\n"
+    "    rsbs r10, r10, #0x1000000\n"
+    "    ble .Lproj_clipped\n"
+    "    mov r10, r10, asr #16\n"
+    "    sub r2, r10, #32\n"
+    "    cmp r2, #992\n"
+    "    bhi .Lproj_clipped\n"
+    "    ldr r0, [r4, #0x5c]\n"
+    "    mov r1, r7\n"
+    "    bl .Lproj_term\n"
+    "    mov r11, r0\n"
+    "    ldr r0, [r4, #0x68]\n"
+    "    mov r1, r8\n"
+    "    bl .Lproj_term\n"
+    "    add r11, r11, r0\n"
+    "    ldr r0, [r4, #0x60]\n"
+    "    mov r1, r7\n"
+    "    bl .Lproj_term\n"
+    "    mov r7, r0\n"
+    "    ldr r0, [r4, #0x6c]\n"
+    "    mov r1, r8\n"
+    "    bl .Lproj_term\n"
+    "    add r7, r7, r0\n"
+    "    ldr r0, [r4, #0x78]\n"
+    "    mov r1, r9\n"
+    "    bl .Lproj_term\n"
+    "    add r7, r7, r0\n"
+    "    ldr r3, =ring_sProjectionReciprocal\n"
+    "    ldr r3, [r3, r2, lsl #2]\n"
+    "    mov r2, r10, lsl #8\n"
+    "    mov r0, r11\n"
+    "    bl .Lproj_div\n"
+    "    mov r11, r0\n"
+    "    mov r0, r7\n"
+    "    bl .Lproj_div\n"
+    "    ldr ip, =gRingMirrorMode\n"
+    "    ldrb ip, [ip]\n"
+    "    cmp ip, #0\n"
+    "    rsbne r11, r11, #0\n"
+    "    ldr r2, [r4, #0x24]\n"
+    "    ldr r3, [r4, #0x28]\n"
+    "    ldr ip, [r4, #0x380]\n"
+    "    add r11, r11, r2\n"
+    "    add r0, r0, r3\n"
+    "    add r0, r0, ip\n"
+    "    strh r11, [r5, #0]\n"
+    "    strh r0, [r5, #2]\n"
+    "    mov r10, r10, lsl #2\n"
+    ".Lproj_epilogue:\n"
+    "    strh r10, [r6, #0]\n"
+    "    pop {r4-r11, lr}\n"
+    "    bx lr\n"
+    ".Lproj_clipped:\n"
+    "    mvn r10, #0\n"
+    "    b .Lproj_epilogue\n"
+    ".Lproj_slow:\n"
+    "    ldr ip, =ring_projectActorSlow\n"
+    "    bx ip\n"
+    ".Lproj_term:\n"
+    "    cmp r0, #0\n"
+    "    addlt r0, r0, #15\n"
+    "    mov r0, r0, asr #4\n"
+    "    mul r0, r1, r0\n"
+    "    cmp r0, #0\n"
+    "    addlt r0, r0, #31\n"
+    "    mov r0, r0, asr #5\n"
+    "    bx lr\n"
+    ".Lproj_div:\n"
+    "    movs r1, r0\n"
+    "    rsbmi r1, r1, #0\n"
+    "    umull r8, ip, r1, r3\n"
+    "    mul r8, ip, r2\n"
+    "    sub r1, r1, r8\n"
+    "    cmp r1, r2\n"
+    "    addhs ip, ip, #1\n"
+    "    cmp r0, #0\n"
+    "    rsblt r0, ip, #0\n"
+    "    movge r0, ip\n"
+    "    bx lr\n"
+    "    .ltorg\n"
+    ".size cam_CalcProjectActor, .-cam_CalcProjectActor\n"
+    ".thumb\n"
+    ".text\n"
+);
 #endif

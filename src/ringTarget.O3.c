@@ -71,15 +71,19 @@ void race_updateNearbyTargets(Driver* driver)
     unsigned prev = (cp ? cp - 1 : (u8)state->nrCheckpoints - 1) & 255;
     unsigned next = cp == state->nrCheckpoints - 1 ? 0 : cp + 1;
     int depth = driver->actor.drawPos.y;
+    Driver* const* drivers = state->drivers;
+    unsigned count = state->driverCapacity;
     /* Service audio between native driver updates as well as at graphics
      * publication. A heavy item/terrain update can cross a video boundary. */
     if (ring_active()) ring_serviceRenderAudio();
-    for (i = 0; i < state->driverCapacity; i++)
+    for (i = 0; i < count; i++)
     {
-        Driver* other = state->drivers[i];
-        unsigned peer = other->checkpoint & 127;
+        Driver* other = drivers[i];
+        unsigned peer;
         int delta;
-        if (other == driver || (peer != cp && peer != prev && peer != next)) continue;
+        if (other == driver) continue;
+        peer = other->checkpoint & 127;
+        if (peer != cp && peer != prev && peer != next) continue;
         delta = (s8)((u8)depth - (u8)other->actor.drawPos.y);
         distance = delta < 0 ? -delta : delta;
         if (depth < other->actor.drawPos.y)

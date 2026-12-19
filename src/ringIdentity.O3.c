@@ -205,13 +205,14 @@ static int identityDmaCollision(void) __attribute__((noinline));
 static int identityDmaCollision(void)
 {
     DmaQueueEntry* dma = (DmaQueueEntry*)dmaq_getVBlankDmaQueue()->list.head;
+    u32 firstAddr = OBJ_VRAM0 + ring_identityFirstTile * 32;
     while (dma)
     {
         u32 address = (u32)dma->dst, count = dma->config & 0xFFFF;
         u32 bytes = (count ? count : 65536) << ((dma->config & (DMA_32BIT << 16)) ? 2 : 1);
-        if (address < OBJ_VRAM1 && address + bytes > OBJ_VRAM0)
+        if (address < OBJ_VRAM1 && address + bytes > firstAddr)
         {
-            u32 start = address < OBJ_VRAM0 ? OBJ_VRAM0 : address;
+            u32 start = address < firstAddr ? firstAddr : address;
             u32 end = address + bytes;
             if (end > OBJ_VRAM1) end = OBJ_VRAM1;
             if (intersectsResident((start - OBJ_VRAM0) / 32, (end - OBJ_VRAM0 + 31) / 32 - (start - OBJ_VRAM0) / 32)) return TRUE;
@@ -255,9 +256,9 @@ void ring_prepareIdentityGraphics(void)
         ((volatile u32*)patched)[1] = 0;
         ((volatile u32*)patched)[2] = 0;
         ((volatile u32*)patched)[3] = 0;
-        for (object = 0; object < objects; object++)
+        u16* cell = oam;
+        for (object = 0; object < objects; object++, cell += 4)
         {
-            u16* cell = oam + object * 4;
             u32 attr0 = cell[0], attr2 = cell[2];
             u32 tile;
             unsigned shape, count;
@@ -265,15 +266,13 @@ void ring_prepareIdentityGraphics(void)
             tile = attr2 & 1023;
             if (tile >= 512)
             {
-                if (tile >= 0x3E0 && (attr2 >> 12) < 8)
+                unsigned tag = tile - 0x3E0;
+                if (tag < 32 && (attr2 >> 12) < 8)
                 {
-                    int identity = identityIndex(attr2);
-                    if (identity >= 0)
-                    {
-                        cell[0] = attr0 | 0x2000;
-                        cell[2] = (attr2 & ~1023) | ring_identityTiles[identity];
-                        patched[object >> 5] |= 1U << (object & 31);
-                    }
+                    unsigned identity = tag >= 16 ? tag - 8 : tag;
+                    cell[0] = attr0 | 0x2000;
+                    cell[2] = (attr2 & ~1023) | ring_identityTiles[identity];
+                    patched[object >> 5] |= 1U << (object & 31);
                 }
                 continue;
             }

@@ -21,7 +21,14 @@ start_vector:
 	.align
 
 sp_usr:
+.ifdef MKSC_RING
+	// Ring builds: IRQ handlers peak at ~148 bytes of IRQ stack (measured
+	// 8-player race); keep a 928-byte IRQ stack and give 256 bytes to the
+	// IWRAM hot-code region (.ring_irq) below the user stack.
+	.word 0x03007C00
+.else
 	.word 0x03007B00
+.endif
 sp_irq:
 	.word 0x03007FA0
 

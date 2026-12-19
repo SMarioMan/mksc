@@ -72,7 +72,7 @@ for cmd in [
  ['arm-none-eabi-objcopy',*rename,str(root/'build/src/collision.o'),str(a.results/'native.o')],
  ['arm-none-eabi-as','-mcpu=arm7tdmi','-o',str(a.results/'start.o'),str(root/'tools/ring-poc/start.s')],
  *[['arm-none-eabi-gcc','-mcpu=arm7tdmi','-m'+a.mode if name=='collision.o' else '-mthumb','-mthumb-interwork','-O3','-DMKSC_RING=1','-fwrapv','-fno-strict-aliasing','-ffreestanding','-fno-builtin','-I',str(root/'src'),'-I',str(root/'include'),'-I',str(root/'lib'),'-c',str(src),'-o',str(a.results/name)] for src,name in [(a.results/'main.c','main.o'),(root/'src/collision.c','collision.o')]],
- ['arm-none-eabi-ld','-T',str(root/'tools/ring-poc/link.ld'),'-o',str(a.results/'collision.elf'),*[str(a.results/k) for k in ('start.o','native.o','main.o','collision.o')],'-L'+subprocess.check_output(['arm-none-eabi-gcc','-print-libgcc-file-name'],text=True).strip().rsplit('/',1)[0],'-lgcc'],
+ ['arm-none-eabi-ld','-T',str(root/'tools/ring-poc/link.ld'),'--defsym=ring_collideFastIwram=ring_collideFast','-o',str(a.results/'collision.elf'),*[str(a.results/k) for k in ('start.o','native.o','main.o','collision.o')],'-L'+subprocess.check_output(['arm-none-eabi-gcc','-print-libgcc-file-name'],text=True).strip().rsplit('/',1)[0],'-lgcc'],
  ['arm-none-eabi-objcopy','-O','binary',str(a.results/'collision.elf'),str(a.results/'collision.gba')],
  [str(root/'tools/gbafix/gbafix'),str(a.results/'collision.gba'),'-p','-tCOLLISION','-cCOLL','--silent']]:subprocess.run(cmd,cwd=root,check=True)
 proc=subprocess.run([str(a.runner),'--rom',str(a.results/'collision.gba'),'--bios',str(a.bios),'--players','1','--frames','40000','--dump','0x02000000'],capture_output=True,text=True,timeout=600)

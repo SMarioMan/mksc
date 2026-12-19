@@ -54,9 +54,17 @@ link = (root / 'ld_script.ld').read_text()
 # Native decompression scratch extends beyond the frame heap. Put counters
 # above the last native global (0x0203EC8C), outside all graphics scratch.
 link = link.replace('        . = 0x3EBE8;\n        gMenuState = .; . += 4;', '        . = 0x3DC00;\n        src/ringProjection.O3.o(.bss);\n        src/ringProjection.O3.o(COMMON);\n        ASSERT(. <= 0x3E000, "Subpixel EWRAM overlaps stereo PCM buffer");\n        . = 0x3E000;\n        ring_pcmBufferLeft = .; . += 0x630;\n        src/ringSoundControl.O3.o(.bss);\n        src/ringSoundControl.O3.o(COMMON);\n        src/ringBattleAi.o(.bss);\n        src/ringBattleAi.o(COMMON);\n        src/ringMap.O3.o(.bss);\n        src/ringMap.O3.o(COMMON);\n        . = ALIGN(4);\n        ring_prevSrcPalette = .; . += 0x400;\n        ASSERT(. <= 0x3EB90, "Stereo/Battle/Map EWRAM overlaps native EWRAM globals");\n        . = 0x3EBE8;\n        gMenuState = .; . += 4;\n        . = 0x3EC90;\n        ring_audioTiming = .; . += 64;\n        ring_audioDmaOverride = .; . += 4;\n        ring_audioMenuStarts = .; . += 44;\n        . = 0x3ED00;\n        src/ringSessionState.o(.bss);\n        src/ringSessionState.o(COMMON);\n        src/ringColor.o(.bss);\n        src/ringColor.o(COMMON);\n        src/ringSave.o(.bss);\n        src/ringSave.o(COMMON);\n        src/ringSettings.o(.bss);\n        src/ringSettings.o(COMMON);\n        src/ringOptions.o(.bss);\n        src/ringOptions.o(COMMON);\n        src/ringTimeTrial.o(.bss);\n        src/ringTimeTrial.o(COMMON);\n        src/ringMirror.o(.bss);\n        src/ringMirror.o(COMMON);\n        src/ringSinglePak.o(.bss);\n        src/ringSinglePak.o(COMMON);\n        ASSERT(. <= 0x40000, "Audio counters exceed external RAM");')
+# irq_init() copies a fixed 512 bytes from intr_main (220 bytes) into
+# sIntrMain (IWRAM 0x03002400). Place position-independent ARM code in the
+# copied ROM bytes after intr_main and run it from that IWRAM tail.
+link = link.replace('        asm/crt0.o(.text);', '''        asm/crt0.o(.text);
+        . = ALIGN(4);
+        src/collision.o(.ring_tail);
+        ASSERT(. <= intr_main + 0x200, "IWRAM tail code exceeds irq_init's 512-byte intr_main copy");
+        __ring_tail_end = .;''')
 if a.code_padding:
-    link = link.replace('        asm/crt0.o(.text);',
-                        '        asm/crt0.o(.text);\n        . += %d;' % a.code_padding)
+    link = link.replace('        __ring_tail_end = .;',
+                        '        __ring_tail_end = .;\n        . += %d;' % a.code_padding)
 link = link.replace('        src/vcount.o(COMMON);', '''        src/vcount.o(COMMON);
         . = 0x6B40;
         src/ringLink.o(.ring_state);
@@ -121,7 +129,9 @@ link = link.replace('    /* Discard everything not specifically mentioned above.
 
     }
     __ring_irq_load = LOADADDR(.ring_irq);
-    ASSERT(__ring_irq_end <= 0x03007600, "Ring IRQ code overlaps the system stack reserve")
+    /* sIntrMain (pinned at 0x03002400) receives intr_main's 512-byte copy. */
+    ring_collideFastIwram = 0x03002400 + (ring_collideFast - intr_main);
+    ASSERT(__ring_irq_end <= 0x03007700, "Ring IRQ code overlaps the system stack reserve")
     ASSERT(__ring_irq_load + SIZEOF(.ring_irq) <= 0x08FE0000, "ROM content overlaps reserved batteryless save slot at 0x08FE0000")
 
     /* Discard everything not specifically mentioned above. */''')

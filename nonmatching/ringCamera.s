@@ -33,14 +33,12 @@ sub_SetHDMA:
     rsb r4, r4, #0
     ldr r5, [r8, #0x28]
     rsb r5, r5, #159
-    add r6, r8, #0x300
-    add r6, r6, #0x80
+    add r6, r8, #0x380
     ldr r9, [r8, #0x50]
     ldr r7, =BgAffineBuf
     add r7, r7, r9, lsl #9
     add r7, r7, r9, lsl #10
-    add r7, r7, #0x500
-    add r7, r7, #0x100
+    add r7, r7, #0x600
     mov r8, #190
     ldr r11, =gRingMirrorMode
     ldrb r11, [r11]
@@ -91,77 +89,61 @@ sub_SetHDMA:
     .ltorg
 .size sub_SetHDMA, .-sub_SetHDMA
 
-/* ARM IWRAM reciprocal divider for scaled OAM coordinates. Bit-identical to
+/* Reciprocal divider for scaled OAM coordinates in Thumb ROM. Bit-identical to
  * BIOS Div / __divsi3 across all inputs without invoking a SWI on the fast path. */
-.align 2
+.text
+.thumb
+.align 1
 .global ring_spriteDivide
 .type ring_spriteDivide, %function
+.thumb_func
 ring_spriteDivide:
     cmp r1, #1
-    bxeq lr
+    beq .Lring_div_ret
     cmp r1, #2
     blt .Lring_div_fallback
-    cmp r1, #4096
+    movs r2, #1
+    lsls r2, r2, #12
+    cmp r1, r2
     bgt .Lring_div_fallback
-    add r3, r0, #0x10000
-    cmp r3, #0x20000
+    lsls r2, r2, #4
+    adds r3, r0, r2
+    lsls r2, r2, #1
+    cmp r3, r2
     bhi .Lring_div_fallback
-    sub r2, r1, #2
+    subs r2, r1, #2
+    lsls r2, r2, #1
+    ldr r3, =ring_sSpriteReciprocal
+    ldrh r2, [r3, r2]
     movs r3, r0
-    rsbmi r3, r3, #0
-    ldr ip, =ring_sSpriteReciprocal
-    add ip, ip, r2, lsl #1
-    ldrh r2, [ip]
-    mul r2, r3, r2
-    mov r2, r2, lsr #16
-    mul ip, r2, r1
-    sub ip, r3, ip
-    cmp ip, r1
-    addhs r2, r2, #1
+    bpl .Lring_div_pos
+    negs r3, r3
+.Lring_div_pos:
+    muls r2, r3
+    lsrs r2, r2, #16
+    push {r4}
+    movs r4, r2
+    muls r4, r1
+    subs r3, r3, r4
+    pop {r4}
+    cmp r3, r1
+    blo .Lring_div_sign
+    adds r2, r2, #1
+.Lring_div_sign:
     cmp r0, #0
-    rsblt r0, r2, #0
-    movge r0, r2
+    bge .Lring_div_done
+    negs r2, r2
+.Lring_div_done:
+    movs r0, r2
+.Lring_div_ret:
     bx lr
 .Lring_div_fallback:
-    ldr ip, =__divsi3
-    bx ip
+    ldr r2, =__divsi3
+    bx r2
     .ltorg
 .size ring_spriteDivide, .-ring_spriteDivide
 
-/* Compute both projected screen coordinates (px, py) in 0-waitstate ARM IWRAM
- * and return packed (u16)(s16)px | ((u32)(u16)(s16)py << 16). */
-.align 2
-.global ring_projectDivPair
-.type ring_projectDivPair, %function
-ring_projectDivPair:
-    push {r4, r5, lr}
-    mov r4, r1
-    bl .Lproj_div
-    mov r1, r0
-    mov r0, r4
-    mov r4, r1
-    bl .Lproj_div
-    mov r4, r4, lsl #16
-    mov r4, r4, lsr #16
-    orr r0, r4, r0, lsl #16
-    pop {r4, r5, lr}
-    bx lr
-.Lproj_div:
-    movs r1, r0
-    rsbmi r1, r1, #0
-    umull r5, ip, r1, r3
-    mul r5, ip, r2
-    sub r1, r1, r5
-    cmp r1, r2
-    addhs ip, ip, #1
-    cmp r0, #0
-    rsblt r0, ip, #0
-    movge r0, ip
-    bx lr
-.size ring_projectDivPair, .-ring_projectDivPair
-
 /* High 32 bits of unsigned 32x32 product (used by subpixel path). */
-.text
 .arm
 .align 2
 .global ring_umul3232H32

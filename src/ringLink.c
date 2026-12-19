@@ -61,10 +61,14 @@ typedef struct
     u32 rejectedWord, rejectionReason;
     u16 committed[8];
     u8 barrierWaiting, commitPending;
+    /* The local inputs were consumed before this round's COMMIT arrived. Uses
+     * former padding so tools reading fixed RingState offsets are unaffected. */
+    u8 roundOpen;
     u32 commitPacket;
     u8 monitor, consoleCount, mapReady, mapMask;
 } RingState;
 static volatile RingState sRing __attribute__((section(".ring_state")));
+static void ring_finishOpenRound(void);
 static bool32 results_main(void);
 bool32 race_main(void);
 bool32 ring_prepareMapGraphics(void);
@@ -696,6 +700,62 @@ static bool32 receiveMapReady(u32 word, u32 node, u32 seq, u32 id)
     return TRUE;
 }
 
+static void __attribute__((noinline)) receiveCold(u32 word, u32 kind)
+{
+    if (kind == 1)
+    {
+        sRing.rejectedWord = word;
+        sRing.errors++;
+        if (!sRing.owner) ring_diag.resyncPending = TRUE;
+        if (++ring_diag.badCrcStreak >= 16)
+        {
+            sRing.rejectionReason = 2;
+            sRing.failed = TRUE;
+        }
+        return;
+    }
+    if (kind == 2)
+    {
+        sRing.rejectedWord = word;
+        sRing.rejectionReason = 3;
+        sRing.errors++;
+        sRing.failed = TRUE;
+        return;
+    }
+    {
+        u32 type = word >> 28;
+        u32 node = (word >> 25) & 7;
+        u32 seq = (word >> 21) & 15;
+        u32 payload = (word >> 8) & 8191;
+        switch (type)
+        {
+        case DISCOVER:
+        case ANNOUNCE:
+            if (!receiveDiscovery(word, type, payload)) goto invalid;
+            break;
+        case MAP_READY:
+            if (!receiveMapReady(word, node, seq, payload)) goto invalid;
+            break;
+        case ABORT:
+            sRing.rejectedWord = word;
+            sRing.rejectionReason = 4;
+            sRing.failed = TRUE;
+            if (!sRing.owner)
+                enqueue(word);
+            break;
+        default:
+            goto invalid;
+        }
+        ring_diag.goodWords++;
+        return;
+    }
+invalid:
+    sRing.rejectedWord = word;
+    sRing.rejectionReason = 3;
+    sRing.errors++;
+    sRing.failed = TRUE;
+}
+
 static void RING_IRQ receive(u32 word)
 {
     u32 type, node, seq, payload, i;
@@ -711,14 +771,7 @@ static void RING_IRQ receive(u32 word)
     ring_diag.lastRx = word;
     if ((u8)word != checksum(word))
     {
-        sRing.rejectedWord = word;
-        sRing.errors++;
-        if (!sRing.owner) ring_diag.resyncPending = TRUE;
-        if (++ring_diag.badCrcStreak >= 16)
-        {
-            sRing.rejectionReason = 2;
-            sRing.failed = TRUE;
-        }
+        receiveCold(word, 1);
         return;
     }
     ring_diag.badCrcStreak = 0;
@@ -726,24 +779,26 @@ static void RING_IRQ receive(u32 word)
     node = (word >> 25) & 7;
     seq = (word >> 21) & 15;
     payload = (word >> 8) & 8191;
-    switch (type)
+    if (type == READY)
     {
-    case DISCOVER:
-    case ANNOUNCE:
-        if (!receiveDiscovery(word, type, payload)) goto invalid;
-        break;
-    case READY:
         /* Probes can be lost during graphics DMA; repeat the same sampled
          * input until all participants have entered this barrier. */
         if (sRing.rounds && seq == ((sRing.sequence + 15) & 15))
         {
             if (!sRing.owner && node != sRing.id) enqueue(word);
-            break;
+            ring_diag.goodWords++;
+            return;
         }
         if (seq != sRing.sequence || !sRing.count || node >= sRing.count)
-            break;
+        {
+            ring_diag.goodWords++;
+            return;
+        }
         if ((sRing.seen & (1 << node)) && sRing.staged[node] != payload)
-            goto invalid;
+        {
+            receiveCold(word, 2);
+            return;
+        }
         sRing.staged[node] = payload;
         sRing.seen |= 1 << node;
         /* A returning own READY proves that every node has forwarded this
@@ -762,27 +817,32 @@ static void RING_IRQ receive(u32 word)
             word = packet(COMMIT, 0, sRing.sequence, 0);
             goto applyCommit;
         }
-        break;
-    case MAP_READY:
-        if (!receiveMapReady(word, node, seq, payload)) goto invalid;
-        break;
-    case COMMIT:
+        ring_diag.goodWords++;
+        return;
+    }
+    if (type == COMMIT)
+    {
         /* A completed peer forwards a replay without applying it twice.
          * This lets the owner recover a word missed during an IRQ/DMA. */
         if (sRing.rounds && seq == ((sRing.sequence + 15) & 15))
         {
             if (!sRing.owner) enqueue(word);
-            break;
+            ring_diag.goodWords++;
+            return;
         }
         if (!sRing.count || seq != sRing.sequence || node || payload)
-            goto invalid;
+        {
+            receiveCold(word, 2);
+            return;
+        }
         /* A peer can miss an earlier READY during its last graphics DMA.
          * Hold COMMIT until repeated READY packets fill that same vector;
          * never apply a partial vector or disconnect an otherwise intact ring. */
         if (sRing.seen != (1 << sRing.count) - 1)
         {
             sRing.commitPending = TRUE;
-            break;
+            ring_diag.goodWords++;
+            return;
         }
 applyCommit:
         sRing.commitPending = FALSE;
@@ -794,24 +854,10 @@ applyCommit:
         sRing.requested = sRing.frameStarted = FALSE;
         if (!sRing.owner)
             enqueue(word);
-        break;
-    case ABORT:
-        sRing.rejectedWord = word;
-        sRing.rejectionReason = 4;
-        sRing.failed = TRUE;
-        if (!sRing.owner)
-            enqueue(word);
-        break;
-    default:
-        goto invalid;
+        ring_diag.goodWords++;
+        return;
     }
-    ring_diag.goodWords++;
-    return;
-invalid:
-    sRing.rejectedWord = word;
-    sRing.rejectionReason = 3;
-    sRing.errors++;
-    sRing.failed = TRUE;
+    receiveCold(word, 0);
 }
 
 void irq_setHandler(int id, IrqHandler handler);
@@ -1119,9 +1165,39 @@ static void start(bool32 owner)
         enqueue(packet(DISCOVER, 0, 0, 1));
 }
 
+static inline __attribute__((always_inline)) void ring_waitStep(void)
+{
+    if (!sRing.inFlight && !(REG_TM2CNT_H & 0x80))
+        poll();
+    ring_serviceAudio();
+    if (gSceneState.field14 - sRing.startVideoFrame >= (sRing.frameStarted ? 30 : 180))
+    {
+        sRing.timeouts++;
+        ring_captureDiag(sRing.frameStarted ? RING_FAIL_COMMIT_TIMEOUT : RING_FAIL_EXCHANGE_TIMEOUT, 0);
+        sRing.failed = TRUE;
+    }
+    waitForLinkInterrupt();
+}
+
+/* A node may consume a round's inputs as soon as its READY vector is full
+ * (see ring_exchange). The owner's COMMIT still circulates in the background;
+ * finish that round before starting another protocol exchange, so every node
+ * still receives COMMIT(n) before any READY(n + 1) exactly as before. */
+static void ring_finishOpenRound(void)
+{
+    if (!sRing.roundOpen)
+        return;
+    while (!sRing.complete && !sRing.failed)
+        ring_waitStep();
+    sRing.roundOpen = FALSE;
+}
+
 bool32 ring_exchange(void)
 {
     u32 started = ring_cycles();
+    if (sRing.failed)
+        return TRUE;
+    ring_finishOpenRound();
     if (sRing.failed)
         return TRUE;
     if (sRing.count == 1)
@@ -1161,27 +1237,35 @@ bool32 ring_exchange(void)
         else enqueue(packet(READY, sRing.id, sRing.sequence, sRing.staged[sRing.id]));
     }
     REG_IME = 1;
-    do
-    {
-        if (!sRing.inFlight && !(REG_TM2CNT_H & 0x80))
-            poll();
-        ring_serviceAudio();
-        if (gSceneState.field14 - sRing.startVideoFrame >= (sRing.frameStarted ? 30 : 180))
-        {
-            sRing.timeouts++;
-            ring_captureDiag(sRing.frameStarted ? RING_FAIL_COMMIT_TIMEOUT : RING_FAIL_EXCHANGE_TIMEOUT, 0);
-            sRing.failed = TRUE;
-        }
-        waitForLinkInterrupt();
-    } while (!sRing.complete && !sRing.failed);
+    /* Start the owner's clock train now: the loop below may exit at once. */
+    poll();
+    /* READY packets are immutable per round (a conflicting duplicate fails the
+     * link) and COMMIT only copies this same staged vector. Once every racer's
+     * READY is present the frame's inputs are final, so render immediately
+     * instead of waiting for COMMIT to travel the ring. The last node to finish
+     * rendering, which is the critical path, already holds the other inputs.
+     * The round itself stays open until COMMIT arrives (ring_finishOpenRound). */
+    while (!sRing.complete && !sRing.failed &&
+           !(sRing.count && sRing.seen == (1u << sRing.count) - 1))
+        ring_waitStep();
     if (!sRing.failed)
     {
         u32 i;
+        const volatile u16* inputs;
+        /* Read complete only after the loop: COMMIT clears seen when it
+         * applies, but it never alters staged or committed vector values. */
+        if (sRing.complete)
+            inputs = sRing.committed;
+        else
+        {
+            inputs = sRing.staged;
+            sRing.roundOpen = TRUE;
+        }
         /* Publish only in the main thread. The COMMIT IRQ must rearm the
          * cable quickly; game input is consumed after this barrier anyway. */
         for (i = 0; i < 8; i++)
         {
-            ring_sControlWords[i] = i < sRing.count ? sRing.committed[i] ^ 1023 : 1023;
+            ring_sControlWords[i] = i < sRing.count ? inputs[i] ^ 1023 : 1023;
             sio2_sKeyBuf[i] = ring_sControlWords[i] & 1023;
             if (i < 4) ((u16*)&sio2_sMPlayerId)[i + 1] = ring_sControlWords[i];
         }
@@ -1196,6 +1280,8 @@ static bool32 ring_exchangeWord(u16 localWord, u16* outWords)
 {
     u32 i;
     if (!sRing.enabled || sRing.failed) return FALSE;
+    ring_finishOpenRound();
+    if (sRing.failed) return FALSE;
     sRing.barrierWaiting = TRUE;
     REG_IME = 0;
     sRing.barrierWaiting = FALSE;

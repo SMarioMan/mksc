@@ -1,6 +1,9 @@
 #include "common.h"
 #include "scene.h"
 #include "collision.h"
+#ifdef MKSC_RING
+#include <stddef.h>
+#endif
 
 extern u8 col_sCpoiStartIndicesActive[128];
 extern u8 col_sCpoiStartIndicesPassive[128];
@@ -8,34 +11,45 @@ extern u8 col_sCpoiStartIndicesPassive[128];
 #ifdef MKSC_RING
 /* No callbacks run during sorting. Cache the immutable checkpoint bytes on
  * the fast system stack instead of chasing two EWRAM pointers per comparison.
- * Run the entire selection-sort loop in ARM IWRAM to avoid per-element ROM->IWRAM
- * veneer calls while preserving the native selection sort's exact tie order. */
-static void ring_sortCheckpointSelection(u8* keys, Actor** actorList, int count)
-    __attribute__((section(".ring_irq"), target("arm"), noinline));
+ *
+ * This produces exactly the native selection sort's permutation. At step i the
+ * native loop keeps i unless some later key is strictly lower, and otherwise
+ * selects the first occurrence of the suffix minimum. A suffix-minimum table
+ * answers both questions without rescanning the suffix; after a swap only the
+ * table entries up to the swapped position change. Lists are nearly sorted
+ * from the previous frame, so this is close to linear instead of quadratic. */
 static void ring_sortCheckpointSelection(u8* keys, Actor** actorList, int count)
 {
-    int i;
+    u8 suffixMin[65];
+    int i, j, m = 255;
+    suffixMin[count] = 255;
+    for (j = count - 1; j >= 0; j--)
+    {
+        int k = keys[j];
+        if (k < m) m = k;
+        suffixMin[j] = m;
+    }
     for (i = 0; i < count - 1; i++)
     {
-        int selected = i;
-        int lowest = keys[i];
-        int cursor;
-        for (cursor = i + 1; cursor < count; cursor++)
+        int lowest = suffixMin[i + 1];
+        int selected;
+        Actor* tempActor;
+        if (keys[i] <= lowest)
+            continue;
+        selected = i + 1;
+        while (keys[selected] != lowest)
+            selected++;
+        tempActor = actorList[selected];
+        keys[selected] = keys[i];
+        keys[i] = (u8)lowest;
+        actorList[selected] = actorList[i];
+        actorList[i] = tempActor;
+        m = suffixMin[selected + 1];
+        for (j = selected; j > i; j--)
         {
-            int k = keys[cursor];
-            if (k < lowest)
-            {
-                lowest = k;
-                selected = cursor;
-            }
-        }
-        if (selected != i)
-        {
-            Actor* tempActor = actorList[selected];
-            keys[selected] = keys[i];
-            keys[i] = (u8)lowest;
-            actorList[selected] = actorList[i];
-            actorList[i] = tempActor;
+            int k = keys[j];
+            if (k < m) m = k;
+            suffixMin[j] = m;
         }
     }
 }
@@ -135,7 +149,8 @@ static inline void collide(Actor* actorA, Actor* actorB)
 #ifdef MKSC_RING
 /* Hoist actorA's position/size into registers across the inner j-loop.
  * Reload only if a collision callback actually fires (rare). */
-static bool32 __attribute__((noinline)) collideAfterX(Actor* actorA, Actor* actorB)
+bool32 __attribute__((noinline, used)) collideAfterX(Actor* actorA, Actor* actorB);
+bool32 __attribute__((noinline, used)) collideAfterX(Actor* actorA, Actor* actorB)
 {
     int size = (actorA->sizeY + actorB->sizeY) << 14;
     if (math_abs(actorA->posY - actorB->posY) > size)
@@ -156,31 +171,132 @@ static bool32 __attribute__((noinline)) collideAfterX(Actor* actorA, Actor* acto
     return FALSE;
 }
 
-static void collideRangeCached(Actor* actorA, Actor* const* list, int start, int end)
-{
-    s32 aX = actorA->posX;
-    int aSizeX = actorA->sizeX;
-    Actor* const* p = list + start;
-    Actor* const* endP = list + end;
-    while (p < endP)
-    {
-        Actor* actorB = *p++;
-        s32 dx;
-        if (actorB == actorA)
-            continue;
-        dx = aX - actorB->posX;
-        if (dx < 0) dx = -dx;
-        if (dx > ((aSizeX + actorB->sizeX) << 14))
-            continue;
-        if (collideAfterX(actorA, actorB))
-        {
-            aX = actorA->posX;
-            aSizeX = actorA->sizeX;
-        }
-    }
-}
+/* Both native checkpoint-window sweeps (active/active, then active/passive)
+ * in one ARM routine. It is linked directly after intr_main in ROM, so
+ * irq_init()'s fixed 512-byte copy of intr_main into IWRAM also copies this
+ * code; it runs from that otherwise unused IWRAM tail (see build.py).
+ * The code must stay position independent: no switch tables and no address
+ * of a local function; external calls are long calls through literals.
+ *
+ * Every native range call is reproduced in order. Ranges whose start is not
+ * below their end are no-ops natively too, so the native guards are implied.
+ * List counts and entries are reread from memory where the native loops
+ * reread them, because collision callbacks may run between pairs. */
+/* Layout facts used by the assembly below. */
+typedef char ring_colCheck0[(offsetof(Actor, sizeX) == 12) ? 1 : -1];
+typedef char ring_colCheck1[(offsetof(Actor, checkpointId) == 54) ? 1 : -1];
+typedef char ring_colCheck2[(offsetof(CollisionList, activeList) == 4) ? 1 : -1];
+typedef char ring_colCheck3[(offsetof(CollisionList, passiveList) == 100) ? 1 : -1];
+typedef char ring_colCheck4[(offsetof(CollisionList, passiveCount) == 1) ? 1 : -1];
+
+/* void ring_collideFast(const CollisionList* colList, int nrCheckpoints)
+ * r4 colList, r5 nrCheckpoints, r6 list offset (0 = active/active pass,
+ * 96 = active/passive pass), r7 start indices, r8 i, r9 actorA,
+ * r10 start index s, r11 end index e.
+ * .Lcol_range (from=r0, to=r1) is the X-rejection loop of collideRangeCached:
+ * actorA's posX/sizeX stay in registers and are reloaded only after a
+ * callback ran; Y/Z/field_38/callbacks stay in collideAfterX (ROM).
+ * Size limit: 0x124 bytes (512-byte intr_main copy minus intr_main). */
+asm_unified(
+    ".section .ring_tail,\"ax\",%progbits\n"
+    ".arm\n"
+    ".align 2\n"
+    ".global ring_collideFast\n"
+    ".type ring_collideFast, %function\n"
+    "ring_collideFast:\n"
+    "    push {r4-r11, lr}\n"
+    "    mov r4, r0\n"
+    "    mov r5, r1\n"
+    "    mov r6, #0\n"
+    ".Lcol_pass:\n"
+    "    cmp r6, #0\n"
+    "    ldreq r7, =col_sCpoiStartIndicesActive\n"
+    "    ldrne r7, =col_sCpoiStartIndicesPassive\n"
+    "    mov r8, #0\n"
+    ".Lcol_actor:\n"
+    "    ldrb r0, [r4]\n"
+    "    cmp r8, r0\n"
+    "    bge .Lcol_pass_next\n"
+    "    add r0, r4, #4\n"
+    "    ldr r9, [r0, r8, lsl #2]\n"
+    "    ldrb r0, [r9, #54]\n"
+    "    cmp r0, #127\n"
+    "    beq .Lcol_actor_next\n"
+    "    subs r1, r0, #2\n"
+    "    addmi r1, r1, r5\n"
+    "    add r2, r0, #3\n"
+    "    cmp r2, r5\n"
+    "    subge r2, r2, r5\n"
+    "    ldrb r10, [r7, r1]\n"
+    "    ldrb r11, [r7, r2]\n"
+    /* lo = pass ? 0 : i + 1; active pass: if (s < i + 1) s = i + 1.
+     * In the passive pass the flags come from cmp r6 (r6 > 0): no 'lt'. */
+    "    cmp r6, #0\n"
+    "    movne r3, #0\n"
+    "    addeq r3, r8, #1\n"
+    "    cmpeq r10, r3\n"
+    "    movlt r10, r3\n"
+    "    cmp r10, r11\n"
+    "    movlt r0, r10\n"
+    "    movge r0, r3\n"
+    "    mov r1, r11\n"
+    "    bl .Lcol_range\n"
+    "    cmp r10, r11\n"
+    "    blt .Lcol_actor_next\n"
+    "    mov r0, r10\n"
+    /* Reread activeCount (offset 0) or passiveCount (offset 1 = 96 >> 6). */
+    "    ldrb r1, [r4, r6, lsr #6]\n"
+    "    bl .Lcol_range\n"
+    ".Lcol_actor_next:\n"
+    "    add r8, r8, #1\n"
+    "    b .Lcol_actor\n"
+    ".Lcol_pass_next:\n"
+    "    eors r6, r6, #96\n"
+    "    bne .Lcol_pass\n"
+    "    pop {r4-r11, lr}\n"
+    "    bx lr\n"
+    /* p and endP are biased by -4 (list = colList + 4 + r6); pre-indexed
+     * loads add the 4 back while the p < endP comparison is unchanged. */
+    ".Lcol_range:\n"
+    "    push {r4-r7, lr}\n"
+    "    add r2, r4, r6\n"
+    "    add r4, r2, r0, lsl #2\n"
+    "    add r5, r2, r1, lsl #2\n"
+    ".Lcol_reload:\n"
+    "    ldr r6, [r9]\n"
+    "    ldrb r7, [r9, #12]\n"
+    ".Lcol_pair:\n"
+    "    cmp r4, r5\n"
+    "    popcs {r4-r7, pc}\n"
+    "    ldr r1, [r4, #4]!\n"
+    "    cmp r1, r9\n"
+    "    beq .Lcol_pair\n"
+    "    ldr r0, [r1]\n"
+    "    subs r0, r6, r0\n"
+    "    rsbmi r0, r0, #0\n"
+    "    ldrb r2, [r1, #12]\n"
+    "    add r2, r2, r7\n"
+    "    cmp r0, r2, lsl #14\n"
+    "    bgt .Lcol_pair\n"
+    "    mov r0, r9\n"
+    "    ldr r3, =collideAfterX\n"
+    "    mov lr, pc\n"
+    "    bx r3\n"
+    "    cmp r0, #0\n"
+    "    bne .Lcol_reload\n"
+    "    b .Lcol_pair\n"
+    "    .ltorg\n"
+    ".size ring_collideFast, .-ring_collideFast\n"
+    ".thumb\n"
+    ".text\n"
+);
+
+/* IWRAM run address of ring_collideFast (defined by the ring linker script). */
+extern void ring_collideFastIwram(const CollisionList* colList, int nrCheckpoints)
+    __attribute__((long_call));
 #endif
 
+#ifndef MKSC_RING
 static void collideActiveActiveFast(const CollisionList* colList, u8* cpoiStartIndices, int nrCheckpoints)
 {
     int i, j;
@@ -207,29 +323,19 @@ static void collideActiveActiveFast(const CollisionList* colList, u8* cpoiStartI
             startIdx = i + 1;
         if (startIdx < endIdx)
         {
-#ifdef MKSC_RING
-            collideRangeCached(actorA, colList->activeList, startIdx, endIdx);
-#else
             for (j = startIdx; j < endIdx; j++)
                 collide(actorA, colList->activeList[j]);
-#endif
         }
         else
         {
-#ifdef MKSC_RING
-            if (i + 1 < endIdx)
-                collideRangeCached(actorA, colList->activeList, i + 1, endIdx);
-            if (startIdx < colList->activeCount)
-                collideRangeCached(actorA, colList->activeList, startIdx, colList->activeCount);
-#else
             for (j = i + 1; j < endIdx; j++)
                 collide(actorA, colList->activeList[j]);
             for (j = startIdx; j < colList->activeCount; j++)
                 collide(actorA, colList->activeList[j]);
-#endif
         }
     }
 }
+#endif
 
 static void collideActiveActive(const CollisionList* colList)
 {
@@ -243,6 +349,7 @@ static void collideActiveActive(const CollisionList* colList)
     }
 }
 
+#ifndef MKSC_RING
 static void collideActivePassiveFast(const CollisionList* colList, u8* cpoiStartIndices, int nrCheckpoints)
 {
     int i, j;
@@ -270,31 +377,21 @@ static void collideActivePassiveFast(const CollisionList* colList, u8* cpoiStart
         endIdx = cpoiStartIndices[endCpoi];
         if (startIdx < endIdx)
         {
-#ifdef MKSC_RING
-            collideRangeCached(actorA, colList->passiveList, startIdx, endIdx);
-#else
             for (j = startIdx; j < endIdx; j++)
                 collide(actorA, colList->passiveList[j]);
-#endif
         }
         else
         {
-#ifdef MKSC_RING
-            if (endIdx > 0)
-                collideRangeCached(actorA, colList->passiveList, 0, endIdx);
-            if (startIdx < colList->passiveCount)
-                collideRangeCached(actorA, colList->passiveList, startIdx, colList->passiveCount);
-#else
             for (j = 0; j < endIdx; j++)
                 collide(actorA, colList->passiveList[j]);
 
             actorA2 = actorA;
             for (j = startIdx; j < colList->passiveCount; j++)
                 collide(actorA2, colList->passiveList[j]);
-#endif
         }
     }
 }
+#endif
 
 static void collideActivePassive(const CollisionList* colList)
 {
@@ -341,8 +438,12 @@ void col_collide(CollisionList* colList)
     {
         sortByCheckpoint(colList->activeList, colList->activeCount, col_sCpoiStartIndicesActive, nrCheckpoints);
         sortByCheckpoint(colList->passiveList, colList->passiveCount, col_sCpoiStartIndicesPassive, nrCheckpoints);
+#ifdef MKSC_RING
+        ring_collideFastIwram(colList, nrCheckpoints);
+#else
         collideActiveActiveFast(colList, col_sCpoiStartIndicesActive, nrCheckpoints);
         collideActivePassiveFast(colList, col_sCpoiStartIndicesPassive, nrCheckpoints);
+#endif
     }
     else
     {

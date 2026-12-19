@@ -129,6 +129,31 @@ static u32 sHwPalette32[256];
 static bool8 sHwPaletteReady;
 static bool8 sPrevPaletteValid;
 
+static const u32* ring_scanPaletteDiffARM(const u32* src, const u32* prev, const u32* end)
+    __attribute__((section(".ring_irq"), target("arm"), noinline));
+static const u32* ring_scanPaletteDiffARM(const u32* src, const u32* prev, const u32* end)
+{
+    const u32* cur = src;
+    asm volatile(
+        "1:\n"
+        "ldmia %0!, {r4-r7}\n"
+        "ldmia %1!, {r8-r11}\n"
+        "eors r12, r4, r8\n"
+        "eoreqs r12, r5, r9\n"
+        "eoreqs r12, r6, r10\n"
+        "eoreqs r12, r7, r11\n"
+        "subne %0, %0, #16\n"
+        "bne 2f\n"
+        "cmp %0, %2\n"
+        "blo 1b\n"
+        "2:\n"
+        : "+r"(cur), "+r"(prev)
+        : "r"(end)
+        : "r4", "r5", "r6", "r7", "r8", "r9", "r10", "r11", "r12", "cc", "memory"
+    );
+    return cur;
+}
+
 static void updateHwPalette(const u16* src, u32 bytes)
 {
     const u16* lut = activeLut();
@@ -151,21 +176,27 @@ static void updateHwPalette(const u16* src, u32 bytes)
     {
         const u32* s = src32;
         const u32* end = src32 + (words & ~3u);
-        u32* p = ring_prevSrcPalette;
-        u32* d = sHwPalette32;
         while (s < end)
         {
-            u32 w0 = s[0], w1 = s[1], w2 = s[2], w3 = s[3];
-            if ((w0 ^ p[0]) | (w1 ^ p[1]) | (w2 ^ p[2]) | (w3 ^ p[3]))
+            u32 idx;
+            u32* p;
+            u32* d;
+            s = ring_scanPaletteDiffARM(s, ring_prevSrcPalette + (u32)(s - src32), end);
+            if (s >= end)
+                break;
+            idx = (u32)(s - src32);
+            p = ring_prevSrcPalette + idx;
+            d = sHwPalette32 + idx;
+            for (i = 0; i < 4; i++)
             {
-                if (w0 != p[0]) { p[0] = w0; d[0] = (u32)lut[w0 & 0x7FFFu] | ((u32)lut[(w0 >> 16) & 0x7FFFu] << 16); }
-                if (w1 != p[1]) { p[1] = w1; d[1] = (u32)lut[w1 & 0x7FFFu] | ((u32)lut[(w1 >> 16) & 0x7FFFu] << 16); }
-                if (w2 != p[2]) { p[2] = w2; d[2] = (u32)lut[w2 & 0x7FFFu] | ((u32)lut[(w2 >> 16) & 0x7FFFu] << 16); }
-                if (w3 != p[3]) { p[3] = w3; d[3] = (u32)lut[w3 & 0x7FFFu] | ((u32)lut[(w3 >> 16) & 0x7FFFu] << 16); }
+                u32 w = s[i];
+                if (w != p[i])
+                {
+                    p[i] = w;
+                    d[i] = (u32)lut[w & 0x7FFFu] | ((u32)lut[(w >> 16) & 0x7FFFu] << 16);
+                }
             }
             s += 4;
-            p += 4;
-            d += 4;
         }
         for (i = words & ~3u; i < words; i++)
         {

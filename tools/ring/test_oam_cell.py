@@ -27,6 +27,9 @@ u8 gRingForceFullResSprites = 0;
 void ring_resetSubpixel(void) {}
 u16 ring_lookupSubpixel(const Vec2s16* p) { (void)p; return 0; }
 void ringSettings_refreshSpriteLod(void) {}
+const u16 ring_sSpriteReciprocal[] = {
+#include "ringReciprocal.inc"
+};
 s32 ring_spriteDivide(s32 n, s32 d) { return Div(n,d); }
 static u32 state;
 static u32 random32(void) { state^=state<<13;state^=state>>17;state^=state<<5;return state; }
