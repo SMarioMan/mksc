@@ -52,7 +52,10 @@ for n in a.players:
                         (2450,128),(2465,0),(2530,128),(2545,0),(2650,1),(2665,0)]:
                 rows.extend((f,i,k) for i in range(n))
             for f,k in [(3000,8),(3015,0),(3200,1),(3215,0),(3400,1),(3415,0),
-                        (3600,1),(3615,0),(3800,1),(3815,0),(4000,1),(4015,0)]:
+                        (3600,1),(3615,0),(3800,1),(3815,0),(4000,1),(4015,0),
+                        # Native course selection confirms the cup and the
+                        # track separately; confirm the track list too.
+                        (4300,1),(4315,0)]:
                 rows.extend((f,i,k) for i in range(n if f in (3600,3615) else 1))
         else:
             extra=['--break-frame','3600','--restore-frame','3900'];frames=10000

@@ -39,7 +39,7 @@ void ring_restoreIdentityTiles(void)
         unsigned object, color;
         for (object = 0; object < 128; object++)
             if ((oam[object * 4] & 0x2000) && oam[object * 4 + 2] >> 12 < 8) oam[object * 4] = 0x200;
-        for (color = 1; color <= 10; color++) ((vu16*)OBJ_PLTT)[color * 16] = original[color * 16];
+        for (color = 1; color <= 15; color++) ((vu16*)OBJ_PLTT)[color * 16] = original[color * 16];
         pltt_setDirtyFlag(TRUE);
     }
     restoreTiles(ring_identityPendingRestore, ring_identityOldTiles);
@@ -338,8 +338,14 @@ void ring_publishIdentityPalette(void)
      * transparent for every native 4-bpp sprite. Wheel/kart colors stay native. */
     {
         extern u16 ring_mapColor(u16 rgb555);
+        /* Battle balloon outlines for P2..P7 (~55% of each body color, warm
+         * shifted like the native outline). P1 uses the native balloon palette
+         * in OBJ bank 1; P8 and the label shadow share black at 160. */
+        static const u8 outlineSlots[6] = {144, 176, 192, 208, 224, 240};
+        static const u16 outlines[6] = {0x0200, 0x01D2, 0x4410, 0x4040, 0x00D2, 0x45E0};
         for (index = 0; index < 8; index++) palette[(index + 1) * 16] = ring_mapColor(colors[index]);
-        palette[144] = ring_mapColor(0x7FFF); palette[160] = 0;
+        for (index = 0; index < 6; index++) palette[outlineSlots[index]] = ring_mapColor(outlines[index]);
+        palette[160] = 0;
     }
     ring_identityPalettePatched = 1;
     elapsed = REG_VCOUNT;

@@ -58,7 +58,7 @@ def run(n,mode):
         if mode=='battle' and f in (2500,2515):continue
         rows.extend((f,i,k) for i in range(n if f < 1500 or f in (2000,2015) else 1))
     if mode == 'battle':
-        rows.extend([(1600,0,128),(1615,0,0)])
+        rows.extend([(1625, 0, 128), (1635, 0, 0)])
         for step in range(3):
             rows.extend([(2600+step*40,0,128),(2620+step*40,0,0)])
         rows.extend((3500,i,0 if i == 0 else 17) for i in range(n))

@@ -3,6 +3,9 @@
 import argparse
 import json
 from pathlib import Path
+import sys
+sys.path.insert(0, str(Path(__file__).parent))
+from ringsyms import runner_symbol_args
 import subprocess
 
 p = argparse.ArgumentParser(description=__doc__)
@@ -19,7 +22,7 @@ for line in (Path(__file__).parent / 'inputs/ring-vs.csv').read_text().splitline
     f = int(f)
     if int(i) == 0 and f < 3500 and f not in (2500, 2515):
         events.extend((f, j, int(k, 16)) for j in range(8 if f < 1500 or f in (2000, 2015) else 1))
-events.extend([(1600, 0, 128), (1615, 0, 0)])
+events.extend([(1625, 0, 128), (1635, 0, 0)])
 for step in range(3):
     events.extend([(2600 + step * 40, 0, 128), (2620 + step * 40, 0, 0)])
 events.extend((3500, i, 17 if i in (2, 3) else 0) for i in range(8))
@@ -34,7 +37,7 @@ for name, frames in [('mixed', 9000), ('survivors', 9000)]:
     snapshot = a.results / (name + '.json')
     if not a.analyze_only:
         command = [
-            str(a.runner), '--ring', '--ring-quantum', '2048', '--rom', str(a.rom), '--bios', str(a.bios),
+            str(a.runner), *runner_symbol_args(a.rom),'--ring', '--ring-quantum', '2048', '--rom', str(a.rom), '--bios', str(a.bios),
             '--players', '8', '--frames', str(frames), '--input', str(inputs),
             '--barrier-before-input', '--barrier-state', '0x03006B40',
             '--screens', str(a.results / name)

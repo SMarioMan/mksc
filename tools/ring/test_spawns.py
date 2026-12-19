@@ -44,7 +44,7 @@ for group in a.sets:
             for f,k in base:
                 if f in (2500,2515):continue
                 events.extend((f,i,k) for i in range(n if f<1500 or f in (2000,2015) else 1))
-            events += [(1600,0,128),(1615,0,0)]
+            events += [(1625, 0, 128), (1635, 0, 0)]
             if group=='retro':
                 events += [(2850,0,256),(2865,0,0)]
             for j in range(arena):

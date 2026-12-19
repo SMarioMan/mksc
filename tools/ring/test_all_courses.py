@@ -72,7 +72,7 @@ def run(case):
  for f,k in base:events.extend((f,i,k) for i in range(8 if f<1500 or f in (2000,2015) else 1))
  def key(f,k):events.extend([(f,0,k),(f+15,0,0)])
  if battle:
-  key(1600,128)
+  key(1625,128)
   for step in range(idx):key(2600+step*40,128)
   if kind=='retro-battle':key(2900,256)
   key(3300 if kind=='retro-battle' else 3000,1);key(3700,1);key(3900,1)

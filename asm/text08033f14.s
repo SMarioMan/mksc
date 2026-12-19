@@ -54864,7 +54864,11 @@ _0804E56C:
 	bl map_getBufferPtr2d
 	adds r1, r0, #0
 	adds r0, r5, #0
+	.ifdef MKSC_RING
+	bl ring_drawTurnSign
+	.else
 	bl sub_804F6F4
+	.endif
 	movs r0, #1
 	bl map_setBufferDirty
 	ldr r0, _0804E5C8 @ =0x0203EC5C
@@ -55041,7 +55045,11 @@ _0804E6EC:
 	bl map_getBufferPtr2d
 	adds r1, r0, #0
 	adds r0, r4, #0
+	.ifdef MKSC_RING
+	bl ring_drawTurnSign
+	.else
 	bl sub_804F6F4
+	.endif
 	movs r0, #1
 	bl map_setBufferDirty
 	ldr r1, _0804E728 @ =0x0203EC64

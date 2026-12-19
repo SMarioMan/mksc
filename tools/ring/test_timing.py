@@ -38,7 +38,9 @@ for n in a.players:
                 continue
             events.extend((frame, i, keys) for i in range(n if frame < 1500 or frame in (2000, 2015) else 1))
         if mode == 'battle':
-            events.extend([(1600, 0, 128), (1615, 0, 0)])
+            # The choose-a-game menu ignores input until its intro animation
+            # finishes (~frame 1620); move from VS. to Battle before the A at 1650.
+            events.extend([(1625, 0, 128), (1635, 0, 0)])
         inputs = a.results / (name + '.csv')
         inputs.write_text(''.join(f'{f},{i},{k:x}\n' for f, i, k in sorted(events)))
         video = a.results / (name + '-video.csv')

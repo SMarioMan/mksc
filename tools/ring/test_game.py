@@ -56,9 +56,9 @@ for n in a.players:
             for slot in range(n if shared else 1):
                 events.append((frame, slot if shared else a.host, keys))
         if mode == 'gp':
-            events.extend([(1600, a.host, 64), (1615, a.host, 0)])
+            events.extend([(1625, a.host, 64), (1635, a.host, 0)])
         if mode == 'battle':
-            events.extend([(1600, a.host, 128), (1615, a.host, 0)])
+            events.extend([(1625, a.host, 128), (1635, a.host, 0)])
             for step in range(a.arena):
                 events.extend([(2600 + step * 40, a.host, 128), (2620 + step * 40, a.host, 0)])
         events.extend((3500, slot, HELD[(slot + n - a.host) % n]) for slot in range(n))

@@ -130,6 +130,22 @@ u16 ringMirror_swapKeys(u16 keys)
     return keys;
 }
 
+/* The HUD turn-warning sign (BG0, columns 13-16 centred on x=120) is drawn
+ * from one of two native tilemaps: _080EEF30 and its horizontally flipped twin
+ * _080EEF4C. Mirror Mode shows the opposite turn direction, so draw the twin. */
+void ring_drawTurnSign(const u16* tilemap, u16* dest)
+{
+    extern const u16 _080EEF30[];
+    extern const u16 _080EEF4C[];
+    extern void sub_804F6F4(const u16* tilemap, u16* dest);
+    if (gRingMirrorMode)
+    {
+        if (tilemap == _080EEF30) tilemap = _080EEF4C;
+        else if (tilemap == _080EEF4C) tilemap = _080EEF30;
+    }
+    sub_804F6F4(tilemap, dest);
+}
+
 void ringMirror_setupClassMenu(u32* widgetBlock)
 {
     if (ringMirror_isUnlocked())

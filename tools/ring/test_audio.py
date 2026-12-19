@@ -26,7 +26,7 @@ for l in (Path(__file__).parent/'inputs/ring-vs.csv').read_text().splitlines():
  f,i,k=l.split(',');f=int(f)
  if int(i)==0 and f<2230 and (not a.boot_ring or f>=1500):events.extend((f,j,int(k,16)) for j in range(8 if f<1500 or f in (2000,2015) else 1))
 # Luigi Circuit reproduces the rain animation/audio contention.
-if a.gp:events.extend(((1600,0,64),(1615,0,0)))
+if a.gp:events.extend(((1625, 0, 64), (1635, 0, 0)))
 course_keys=((2800,256),(3200,1),(3500,1)) if a.gp else ((3000,128),(3040,128),(3400,1),(4300,1),(4600,1))
 for f,k in course_keys:
  events.extend(((f,0,k),(f+15,0,0)))

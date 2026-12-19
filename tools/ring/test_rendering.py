@@ -10,6 +10,9 @@ import csv
 import hashlib
 import json
 from pathlib import Path
+import sys
+sys.path.insert(0, str(Path(__file__).parent))
+from ringsyms import runner_symbol_args, color_profiles
 import subprocess
 
 p = argparse.ArgumentParser(description=__doc__)
@@ -38,12 +41,12 @@ for case in ('menu', 'vs', 'battle'):
         shared = frame < 1500 or frame in (2000, 2015)
         rows.extend((frame, slot, keys) for slot in range(8 if shared else 1))
     if case == 'battle':
-        rows.extend([(1600, 0, 128), (1615, 0, 0)])
+        rows.extend([(1625, 0, 128), (1635, 0, 0)])
     inputs = a.results / (case + '.csv')
     inputs.write_text(''.join(f'{f},{s},{k:x}\n' for f, s, k in sorted(rows)))
     video = a.results / (case + '-video.csv')
     first, last = (2100, 2400) if case == 'menu' else (4000, 4700)
-    proc = subprocess.run([str(a.runner), '--ring', '--ring-quantum', '2048', '--rom', str(rom), '--bios', str(a.bios),
+    proc = subprocess.run([str(a.runner), *runner_symbol_args(a.rom),'--ring', '--ring-quantum', '2048', '--rom', str(rom), '--bios', str(a.bios),
                            '--players', '8', '--frames', str(last), '--input', str(inputs),
                            '--video-log', str(video), '--video-from', str(first),
                            '--dump', '0x03006B40', '--barrier-before-input', '--barrier-state', '0x03006B40',
@@ -60,12 +63,18 @@ for case in ('menu', 'vs', 'battle'):
     assert len(frames) == (last - first) * 8, len(frames)
     assert all(not row['invalidObjects'] for row in frames)
     if case == 'menu':
-        cursor_colors = [(20,20,31),(8,8,27),(2,2,16),(31,25,20),(27,17,8),(16,9,2),
-                         (20,31,31),(8,27,27),(2,16,16),(27,20,27),(20,8,20),(11,2,11),(31,31,31),(0,0,0)]
-        expected_hash = 2166136261
-        for red,green,blue in cursor_colors:
-            expected_hash = ((expected_hash ^ (red | green << 5 | blue << 10)) * 16777619) & 0xFFFFFFFF
-        assert all(row['cursorPaletteHash'] == expected_hash for row in frames), 'Extended cursors borrowed changing portrait colors'
+        # sExtraCursorPalette (ringLink.c), mapped through the active colour
+        # profile LUT (mGBA presents as a Game Boy Player).
+        cursor_colors = [0x7F75,0x79A4,0x4082,0x573F,0x09DF,0x00B1,0x7FF6,0x6300,0x3160,
+                         0x7EFD,0x78F3,0x444A,0x7FFF,0]
+        expected_hashes = set()
+        for lut in color_profiles(a.rom).values():
+            expected_hash = 2166136261
+            for color in cursor_colors:
+                expected_hash = ((expected_hash ^ lut(color)) * 16777619) & 0xFFFFFFFF
+            expected_hashes.add(expected_hash)
+        assert len({row['cursorPaletteHash'] for row in frames}) == 1, 'Extended cursors borrowed changing portrait colors'
+        assert frames[0]['cursorPaletteHash'] in expected_hashes, 'Extended cursor palette changed'
         assert all(row['dispcnt'] & 7 in (0,1) for row in frames)
         assert all(row['menuCursors'] == (16 if row['player'] >= 4 else 1 << row['player']) for row in frames), 'The native local cursor disappeared or another player cursor leaked into this view'
         print(f'PASS native menu: one correctly indexed native local cursor in each of {len(frames)} completed frames', flush=True)
@@ -77,8 +86,11 @@ for case in ('menu', 'vs', 'battle'):
             hud = node['game']['hud']
             assert all(hud['kartPalettesMatch']), 'A native kart palette was overwritten'
             assert hud['minimapTiles'] == list(range(0xB100, 0xB140)), 'Native minimap tiles were erased'
-            assert hud['skyPalette'] == [64484, 1057, 2114, 5251, 7332, 9445, 13672, 15753,
-                                         51794, 53908, 56022, 58136, 60250, 62364, 64478, 0], 'Peach Circuit sky palette changed'
+            sky = [64484, 1057, 2114, 5251, 7332, 9445, 13672, 15753,
+                   51794, 53908, 56022, 58136, 60250, 62364, 64478, 0]
+            # Raw ROM colours on AGB; GBP/DS profiles store LUT-mapped colours.
+            assert hud['skyPalette'] in [sky] + [[lut(c) for c in sky] for name, lut in color_profiles(a.rom).items()
+                                                 if name != 'agb'], 'Peach Circuit sky palette changed'
             assert all(row == list(range(0xD080 + [0, 1, 3, 2][i] * 4, 0xD084 + [0, 1, 3, 2][i] * 4))
                        for i, row in enumerate(hud['portraits'])), 'Native four-portrait HUD changed'
         for player in range(8):

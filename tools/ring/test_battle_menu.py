@@ -69,7 +69,7 @@ for count in a.players:
         offset = min(changed[0] if changed else 0, len(palette) - 16) & ~1
         colors = list(struct.unpack_from('<8H', palette, offset))
         rows = [(f, i, k) for f, k in base for i in range(count if f < 1500 or f in (2000, 2015) else 1)]
-        rows += [(1600, 0, 128), (1615, 0, 0), (2850, 0, 256), (2865, 0, 0)]
+        rows += [(1625, 0, 128), (1635, 0, 0), (2850, 0, 256), (2865, 0, 0)]
         for step in range(arena):
             rows += [(2600 + step * 40, 0, 128), (2615 + step * 40, 0, 0)]
         if not retro:

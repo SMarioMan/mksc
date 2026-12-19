@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Generate 8-bpp player labels, native balloon silhouettes and minimap dots.
 
-Only nonzero multiples of 16 are used as colors. Those OBJ palette entries
-are transparent in every native 4-bpp sprite, leaving kart palettes intact.
+Labels, dots and balloon bodies/outlines use only nonzero multiples of 16.
+Those OBJ palette entries are transparent in every native 4-bpp sprite, leaving
+kart palettes intact. Balloons (Battle only) also index the native balloon
+palette that Battle keeps in OBJ bank 1 (entries 17..31) for native shading.
 """
 import argparse
 import ast
@@ -40,6 +42,12 @@ native = lz(0x6D12C)[0x100:0x140]
 palette = struct.unpack_from('<16H',rom,0x6D00C+32)
 brightness = [sum((color >> shift) & 31 for shift in (0,5,10)) for color in palette]
 lightest = max(range(1,16), key=brightness.__getitem__)
+# Native balloon: 1/2 glint, 9 body, 11 shade, 12 outline, 15 string.
+used = {native[i] >> s & 15 for i in range(len(native)) for s in (0, 4)} - {0}
+assert used == {1, 2, 9, 11, 12, 15} and lightest == 1, (used, lightest)
+outline_index = 12
+# Palette-zero slots for P2..P8 outlines; 160 stays black (label shadow, P8).
+BALLOON_OUTLINE_SLOTS = [None, 144, 176, 192, 208, 224, 240, 160]
 
 def tiled(pixels):
     height,width=len(pixels),len(pixels[0])
@@ -57,11 +65,23 @@ for player in range(8):
                 if bit=='1':pixels[y][start+x]=16*(player+1)
     art.append(tiled(pixels))
 for player in range(8):
+    # Battle always loads the native balloon palette into OBJ bank 1, and an
+    # 8-bpp sprite can index it directly (16 + native index). P1 is exactly the
+    # native red balloon. Other players keep their identity body color (16*(p+1))
+    # with a per-player dark outline in a spare palette-zero slot, plus the
+    # native glint (bank 1 index 1) and string (bank 1 index 15), so overlapping
+    # balloons stay separated like the native art instead of merging into a blob.
+    outline = BALLOON_OUTLINE_SLOTS[player]
     pixels=[[0]*8 for _ in range(16)]
     for y in range(16):
         for x in range(8):
             pixel=native[(y//8)*32+(y&7)*4+x//2] >> ((x&1)*4) & 15
-            if pixel:pixels[y][x]=144 if pixel==lightest else 160 if brightness[pixel]<15 else 16*(player+1)
+            if not pixel: continue
+            if player == 0: pixels[y][x]=16+pixel
+            elif pixel in (1, 2): pixels[y][x]=16+1
+            elif pixel == 15: pixels[y][x]=16+15
+            elif pixel == outline_index: pixels[y][x]=outline
+            else: pixels[y][x]=16*(player+1)
     art.append(tiled(pixels))
 for player in range(8):
     pixels=[[0]*8 for _ in range(8)]

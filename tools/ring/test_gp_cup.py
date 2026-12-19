@@ -74,7 +74,7 @@ for count in a.players:
     for frame, keys in base:
         events.extend((frame, i, keys) for i in range(count if frame < 1500 or frame in (2000, 2015) else 1))
     if count > 1:
-        events.extend([(1600, 0, 64), (1615, 0, 0)])
+        events.extend([(1625, 0, 64), (1635, 0, 0)])
     events.extend([(2800, 0, 256), (2815, 0, 0), (3200, 0, 1), (3215, 0, 0), (3500, 0, 1), (3515, 0, 0)])
     if a.bowser_p4:
         # Native character select is a 3x3 grid with Random in the center.
