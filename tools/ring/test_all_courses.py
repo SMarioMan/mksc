@@ -9,6 +9,9 @@ import argparse,bisect,csv,hashlib,json,statistics,subprocess
 from types import SimpleNamespace
 from concurrent.futures import ThreadPoolExecutor,as_completed
 from pathlib import Path
+import sys
+sys.path.insert(0, str(Path(__file__).parent))
+from ringsyms import runner_symbol_args
 p=argparse.ArgumentParser(description=__doc__)
 for key in ('runner','rom','elf','bios','results'):p.add_argument('--'+key,required=True,type=Path)
 p.add_argument('--workers',type=int,default=3,choices=range(1,5))
@@ -91,7 +94,7 @@ def run(case):
   key(4300,1);key(4600,1)
  inputs=a.results/(case+'.csv');inputs.write_text(''.join(f'{f},{i},{k:x}\n' for f,i,k in sorted(events)))
  video=a.results/(case+'-video.csv');profile=a.results/(case+'-profile.csv')
- command=[str(a.runner),'--ring', '--ring-quantum', '2048','--rom',str(rom),'--bios',str(a.bios),'--players','8',
+ command=[str(a.runner),*runner_symbol_args(a.rom),'--ring', '--ring-quantum', '2048','--rom',str(rom),'--bios',str(a.bios),'--players','8',
  '--frames',str(70000 if a.complete and not battle else a.frames),'--input',str(inputs),
  '--video-from','6000','--video-log',str(video),
  '--sound-table',hex(symbols['gMPlayTable']),'--audio-state',hex(symbols['ring_audioTiming']),'--timing-state',hex(symbols['ring_frameTiming']),

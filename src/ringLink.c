@@ -2884,17 +2884,12 @@ void ring_updateNativeBattleRetro(SpmState* menu, int state)
     if ((menu->gamemode == GAMEMODE_QUICKRUN || menu->gamemode == GAMEMODE_VS || menu->gamemode == GAMEMODE_BATTLE) &&
         (state == 3 || state == 5))
     {
-        ring_drawRandomPrompt();
         if (gKeyTriggerBuf[0] & SELECT_BUTTON)
         {
             ring_rollRandomTrack(menu, state);
             gKeyTriggerBuf[0] &= ~SELECT_BUTTON;
             gKeyRepeatTriggerBuf[0] &= ~SELECT_BUTTON;
         }
-    }
-    else
-    {
-        sRandPromptUploaded = 0;
     }
     if (menu->gamemode != GAMEMODE_BATTLE) return;
     if (!menu->canSelectRetro)

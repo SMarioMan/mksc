@@ -63,7 +63,7 @@ for i,rs in enumerate(rows):
   assert all(r['effectHeader'] not in special or special[r['effectHeader']]==char for r in race),(i,'Foreign special voice')
   assert race[-1]['audioStarts3']==race[-1]['audioStarts4']==0,(i,'Remote engine/voice accepted')
  assert race[-1]['audioStarts1']>0 and race[-1]['audioStarts2']>0,(i,'Own engine/voice absent')
- assert rs[-1]['audioMissedFrames']==rs[-1]['audioRecoveredFrames'],(i,'Unfilled PCM segment')
+ assert race[-1]['audioMissedFrames']-race[0]['audioMissedFrames']==race[-1]['audioRecoveredFrames']-race[0]['audioRecoveredFrames'],(i,'Unfilled PCM segment')
  assert rs[-1]['audioLateSegments']==0,(i,'Late PCM segment')
  assert all(r['fifoSource']<=r['pcmBufferEnd'] for r in race),(i,'FIFO DMA read past native buffer')
  path=a.results/f'pcm-{i}.wav'

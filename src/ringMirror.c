@@ -7,6 +7,7 @@
 #include "ringSettings.h"
 
 #include "ringMirrorArt.inc"
+#include "ringMirrorTab.inc"
 
 extern void race_main(void);
 extern const u8 _080D8F44[]; /* native 4-row diagonal nav table */
@@ -171,6 +172,22 @@ s32 ringMirror_onSelectClass(s32 selectedValue)
     }
     gRingMirrorMode = 0;
     return selectedValue;
+}
+
+/* Native left breadcrumb tab table (_080D8F0C): 3 pairs of (LZ77 art, palette).
+ * When Mirror Mode is active, replace slot 2 (150cc) with our matching MIRROR
+ * left tab so subsequent menu screens show MIRROR instead of 150CC. */
+const void* ringMirror_getClassTabTable(void)
+{
+    extern const u8 _080B6E00[]; /* 50cc left tab LZ77 art */
+    extern const u8 _080B6EAC[]; /* 100cc left tab LZ77 art */
+    extern const u32 _080D8F0C[6];
+    static const void* const sMirrorClassTabs[6] = {
+        _080B6E00, _080B3D90,
+        _080B6EAC, _080B3DB0,
+        sRingMirrorTabArt, sRingMirrorTabPalette,
+    };
+    return gRingMirrorMode ? (const void*)sMirrorClassTabs : (const void*)_080D8F0C;
 }
 
 static void flipScreenblock256(vu16* map, u32 rows)

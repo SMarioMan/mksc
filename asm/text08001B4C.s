@@ -2693,7 +2693,12 @@ _0800306C:
 	ldr r4, _08003144 @ =0x02013800
 	adds r1, r4, #0
 	bl LZ77UnCompWram
+.ifdef MKSC_RING
+	bl ringMirror_getClassTabTable
+	adds r5, r0, #0
+.else
 	ldr r5, _08003148 @ =_080D8F0C
+.endif
 	ldr r0, [r6, #0x14]
 	lsls r0, r0, #3
 	adds r0, r0, r5
@@ -3223,7 +3228,12 @@ _080034F4:
 	ldr r4, _08003560 @ =0x02013800
 	adds r1, r4, #0
 	bl LZ77UnCompWram
+.ifdef MKSC_RING
+	bl ringMirror_getClassTabTable
+	adds r5, r0, #0
+.else
 	ldr r5, _08003564 @ =_080D8F0C
+.endif
 	ldr r0, [r6, #0x14]
 	lsls r0, r0, #3
 	adds r0, r0, r5

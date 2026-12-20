@@ -619,7 +619,13 @@ void oam_renderCellData(const u16* data, Vec2s16* position, int scaleX, int scal
             s16 pa = (s16)scaleX;
             if (gRingMirrorMode)
             {
-                if (!(data[0] == 1 && (data[3] & 0x3FF) == 0x132 && !(data[1] & 0x2000)))
+                /* Keep floating rank digits (4bpp tile 0x132) and multiplayer
+                 * P1-P8 labels (virtual tile 0x3E0..0x3E7, pal < 8) unflipped. */
+                u32 attr2 = data[3];
+                u32 tile = attr2 & 0x3FF;
+                if (!(data[0] == 1 &&
+                      ((tile == 0x132 && !(data[1] & 0x2000)) ||
+                       ((tile - 0x3E0) < 8 && (attr2 >> 12) < 8))))
                     pa = (s16)-scaleX;
             }
             *(u32*)&cell->affinePa = (u16)pa;
