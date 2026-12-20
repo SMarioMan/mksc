@@ -341,51 +341,60 @@ static inline __attribute__((always_inline)) bool32 ring_tryRenderCachedBalloon(
     return FALSE;
 }
 
-static void ring_renderAllCells(void)
+static void __attribute__((noinline)) ring_renderAllCellsNoSub(void)
 {
     BalloonOffsetCache cache[8];
     OamCellListEntry* entry = sCellListHead;
     u32 i;
     for (i = 0; i < 8; i++) cache[i].scaleX = 0;
+    while (entry)
+    {
+        OamCell* cell = &entry->cell;
+        const u16* data = cell->cellData;
+        bool32 scaled = (*(u32*)&cell->scaleX != 0x01000100u || *(u32*)&cell->affinePa != 0x00000100u);
+        if (scaled && data[0] == 1 && (data[1] >> 14) < 3)
+        {
+            if (!ring_tryRenderCachedBalloon(cell, cache))
+                ring_renderSingleScaledCell(cell, cache);
+        }
+        else if (!scaled)
+        {
+            int count = *data++, offset = sBufferOffset;
+            if (offset <= 511 && count > 0)
+            {
+                int ox = cell->offsetX, oy = cell->offsetY;
+                int avail = (512 - offset) >> 2;
+                u16* dst = &sBuffer[offset];
+                if (count > avail) count = avail;
+                sBufferOffset = offset + (count << 2);
+                while (count-- > 0)
+                {
+                    u32 attr0 = *data++, attr1 = *data++;
+                    u32 out0 = ((attr0 + oy) & 0xFF) | (attr0 & 0xFC00);
+                    u32 out1 = ((attr1 + ox) & 0x1FF) | (attr1 & 0xFE00);
+                    *(u32*)dst = out0 | (out1 << 16);
+                    dst[2] = *data++;
+                    dst += 4;
+                }
+            }
+        }
+        else oam_renderCell(cell);
+        entry = entry->next;
+    }
+}
+
+static void ring_renderAllCells(void)
+{
+    BalloonOffsetCache cache[8];
+    OamCellListEntry* entry = sCellListHead;
+    u32 i;
     if (ring_active()) ring_serviceRenderAudio();
     if (!gRingSubpixelEnabled)
     {
-        while (entry)
-        {
-            OamCell* cell = &entry->cell;
-            const u16* data = cell->cellData;
-            bool32 scaled = (*(u32*)&cell->scaleX != 0x01000100u || *(u32*)&cell->affinePa != 0x00000100u);
-            if (scaled && data[0] == 1 && (data[1] >> 14) < 3)
-            {
-                if (!ring_tryRenderCachedBalloon(cell, cache))
-                    ring_renderSingleScaledCell(cell, cache);
-            }
-            else if (!scaled)
-            {
-                int count = *data++, offset = sBufferOffset;
-                if (offset <= 511 && count > 0)
-                {
-                    int ox = cell->offsetX, oy = cell->offsetY;
-                    int avail = (512 - offset) >> 2;
-                    u16* dst = &sBuffer[offset];
-                    if (count > avail) count = avail;
-                    sBufferOffset = offset + (count << 2);
-                    while (count-- > 0)
-                    {
-                        u32 attr0 = *data++, attr1 = *data++;
-                        u32 out0 = ((attr0 + oy) & 0xFF) | (attr0 & 0xFC00);
-                        u32 out1 = ((attr1 + ox) & 0x1FF) | (attr1 & 0xFE00);
-                        *(u32*)dst = out0 | (out1 << 16);
-                        dst[2] = *data++;
-                        dst += 4;
-                    }
-                }
-            }
-            else oam_renderCell(cell);
-            entry = entry->next;
-        }
+        ring_renderAllCellsNoSub();
         return;
     }
+    for (i = 0; i < 8; i++) cache[i].scaleX = 0;
     while (entry)
     {
         OamCell* cell = &entry->cell;
