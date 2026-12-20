@@ -363,16 +363,23 @@ static void ring_renderAllCells(void)
             else if (!scaled)
             {
                 int count = *data++, offset = sBufferOffset;
-                int ox = cell->offsetX, oy = cell->offsetY;
-                while (count-- > 0 && offset <= 511)
+                if (offset <= 511 && count > 0)
                 {
-                    u32 attr0 = *data++, attr1 = *data++;
-                    *(u32*)&sBuffer[offset] = ((((attr0 + oy) & 255) | (attr0 & 0xFF00)) |
-                        ((((attr1 + ox) & 511) | (attr1 & 0xFE00)) << 16)) & ~0x300;
-                    sBuffer[offset + 2] = *data++;
-                    offset += 4;
+                    int ox = cell->offsetX, oy = cell->offsetY;
+                    int avail = (512 - offset) >> 2;
+                    u16* dst = &sBuffer[offset];
+                    if (count > avail) count = avail;
+                    sBufferOffset = offset + (count << 2);
+                    while (count-- > 0)
+                    {
+                        u32 attr0 = *data++, attr1 = *data++;
+                        u32 out0 = ((attr0 + oy) & 0xFF) | (attr0 & 0xFC00);
+                        u32 out1 = ((attr1 + ox) & 0x1FF) | (attr1 & 0xFE00);
+                        *(u32*)dst = out0 | (out1 << 16);
+                        dst[2] = *data++;
+                        dst += 4;
+                    }
                 }
-                sBufferOffset = offset;
             }
             else oam_renderCell(cell);
             entry = entry->next;
@@ -396,18 +403,25 @@ static void ring_renderAllCells(void)
         else if (!scaled)
         {
             int count = *data++, offset = sBufferOffset;
-            int ox = cell->offsetX, oy = cell->offsetY;
             /* Queued cells have the factory's default masks. Emit flat
              * markers/particles directly, preserving affine matrix words. */
-            while (count-- > 0 && offset <= 511)
+            if (offset <= 511 && count > 0)
             {
-                u32 attr0 = *data++, attr1 = *data++;
-                *(u32*)&sBuffer[offset] = ((((attr0 + oy) & 255) | (attr0 & 0xFF00)) |
-                    ((((attr1 + ox) & 511) | (attr1 & 0xFE00)) << 16)) & ~0x300;
-                sBuffer[offset + 2] = *data++;
-                offset += 4;
+                int ox = cell->offsetX, oy = cell->offsetY;
+                int avail = (512 - offset) >> 2;
+                u16* dst = &sBuffer[offset];
+                if (count > avail) count = avail;
+                sBufferOffset = offset + (count << 2);
+                while (count-- > 0)
+                {
+                    u32 attr0 = *data++, attr1 = *data++;
+                    u32 out0 = ((attr0 + oy) & 0xFF) | (attr0 & 0xFC00);
+                    u32 out1 = ((attr1 + ox) & 0x1FF) | (attr1 & 0xFE00);
+                    *(u32*)dst = out0 | (out1 << 16);
+                    dst[2] = *data++;
+                    dst += 4;
+                }
             }
-            sBufferOffset = offset;
         }
         else oam_renderCell(cell);
         ring_applyCellSubpixel(cell, (u16)(u32)entry->prev, startOffset, sBufferOffset);
@@ -693,20 +707,28 @@ static void ring_queueWorldCell(const u16* data, Vec2s16* position, int scaleX, 
     sCellListEntryCount = index + 1;
 }
 
-static void ring_renderFlatCell(const u16* data, Vec2s16* position) __attribute__((noinline));
-static void ring_renderFlatCell(const u16* data, Vec2s16* position)
+static void __attribute__((noinline)) ring_renderFlatCell(const u16* data, Vec2s16* position)
 {
-    int count = *data++, offset = sBufferOffset;
-    int px = position->x, py = position->y;
-    while (count-- > 0 && offset <= 511)
+    int offset = sBufferOffset;
+    int count = *data++;
+    if (offset > 511 || count <= 0)
+        return;
     {
-        u32 attr0 = *data++, attr1 = *data++;
-        *(u32*)&sBuffer[offset] = ((((attr0 + py) & 255) | (attr0 & 0xFF00))
-            | ((((attr1 + px) & 511) | (attr1 & 0xFE00)) << 16)) & ~0x300;
-        sBuffer[offset + 2] = *data++;
-        offset += 4;
+        int px = position->x, py = position->y;
+        u16* dst = &sBuffer[offset];
+        int avail = (512 - offset) >> 2;
+        if (count > avail) count = avail;
+        sBufferOffset = offset + (count << 2);
+        while (count-- > 0)
+        {
+            u32 attr0 = *data++, attr1 = *data++;
+            u32 out0 = ((attr0 + py) & 0xFF) | (attr0 & 0xFC00);
+            u32 out1 = ((attr1 + px) & 0x1FF) | (attr1 & 0xFE00);
+            *(u32*)dst = out0 | (out1 << 16);
+            dst[2] = *data++;
+            dst += 4;
+        }
     }
-    sBufferOffset = offset;
 }
 
 void oam_renderCellData(const u16* data, Vec2s16* position, int scaleX, int scaleY, int rotation, struc_6* priority)
