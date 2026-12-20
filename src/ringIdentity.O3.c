@@ -250,6 +250,126 @@ static void unpatchIdentityList(u16* oam, const u8* list, unsigned count)
     }
 }
 
+/* Register-tight Thumb scanner for the stable-frame identity pass.
+ * Keeps safeLimit, tiles, 0x3E0, 0x2000, patchedCount, patchedIdx and object
+ * in registers with zero ROM literal loads inside the loop.
+ * AAPCS: r0=oam, r1=start, r2=objects, r3=safeLimit,
+ *        [sp+0]=tiles, [sp+4]=patchedIdx, [sp+8]=patchedCount.
+ * Returns:
+ *   0  = finished all objects cleanly
+ *  >0  = (object + 1) needing checkNativeTileCollision
+ *  -1  = patchedIdx full (48), caller must unpatch and run slow path */
+static int __attribute__((naked, noinline)) ring_scanAndPatchIdentityThumb(
+    u16* oam, unsigned start, unsigned objects, u32 safeLimit,
+    const u16* tiles, u8* patchedIdx, unsigned* patchedCount)
+{
+    asm volatile(
+        ".syntax unified\n"
+        "cmp r1, r2\n"
+        "bhs 8f\n"
+        "push {r4-r7, lr}\n"       /* +20 */
+        "mov r4, r8\n"
+        "mov r5, r9\n"
+        "mov r6, r10\n"
+        "mov r7, r11\n"
+        "push {r4-r7}\n"           /* +16 (total +36) */
+        "mov r12, r1\n"            /* r12 = object = start */
+        "lsls r4, r1, #3\n"
+        "adds r0, r0, r4\n"        /* r0 = cell = oam + start*4 */
+        "lsls r2, r2, #3\n"
+        "subs r2, r2, r4\n"
+        "adds r1, r0, r2\n"        /* r1 = end = oam + objects*4 */
+        "ldr r2, [sp, #36]\n"      /* r2 = tiles */
+        "ldr r4, [sp, #40]\n"
+        "mov r11, r4\n"            /* r11 = patchedIdx */
+        "ldr r4, [sp, #44]\n"
+        "ldr r4, [r4, #0]\n"
+        "mov r10, r4\n"            /* r10 = *patchedCount */
+        "movs r4, #0x3e\n"
+        "lsls r4, r4, #4\n"
+        "mov r8, r4\n"             /* r8 = 0x3E0 */
+        "movs r4, #0x20\n"
+        "lsls r4, r4, #8\n"
+        "mov r9, r4\n"             /* r9 = 0x2000 */
+        "1:\n"
+        "ldrh r4, [r0, #0]\n"      /* attr0 */
+        "lsls r7, r4, #22\n"
+        "lsrs r7, r7, #30\n"
+        "cmp r7, #2\n"
+        "beq 4f\n"                 /* hidden (0x200) */
+        "ldrh r5, [r0, #4]\n"      /* attr2 */
+        "lsls r6, r5, #22\n"
+        "lsrs r6, r6, #22\n"       /* tile = attr2 & 1023 */
+        "lsrs r7, r6, #9\n"
+        "bne 2f\n"                 /* tile >= 512 */
+        "mov r7, r9\n"
+        "tst r4, r7\n"
+        "bne 5f\n"                 /* native 8bpp -> check */
+        "cmp r6, r3\n"
+        "bls 4f\n"                 /* tile <= safeLimit -> skip */
+        "5:\n"
+        "mov r0, r12\n"
+        "adds r0, r0, #1\n"        /* return object + 1 */
+        "b 7f\n"
+        "2:\n"
+        "mov r7, r8\n"
+        "subs r6, r6, r7\n"        /* tag = tile - 0x3E0 */
+        "cmp r6, #31\n"
+        "bhi 4f\n"
+        "lsrs r7, r5, #12\n"
+        "cmp r7, #7\n"
+        "bhi 4f\n"
+        "cmp r6, #15\n"
+        "bls 3f\n"
+        "subs r6, r6, #8\n"        /* identity = tag >= 16 ? tag - 8 : tag */
+        "3:\n"
+        "mov r7, r10\n"
+        "cmp r7, #47\n"
+        "bhi 6f\n"                 /* overflow */
+        "mov r7, r9\n"
+        "orrs r4, r7\n"
+        "strh r4, [r0, #0]\n"      /* cell[0] = attr0 | 0x2000 */
+        "lsls r6, r6, #1\n"
+        "ldrh r7, [r2, r6]\n"      /* tiles[identity] */
+        "lsrs r5, r5, #10\n"
+        "lsls r5, r5, #10\n"
+        "orrs r5, r7\n"
+        "strh r5, [r0, #4]\n"      /* cell[2] = (attr2 & ~1023) | tiles[id] */
+        "mov r7, r10\n"
+        "mov r4, r11\n"
+        "mov r6, r12\n"
+        "strb r6, [r4, r7]\n"      /* patchedIdx[patchedCount++] = object */
+        "adds r7, r7, #1\n"
+        "mov r10, r7\n"
+        "4:\n"
+        "mov r7, r12\n"
+        "adds r7, r7, #1\n"
+        "mov r12, r7\n"
+        "adds r0, r0, #8\n"
+        "cmp r0, r1\n"
+        "bne 1b\n"
+        "movs r0, #0\n"
+        "b 7f\n"
+        "6:\n"
+        "movs r0, #1\n"
+        "rsbs r0, r0, #0\n"        /* return -1 */
+        "7:\n"
+        "ldr r4, [sp, #44]\n"
+        "mov r5, r10\n"
+        "str r5, [r4, #0]\n"
+        "pop {r4-r7}\n"
+        "mov r8, r4\n"
+        "mov r9, r5\n"
+        "mov r10, r6\n"
+        "mov r11, r7\n"
+        "pop {r4-r7, pc}\n"
+        "8:\n"
+        "movs r0, #0\n"
+        "bx lr\n"
+        ".syntax divided\n"
+    );
+}
+
 void ring_prepareIdentityGraphics(void)
 {
     u16* oam;
@@ -265,45 +385,29 @@ void ring_prepareIdentityGraphics(void)
         unsigned patchedCount = 0;
         unsigned firstTile = ring_identityFirstTile;
         unsigned safeLimit = firstTile > 64 ? firstTile - 64 : 0;
-        const u16* tiles = ring_identityTiles;
-        u16* cell = oam;
-        for (object = 0; object < objects; object++, cell += 4)
+        unsigned pos = 0;
+        while (pos < objects)
         {
-            u32 attr0 = cell[0];
-            u32 attr2, tile;
-            if ((attr0 & 0x300) == 0x200) continue;
-            attr2 = cell[2];
-            tile = attr2 & 1023;
-            if (tile < 512)
+            int status = ring_scanAndPatchIdentityThumb(oam, pos, objects, safeLimit, ring_identityTiles, patchedIdx, &patchedCount);
+            if (status == 0)
+                return;
+            if (status < 0)
             {
-                /* No 4-bpp object spans more than 64 tiles. Most native HUD and
-                 * particle sprites therefore cannot reach this high atlas. */
-                if (!(attr0 & 0x2000) && tile <= safeLimit) continue;
-                if (checkNativeTileCollision(attr0, cell[1], tile))
+                if (patchedCount) unpatchIdentityList(oam, patchedIdx, patchedCount);
+                prepareIdentityCache(oam, objects, wanted);
+                return;
+            }
+            object = (unsigned)(status - 1);
+            {
+                u16* cell = oam + object * 4;
+                if (checkNativeTileCollision(cell[0], cell[1], cell[2] & 1023))
                 {
                     if (patchedCount) unpatchIdentityList(oam, patchedIdx, patchedCount);
                     prepareIdentityCache(oam, objects, wanted);
                     return;
                 }
-                continue;
             }
-            if (tile >= 0x3E0 && tile < 0x400 && (attr2 >> 12) < 8)
-            {
-                unsigned tag = tile - 0x3E0;
-                unsigned identity = tag >= 16 ? tag - 8 : tag;
-                if (patchedCount < 48)
-                {
-                    cell[0] = attr0 | 0x2000;
-                    cell[2] = (attr2 & ~1023) | tiles[identity];
-                    patchedIdx[patchedCount++] = (u8)object;
-                }
-                else
-                {
-                    unpatchIdentityList(oam, patchedIdx, patchedCount);
-                    prepareIdentityCache(oam, objects, wanted);
-                    return;
-                }
-            }
+            pos = object + 1;
         }
         return;
     }
