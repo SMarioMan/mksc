@@ -73,7 +73,7 @@ int main(void) {
   for(i=0;i<512;i++)sBuffer[i]=before[i];
   for(i=0;i<8;i++)ring_balloonAffineIndex[i]=255;
   sBufferOffset=offset;sNextAffineId=affine;oam_300218C=1;
-  actualResult=ring_renderSingleScaledCell(&actual,0,!(test&1));
+  actualResult=(test&1)?oam_renderCell(&actual):ring_renderSingleScaledCell(&actual,0);
   if(sBufferOffset!=nextOffset||sNextAffineId!=nextAffine||actualResult!=nativeResult)goto bad;
   for(i=0;i<512;i++)if(sBuffer[i]!=expected[i])goto bad;
   for(i=0;i<sizeof(OamCell)/4;i++)if(((u32*)&original)[i]!=((u32*)&actual)[i])goto bad;

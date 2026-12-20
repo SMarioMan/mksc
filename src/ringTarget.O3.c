@@ -67,9 +67,10 @@ void race_updateNearbyTargets(Driver* driver)
     unsigned i, distance, best = 4096;
     int currentFacing = -1;
     bool32 currentResponded = FALSE;
+    unsigned nrCheckpoints = state->nrCheckpoints;
     unsigned cp = driver->checkpoint & 127;
-    unsigned prev = (cp ? cp - 1 : (u8)state->nrCheckpoints - 1) & 255;
-    unsigned next = cp == state->nrCheckpoints - 1 ? 0 : cp + 1;
+    unsigned prev = (cp ? cp - 1 : (u8)nrCheckpoints - 1) & 255;
+    unsigned next = cp == nrCheckpoints - 1 ? 0 : cp + 1;
     int depth = driver->actor.drawPos.y;
     Driver* const* drivers = state->drivers;
     unsigned count = state->driverCapacity;
@@ -80,20 +81,25 @@ void race_updateNearbyTargets(Driver* driver)
     {
         Driver* other = drivers[i];
         unsigned peer;
+        int otherY;
         int delta;
         if (other == driver) continue;
         peer = other->checkpoint & 127;
-        if (peer != cp && peer != prev && peer != next) continue;
-        delta = (s8)((u8)depth - (u8)other->actor.drawPos.y);
+        if (peer != cp)
+        {
+            if (peer != prev && peer != next) continue;
+        }
+        otherY = other->actor.drawPos.y;
+        delta = (s8)((u8)depth - (u8)otherY);
         distance = delta < 0 ? -delta : delta;
-        if (depth < other->actor.drawPos.y)
+        if (depth < otherY)
         {
             /* This branch always targets the current driver. A failed
              * native gate/facing test stays failed throughout this scan;
              * a successful request activates its animation and rejects
              * all later requests. The first qualifying neighbor therefore
              * decides the complete native effect. */
-            if (distance <= 55 && !currentResponded)
+            if (!currentResponded && distance <= 55)
             {
                 respond(driver, other, &currentFacing);
                 currentResponded = TRUE;

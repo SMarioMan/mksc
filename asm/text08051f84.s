@@ -19350,14 +19350,6 @@ sub_805BAD0: @ 0x0805BAD0
 	ldr r1, _0805BB14 @ =0x00000848
 	adds r0, r2, r1
 	ldr r3, [r6, #0x28]
-	.ifdef MKSC_RING
-	@ Driver IDs are assigned after balloon creation; choose the live owner.
-	push {r0, r1, r2, r3}
-	adds r0, r3, #0
-	bl ring_balloonCell
-	str r0, [r6, #4]
-	pop {r0, r1, r2, r3}
-	.endif
 	mov r8, r3
 	ldr r1, _0805BB18 @ =0x0000017D
 	add r1, r8
@@ -19365,7 +19357,7 @@ sub_805BAD0: @ 0x0805BAD0
 	str r1, [sp]
 	.ifdef MKSC_RING
 	@ Hidden owners cannot draw balloons. Keep animation and elimination work,
-	@ but postpone their trigonometry and projection until they become visible.
+	@ but postpone their cell lookup, trigonometry and projection until visible.
 	mov r3, r8
 	movs r1, #0xc9
 	lsls r1, r1, #1
@@ -19384,6 +19376,12 @@ sub_805BAD0: @ 0x0805BAD0
 	ands r0, r1
 	b _0805BD06
 .Lring_balloon_visible:
+	@ Driver IDs are assigned after balloon creation; choose the live owner.
+	push {r0, r1, r2, r3}
+	mov r0, r8
+	bl ring_balloonCell
+	str r0, [r6, #4]
+	pop {r0, r1, r2, r3}
 	.endif
 	movs r3, #0x14
 	ldrsh r1, [r0, r3]
@@ -19467,7 +19465,7 @@ _0805BB82:
 	movs r0, #0x80
 	lsls r0, r0, #9
 	.ifdef MKSC_RING
-	bl ring_spriteDivide
+	bl ring_balloonScaleDiv
 	.else
 	bl __divsi3
 	.endif

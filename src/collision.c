@@ -339,6 +339,47 @@ static void collideActiveActiveFast(const CollisionList* colList, u8* cpoiStartI
 
 static void collideActiveActive(const CollisionList* colList)
 {
+#ifdef MKSC_RING
+    s32 aPosX[24];
+    s16 aSizeX[24];
+    int count = colList->activeCount;
+    int i, j;
+    for (i = 0; i < count; i++)
+    {
+        Actor* a = colList->activeList[i];
+        aPosX[i] = a->posX;
+        aSizeX[i] = a->sizeX;
+    }
+    for (i = 0; i < colList->activeCount; i++)
+    {
+        Actor* actorA = colList->activeList[i];
+        s32 ax = aPosX[i];
+        s32 asx = aSizeX[i];
+        for (j = i + 1; j < colList->activeCount; j++)
+        {
+            Actor* actorB;
+            s32 size = (asx + aSizeX[j]) << 14;
+            if (math_abs(ax - aPosX[j]) > size)
+                continue;
+            actorB = colList->activeList[j];
+            if (actorA == actorB)
+                continue;
+            if (collideAfterX(actorA, actorB))
+            {
+                int k;
+                count = colList->activeCount;
+                for (k = i; k < count; k++)
+                {
+                    Actor* a = colList->activeList[k];
+                    aPosX[k] = a->posX;
+                    aSizeX[k] = a->sizeX;
+                }
+                ax = aPosX[i];
+                asx = aSizeX[i];
+            }
+        }
+    }
+#else
     int i, j;
     Actor* actorA;
     for (i = 0; i < colList->activeCount; i++)
@@ -347,6 +388,7 @@ static void collideActiveActive(const CollisionList* colList)
         for (j = i + 1; j < colList->activeCount; j++)
             collide(actorA, colList->activeList[j]);
     }
+#endif
 }
 
 #ifndef MKSC_RING
@@ -395,6 +437,47 @@ static void collideActivePassiveFast(const CollisionList* colList, u8* cpoiStart
 
 static void collideActivePassive(const CollisionList* colList)
 {
+#ifdef MKSC_RING
+    s32 pPosX[64];
+    s16 pSizeX[64];
+    int pCount = colList->passiveCount;
+    int i, j;
+    for (j = 0; j < pCount; j++)
+    {
+        Actor* b = colList->passiveList[j];
+        pPosX[j] = b->posX;
+        pSizeX[j] = b->sizeX;
+    }
+    for (i = 0; i < colList->activeCount; i++)
+    {
+        Actor* actorA = colList->activeList[i];
+        s32 ax = actorA->posX;
+        s32 asx = actorA->sizeX;
+        for (j = 0; j < colList->passiveCount; j++)
+        {
+            Actor* actorB;
+            s32 size = (asx + pSizeX[j]) << 14;
+            if (math_abs(ax - pPosX[j]) > size)
+                continue;
+            actorB = colList->passiveList[j];
+            if (actorA == actorB)
+                continue;
+            if (collideAfterX(actorA, actorB))
+            {
+                int k;
+                pCount = colList->passiveCount;
+                for (k = 0; k < pCount; k++)
+                {
+                    Actor* b = colList->passiveList[k];
+                    pPosX[k] = b->posX;
+                    pSizeX[k] = b->sizeX;
+                }
+                ax = actorA->posX;
+                asx = actorA->sizeX;
+            }
+        }
+    }
+#else
     int i, j;
     Actor* actorA;
     for (i = 0; i < colList->activeCount; i++)
@@ -403,6 +486,7 @@ static void collideActivePassive(const CollisionList* colList)
         for (j = 0; j < colList->passiveCount; j++)
             collide(actorA, colList->passiveList[j]);
     }
+#endif
 }
 
 bool32 col_addActive(CollisionList* colList, Actor* actor)

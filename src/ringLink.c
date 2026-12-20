@@ -1383,6 +1383,18 @@ const u16* ring_balloonCell(Driver* driver)
     unsigned id = driver->playerId;
     return (sRing.enabled || ring_isMultiPakBattle()) && id < 8 ? sBalloonCells[id] : _0807B534;
 }
+/* Battle draws up to 3 balloons per kart with the identical driver->drawScale.
+ * Cache the last 65536/scale quotient so 2/3 of calls avoid the divide. */
+s32 ring_balloonScaleDiv(s32 num, s32 scale)
+{
+    extern s32 ring_spriteDivide(s32 numerator, s32 denominator);
+    static s32 sLastScale;
+    static s32 sLastQuot;
+    if (scale && scale == sLastScale) return sLastQuot;
+    sLastScale = scale;
+    sLastQuot = ring_spriteDivide(num, scale);
+    return sLastQuot;
+}
 static const u16 sBalloonHudCells[8][4] = {
     {1,0x8000,0,0x03F0},{1,0x8000,0,0x13F1},
     {1,0x8000,0,0x23F2},{1,0x8000,0,0x33F3},
