@@ -1376,6 +1376,7 @@ static bool32 ring_isMultiPakBattle(void)
            gSceneState.sceneMainFunc == race_main &&
            (gSceneState.raceState.curRaceStateUnknown & 0x800);
 }
+const u16* ring_balloonCell(Driver* driver) RING_IRQ;
 const u16* ring_balloonCell(Driver* driver)
 {
     extern const u16 _0807B534[];
@@ -1388,6 +1389,7 @@ static const u16 sBalloonHudCells[8][4] = {
     {1,0x8000,0,0x43F4},{1,0x8000,0,0x53F5},
     {1,0x8000,0,0x63F6},{1,0x8000,0,0x73F7}
 };
+const u16* ring_balloonHudCell(unsigned id) RING_IRQ;
 const u16* ring_balloonHudCell(unsigned id)
 {
     extern const u16 _0807B9A8[];

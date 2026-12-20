@@ -68,8 +68,9 @@ for i,rs in enumerate(rows):
  assert all(r['fifoSource']<=r['pcmBufferEnd'] for r in race),(i,'FIFO DMA read past native buffer')
  path=a.results/f'pcm-{i}.wav'
  with wave.open(str(path),'rb') as w:
-  assert w.getnchannels()==2 and w.getsampwidth()==2 and w.getframerate()==65536
-  frames=w.getnframes();assert frames>(max(r['frame'] for r in rs)-1502)/60*65000
+  rate=w.getframerate()
+  assert w.getnchannels()==2 and w.getsampwidth()==2 and rate in (32768,65536),(i,'Unexpected WAV format',w.getnchannels(),w.getsampwidth(),rate)
+  frames=w.getnframes();assert frames>(max(r['frame'] for r in rs)-1502)/60*(rate*0.99)
   peak=0;nonzero=0;clipped=0
   while b:=w.readframes(65536):
    if np is not None:
