@@ -669,9 +669,6 @@ bool32 ringOptions_main(void)
             needsDraw = FALSE;
         }
         main_frameProc();
-        scroll++;
-        if ((scroll & 3) == 0)
-            needsDraw = TRUE;
         trig = gKeyTriggerBuf[0];
 
         if (trig & (L_BUTTON | R_BUTTON))
@@ -784,12 +781,25 @@ bool32 ringOptions_main(void)
         }
     }
 
+    {
+        int fade;
+        m4aMPlayTempoControl(gMPlayTable[0].info, 256);
+        REG_BLDCNT = 0x00FF; /* fade all layers + backdrop to black */
+        for (fade = 0; fade <= 16; fade++)
+        {
+            REG_BLDY = fade;
+            main_frameProc();
+        }
+    }
+    m4aMPlayAllStop();
     if (dirty)
         ringSettings_save();
-    m4aMPlayTempoControl(gMPlayTable[0].info, 256);
     scene_setVBlankFunc(0);
     REG_DISPCNT = DISPCNT_FORCED_BLANK;
+    REG_BLDCNT = 0;
+    REG_BLDY = 0;
     CpuFastFill(0, (void*)VRAM, 0x14000);
+    m4aSoundMain();
     scene_setMainFunc(title_main);
     return TRUE;
 }

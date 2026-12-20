@@ -152,7 +152,7 @@ void ringSettings_refreshSpriteLod(void)
     u16 reg = *(vu16*)0x04FFF782;
     u8 hiRes = ((reg & 0xFF00u) == 0x5C00u && (reg & 0x00FFu) > 1u) ? 1 : 0;
     u8 mode = ringSettings_getSpriteLod();
-    gRingSubpixelEnabled = hiRes;
+    gRingSubpixelEnabled = (mode == RING_SPRITE_LOD_STOCK) ? 0 : hiRes;
     if (mode == RING_SPRITE_LOD_FULL)
         gRingForceFullResSprites = 1;
     else if (mode == RING_SPRITE_LOD_STOCK)
