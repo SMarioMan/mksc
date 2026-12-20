@@ -3120,8 +3120,8 @@ bool32 ring_main(void)
 connected:
     ring_diag.stage = RING_STAGE_MENU;
     if (sRing.monitor && !ringSettings_directorAudio()) m4aMPlayAllStop();
-    if (ringSettings_activeSharedAudio()) m4aMPlayStop(gMPlayTable[0].info);
-    else m4aSongNumStart(SONG_MENU);
+    if (ringSettings_activeSharedAudio() && sRing.id != 0) m4aMPlayStop(gMPlayTable[0].info);
+    m4aSongNumStart(SONG_MENU);
     for (i = 0; i < 8; i++) characters[i] = sResume ? sCharacters[i] : i;
     sResume = 0;
     sRing.inGame = FALSE;

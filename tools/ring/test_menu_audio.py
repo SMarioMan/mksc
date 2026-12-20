@@ -25,7 +25,9 @@ for frame in (2400,2750):
  data=json.loads(result.stdout)
  assert data['collisions']==0 and all(n['barrier']['errors']==n['barrier']['timeouts']==0 for n in data['nodes'])
  frames=[{key:int(value) for key,value in row.items()} for row in csv.DictReader(video.open())]
- assert frames and all(not row['musicStatus'] & 65535 or row['musicStatus'] & 0x80000000 for row in frames), 'Ring Link menu BGM played under shared audio'
+ peers=[row for row in frames if row['player']!=a.host]
+ assert peers and all(not row['musicStatus'] & 65535 or row['musicStatus'] & 0x80000000 for row in peers), 'Peer menu BGM was resumed'
+ assert any(row['player']==a.host and row['musicStatus'] & 65535 and not row['musicStatus'] & 0x80000000 for row in frames), 'Host menu BGM is silent'
  outputs.append(data['nodes'])
 for before,after in zip(*outputs):
  delta=[b-a for a,b in zip(before['dump'],after['dump'])]
