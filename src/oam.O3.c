@@ -901,29 +901,30 @@ OamCellListEntry* oam_sortCellsByPriority(OamCellListEntry* listEntry)
         pending[i] = 0;
     while (listEntry)
     {
-        OamCellListEntry* second;
-        cur = listEntry;
-        second = cur->next;
-        if (second)
+        OamCellListEntry* runTail = listEntry;
+        OamCellListEntry* next = runTail->next;
+        s32 prevP = runTail->field8.priority;
+        cur = runTail;
+        while (next)
         {
-            s32 cp = cur->field8.priority;
-            s32 sp = second->field8.priority;
-            listEntry = second->next;
-            if (cp > sp || (cp == sp && cur->field8.field0 > second->field8.field0))
-            {
-                second->next = cur;
-                cur->next = 0;
-                cur = second;
-            }
-            else
-            {
-                second->next = 0;
-            }
+            s32 nextP = next->field8.priority;
+            if (prevP > nextP || (prevP == nextP && runTail->field8.field0 > next->field8.field0))
+                break;
+            runTail = next;
+            prevP = nextP;
+            next = next->next;
+        }
+        if (runTail == cur && next)
+        {
+            listEntry = next->next;
+            next->next = cur;
+            cur->next = 0;
+            cur = next;
         }
         else
         {
-            listEntry = 0;
-            cur->next = 0;
+            listEntry = next;
+            runTail->next = 0;
         }
         for (i = 0; i < 6 && pending[i]; i++)
         {
