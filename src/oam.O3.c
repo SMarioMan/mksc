@@ -716,6 +716,44 @@ static void ring_queueWorldCell(const u16* data, Vec2s16* position, int scaleX, 
     sCellListEntryCount = index + 1;
 }
 
+/* AAPCS: r0=data, r1=px, r2=py, r3=dst, [sp+0]=count (must be > 0). */
+static void __attribute__((naked, noinline)) ring_renderFlatCellLoop(
+    const u16* data, int px, int py, u16* dst, int count)
+{
+    asm volatile(
+        ".syntax unified\n"
+        "push {r4-r7}\n"
+        "ldr r4, [sp, #16]\n"      /* r4 = count */
+        "1:\n"
+        "ldrh r5, [r0, #0]\n"      /* attr0 */
+        "adds r7, r5, r2\n"        /* attr0 + py */
+        "lsls r7, r7, #24\n"
+        "lsrs r7, r7, #24\n"       /* (attr0 + py) & 0xFF */
+        "lsrs r5, r5, #10\n"
+        "lsls r5, r5, #10\n"       /* attr0 & 0xFC00 */
+        "orrs r5, r7\n"            /* out0 */
+        "ldrh r6, [r0, #2]\n"      /* attr1 */
+        "adds r7, r6, r1\n"        /* attr1 + px */
+        "lsls r7, r7, #23\n"
+        "lsrs r7, r7, #23\n"       /* (attr1 + px) & 0x1FF */
+        "lsrs r6, r6, #9\n"
+        "lsls r6, r6, #9\n"        /* attr1 & 0xFE00 */
+        "orrs r6, r7\n"            /* out1 */
+        "lsls r6, r6, #16\n"
+        "orrs r5, r6\n"            /* out0 | (out1 << 16) */
+        "str r5, [r3, #0]\n"
+        "ldrh r7, [r0, #4]\n"      /* attr2 */
+        "strh r7, [r3, #4]\n"
+        "adds r0, r0, #6\n"
+        "adds r3, r3, #8\n"
+        "subs r4, r4, #1\n"
+        "bne 1b\n"
+        "pop {r4-r7}\n"
+        "bx lr\n"
+        ".syntax divided\n"
+    );
+}
+
 static void __attribute__((noinline)) ring_renderFlatCell(const u16* data, Vec2s16* position)
 {
     int offset = sBufferOffset;
@@ -723,20 +761,10 @@ static void __attribute__((noinline)) ring_renderFlatCell(const u16* data, Vec2s
     if (offset > 511 || count <= 0)
         return;
     {
-        int px = position->x, py = position->y;
-        u16* dst = &sBuffer[offset];
         int avail = (512 - offset) >> 2;
         if (count > avail) count = avail;
         sBufferOffset = offset + (count << 2);
-        while (count-- > 0)
-        {
-            u32 attr0 = *data++, attr1 = *data++;
-            u32 out0 = ((attr0 + py) & 0xFF) | (attr0 & 0xFC00);
-            u32 out1 = ((attr1 + px) & 0x1FF) | (attr1 & 0xFE00);
-            *(u32*)dst = out0 | (out1 << 16);
-            dst[2] = *data++;
-            dst += 4;
-        }
+        ring_renderFlatCellLoop(data, position->x, position->y, &sBuffer[offset], count);
     }
 }
 
