@@ -891,20 +891,41 @@ static OamCellListEntry* ring_mergeCellLists(OamCellListEntry* left, OamCellList
 
 OamCellListEntry* oam_sortCellsByPriority(OamCellListEntry* listEntry)
 {
-    OamCellListEntry* pending[8];
+    OamCellListEntry* pending[7];
     OamCellListEntry* cur;
     OamCellListEntry* result;
     int i;
     if (!listEntry || !listEntry->next)
         return listEntry;
-    for (i = 0; i < 8; i++)
+    for (i = 0; i < 7; i++)
         pending[i] = 0;
     while (listEntry)
     {
+        OamCellListEntry* second;
         cur = listEntry;
-        listEntry = listEntry->next;
-        cur->next = 0;
-        for (i = 0; i < 7 && pending[i]; i++)
+        second = cur->next;
+        if (second)
+        {
+            s32 cp = cur->field8.priority;
+            s32 sp = second->field8.priority;
+            listEntry = second->next;
+            if (cp > sp || (cp == sp && cur->field8.field0 > second->field8.field0))
+            {
+                second->next = cur;
+                cur->next = 0;
+                cur = second;
+            }
+            else
+            {
+                second->next = 0;
+            }
+        }
+        else
+        {
+            listEntry = 0;
+            cur->next = 0;
+        }
+        for (i = 0; i < 6 && pending[i]; i++)
         {
             cur = ring_mergeCellLists(pending[i], cur);
             pending[i] = 0;
@@ -912,7 +933,7 @@ OamCellListEntry* oam_sortCellsByPriority(OamCellListEntry* listEntry)
         pending[i] = cur;
     }
     result = 0;
-    for (i = 0; i < 8; i++)
+    for (i = 0; i < 7; i++)
     {
         if (pending[i])
             result = result ? ring_mergeCellLists(pending[i], result) : pending[i];
