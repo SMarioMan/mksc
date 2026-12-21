@@ -126,7 +126,13 @@ lt_ring_pcmBufferLeft:    .word ring_pcmBufferLeft
 
 	thumb_func_start SoundMainRAM
 SoundMainRAM:
-.ifndef MKSC_RING
+.ifdef MKSC_RING
+	ldrb r3, [r0, o_SoundInfo_reverb]
+	cmp r3, #0
+	beq SoundMainRAM_NoReverb
+	ldr r1, =ring_SoundReverbARM
+	bx r1
+.else
 	ldrb r3, [r0, o_SoundInfo_reverb]
 	cmp r3, #0
 	beq SoundMainRAM_NoReverb
@@ -2173,5 +2179,82 @@ ply_mod:
 1:
 	bx r12
 	thumb_func_end ply_mod
+
+.ifdef MKSC_RING
+	.text
+	.align 2
+	.arm
+	.global ring_SoundReverbARM
+ring_SoundReverbARM:
+	push {lr}
+	cmp r4, #2
+	addeq r7, r0, #o_SoundInfo_pcmBuffer
+	addne r7, r5, r8
+	mov r4, r8
+	lsrs r12, r4, #2
+	beq _rrev_tail
+_rrev_loop4:
+	ldrsb r0, [r5, #0]
+	ldrsb r1, [r7, #0]
+	ldrsb r2, [r5, #1]
+	ldrsb lr, [r7, #1]
+	add r0, r0, r1
+	mul r1, r0, r3
+	mov r0, r1, asr #8
+	tst r0, #0x80
+	addne r0, r0, #1
+	strb r0, [r5, #0]
+
+	add r2, r2, lr
+	mul lr, r2, r3
+	mov r2, lr, asr #8
+	tst r2, #0x80
+	addne r2, r2, #1
+	strb r2, [r5, #1]
+
+	ldrsb r0, [r5, #2]
+	ldrsb r1, [r7, #2]
+	ldrsb r2, [r5, #3]
+	ldrsb lr, [r7, #3]
+	add r0, r0, r1
+	mul r1, r0, r3
+	mov r0, r1, asr #8
+	tst r0, #0x80
+	addne r0, r0, #1
+	strb r0, [r5, #2]
+
+	add r2, r2, lr
+	mul lr, r2, r3
+	mov r2, lr, asr #8
+	tst r2, #0x80
+	addne r2, r2, #1
+	strb r2, [r5, #3]
+
+	add r5, r5, #4
+	add r7, r7, #4
+	subs r12, r12, #1
+	bgt _rrev_loop4
+_rrev_tail:
+	ands r4, r4, #3
+	beq _rrev_done
+_rrev_tail_loop:
+	ldrsb r0, [r5]
+	ldrsb r1, [r7], #1
+	add r0, r0, r1
+	mul r1, r0, r3
+	mov r0, r1, asr #8
+	tst r0, #0x80
+	addne r0, r0, #1
+	strb r0, [r5], #1
+	subs r4, r4, #1
+	bgt _rrev_tail_loop
+_rrev_done:
+	pop {lr}
+	ldr r0, =_081DCF36 + 1
+	bx r0
+	.pool
+	.text
+	.thumb
+.endif
 
 	.align 2, 0 @ Don't pad with nop.
