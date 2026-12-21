@@ -3174,7 +3174,12 @@ connected:
         case GAME:
             {
             int previousMode = mode;
-            if (!ring_chooseNativeMode(&mode, &engine, TRUE)) goto cancelled;
+            if (!ring_chooseNativeMode(&mode, &engine, TRUE))
+            {
+                if (!ring_active()) goto lost;
+                goto cancelled;
+            }
+            if (!ring_active()) goto lost;
             if (mode != previousMode) course = cup = retro = 0;
             phase = CHARACTERS;
             drawnPhase = -1;
@@ -3185,17 +3190,29 @@ connected:
             int previousMode = mode;
             if (ring_chooseNativeMode(&mode, &engine, FALSE))
             {
+                if (!ring_active()) goto lost;
                 if (mode != previousMode) course = cup = retro = 0;
                 phase = CHARACTERS;
             }
-            else phase = GAME;
+            else
+            {
+                if (!ring_active()) goto lost;
+                phase = GAME;
+            }
             drawnPhase = -1;
             }
             break;
         case CHARACTERS:
             if (ring_chooseNativeCharacters(characters, mode, engine))
+            {
+                if (!ring_active()) goto lost;
                 phase = mode == BATTLE_MODE ? ARENA : CUP;
-            else phase = mode == BATTLE_MODE ? GAME : ENGINE;
+            }
+            else
+            {
+                if (!ring_active()) goto lost;
+                phase = mode == BATTLE_MODE ? GAME : ENGINE;
+            }
             drawnPhase = -1;
             break;
         case CUP:
@@ -3204,6 +3221,7 @@ connected:
             if (mode == BATTLE_MODE && (course < 0 || course > 3)) course = 0;
             if (ring_chooseNativeCourse(mode, engine, characters[ring_viewPlayerId()], &course, &retro))
             {
+                if (!ring_active()) goto lost;
                 if (mode == GP_MODE)
                 {
                     course = course / 4 * 4;
@@ -3212,6 +3230,7 @@ connected:
                 }
                 goto launch;
             }
+            if (!ring_active()) goto lost;
             phase = CHARACTERS;
             drawnPhase = -1;
             break;
