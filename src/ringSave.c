@@ -6,10 +6,12 @@
 #define ROM_BASE_U16  ((vu16*)0x08000000)
 #define ROM_SLOT_U8   ((const vu8*)RING_SAVE_ROM_SLOT_ADDR)
 
-#define NOR_PROTO_NONE       0
-#define NOR_PROTO_INTEL      1
-#define NOR_PROTO_AMD_STD    2 /* word offsets 0x555 / 0x2AA (byte 0xAAA / 0x554) */
-#define NOR_PROTO_AMD_EXT    3 /* word offsets 0x5555 / 0x2AAA (byte 0xAAAA / 0x5554) */
+#define NOR_PROTO_NONE          0
+#define NOR_PROTO_INTEL         1
+#define NOR_PROTO_AMD_STD       2 /* word offsets 0x555 / 0x2AA, data 0xAA / 0x55 */
+#define NOR_PROTO_AMD_EXT       3 /* word offsets 0x5555 / 0x2AAA, data 0xAA / 0x55 */
+#define NOR_PROTO_AMD_STD_SWAP  4 /* word offsets 0x555 / 0x2AA, D0/D1 swapped 0xA9 / 0x56 */
+#define NOR_PROTO_AMD_EXT_SWAP  5 /* word offsets 0x5555 / 0x2AAA, D0/D1 swapped 0xA9 / 0x56 */
 
 #define NOR_CMD_PROBE  0
 #define NOR_CMD_FLUSH  1
@@ -90,9 +92,15 @@ static u32 ringSave_norExecCore(u32 cmd, u32 proto, u32 len)
 
     if (cmd == NOR_CMD_PROBE)
     {
-        u16 orig0 = rom[0];
-        u16 orig1 = rom[1];
+        u16 orig0;
+        u16 orig1;
         u16 m, d;
+        u32 p;
+
+        rom[0] = 0x00F0;
+        rom[0] = 0x00FF;
+        orig0 = rom[0];
+        orig1 = rom[1];
 
         /* 1. Try Intel / Sharp / Micron StrataFlash (0x0090 -> Read ID, 0x00FF -> Read Array). */
         rom[0] = 0x0090;
@@ -100,32 +108,31 @@ static u32 ringSave_norExecCore(u32 cmd, u32 proto, u32 len)
         d = rom[1];
         rom[0] = 0x00FF;
         if ((m != orig0 || d != orig1) &&
-            (m == 0x0089 || m == 0x00B0 || m == 0x0020 || m == 0x001C))
+            (m == 0x0089 || m == 0x008A || m == 0x00B0 || m == 0x0020 || m == 0x001C))
             return NOR_PROTO_INTEL;
 
-        /* 2. Try AMD/Spansion/Macronix/ST standard word offsets (0x555 / 0x2AA). */
-        rom[0x555] = 0x00AA;
-        rom[0x2AA] = 0x0055;
-        rom[0x555] = 0x0090;
-        m = rom[0];
-        d = rom[1];
-        rom[0] = 0x00F0;
-        if ((m != orig0 || d != orig1) &&
-            (m == 0x0001 || m == 0x00C2 || m == 0x0004 || m == 0x0020 ||
-             m == 0x00BF || m == 0x0098 || m == 0x00AD || m == 0x001C || m == 0x0089))
-            return NOR_PROTO_AMD_STD;
+        /* 2. Try AMD/Spansion/Macronix/ST/MSP128 variants (standard & D0/D1-swapped). */
+        for (p = NOR_PROTO_AMD_STD; p <= NOR_PROTO_AMD_EXT_SWAP; p++)
+        {
+            u32 a1 = (p == NOR_PROTO_AMD_STD || p == NOR_PROTO_AMD_STD_SWAP) ? 0x555u : 0x5555u;
+            u32 a2 = (p == NOR_PROTO_AMD_STD || p == NOR_PROTO_AMD_STD_SWAP) ? 0x2AAu : 0x2AAAu;
+            u16 d1 = (p == NOR_PROTO_AMD_STD_SWAP || p == NOR_PROTO_AMD_EXT_SWAP) ? 0x00A9u : 0x00AAu;
+            u16 d2 = (p == NOR_PROTO_AMD_STD_SWAP || p == NOR_PROTO_AMD_EXT_SWAP) ? 0x0056u : 0x0055u;
 
-        /* 3. Try extended word offsets (0x5555 / 0x2AAA, e.g. MSP55LV128 / SST). */
-        rom[0x5555] = 0x00AA;
-        rom[0x2AAA] = 0x0055;
-        rom[0x5555] = 0x0090;
-        m = rom[0];
-        d = rom[1];
-        rom[0] = 0x00F0;
-        if ((m != orig0 || d != orig1) &&
-            (m == 0x0001 || m == 0x00C2 || m == 0x0004 || m == 0x0020 ||
-             m == 0x00BF || m == 0x0098 || m == 0x00AD || m == 0x001C || m == 0x0089))
-            return NOR_PROTO_AMD_EXT;
+            rom[0] = 0x00F0;
+            rom[a1] = d1;
+            rom[a2] = d2;
+            rom[a1] = 0x0090;
+            m = rom[0];
+            d = rom[1];
+            rom[0] = 0x00F0;
+            if ((m != orig0 || d != orig1) &&
+                (m == 0x0001 || m == 0x0002 || m == 0x00C2 || m == 0x00C1 ||
+                 m == 0x0004 || m == 0x0008 || m == 0x0020 || m == 0x00BF ||
+                 m == 0x0098 || m == 0x00AD || m == 0x001C || m == 0x0089 ||
+                 m == 0x008A))
+                return p;
+        }
 
         return NOR_PROTO_NONE;
     }
@@ -141,7 +148,7 @@ static u32 ringSave_norExecCore(u32 cmd, u32 proto, u32 len)
             slot[0] = 0x00FF;
             slot[0] = 0x0020;
             slot[0] = 0x00D0;
-            for (timeout = 0x400000; timeout != 0; timeout--)
+            for (timeout = 0x800000; timeout != 0; timeout--)
             {
                 if (slot[0] & 0x0080)
                     break;
@@ -157,7 +164,7 @@ static u32 ringSave_norExecCore(u32 cmd, u32 proto, u32 len)
                     continue;
                 slot[i] = 0x0040;
                 slot[i] = val;
-                for (timeout = 0x10000; timeout != 0; timeout--)
+                for (timeout = 0x20000; timeout != 0; timeout--)
                 {
                     if (slot[i] & 0x0080)
                         break;
@@ -166,19 +173,24 @@ static u32 ringSave_norExecCore(u32 cmd, u32 proto, u32 len)
             slot[0] = 0x00FF;
             return 0;
         }
-        else if (proto == NOR_PROTO_AMD_STD || proto == NOR_PROTO_AMD_EXT)
+        else if (proto >= NOR_PROTO_AMD_STD && proto <= NOR_PROTO_AMD_EXT_SWAP)
         {
-            u32 a1 = (proto == NOR_PROTO_AMD_STD) ? 0x555u : 0x5555u;
-            u32 a2 = (proto == NOR_PROTO_AMD_STD) ? 0x2AAu : 0x2AAAu;
+            u32 a1 = (proto == NOR_PROTO_AMD_STD || proto == NOR_PROTO_AMD_STD_SWAP) ? 0x555u : 0x5555u;
+            u32 a2 = (proto == NOR_PROTO_AMD_STD || proto == NOR_PROTO_AMD_STD_SWAP) ? 0x2AAu : 0x2AAAu;
+            u16 d1 = (proto == NOR_PROTO_AMD_STD_SWAP || proto == NOR_PROTO_AMD_EXT_SWAP) ? 0x00A9u : 0x00AAu;
+            u16 d2 = (proto == NOR_PROTO_AMD_STD_SWAP || proto == NOR_PROTO_AMD_EXT_SWAP) ? 0x0056u : 0x0055u;
 
-            /* Sector erase at slot. */
-            rom[a1] = 0x00AA;
-            rom[a2] = 0x0055;
+            /* Reset & sector erase at slot. */
+            rom[0] = 0x00F0;
+            rom[a1] = d1;
+            rom[a2] = d2;
             rom[a1] = 0x0080;
-            rom[a1] = 0x00AA;
-            rom[a2] = 0x0055;
+            rom[a1] = d1;
+            rom[a2] = d2;
             slot[0] = 0x0030;
-            for (timeout = 0x400000; timeout != 0; timeout--)
+            for (timeout = 64; timeout != 0; timeout--)
+                __asm__ volatile("nop");
+            for (timeout = 0x800000; timeout != 0; timeout--)
             {
                 if (slot[0] == 0xFFFFu && slot[0] == 0xFFFFu)
                     break;
@@ -191,11 +203,12 @@ static u32 ringSave_norExecCore(u32 cmd, u32 proto, u32 len)
                 u16 val = (u16)(sram[i * 2] | ((u16)sram[i * 2 + 1] << 8));
                 if (val == 0xFFFFu)
                     continue;
-                rom[a1] = 0x00AA;
-                rom[a2] = 0x0055;
+                rom[a1] = d1;
+                rom[a2] = d2;
                 rom[a1] = 0x00A0;
                 slot[i] = val;
-                for (timeout = 0x10000; timeout != 0; timeout--)
+                __asm__ volatile("nop");
+                for (timeout = 0x20000; timeout != 0; timeout--)
                 {
                     if (slot[i] == val && slot[i] == val)
                         break;
@@ -216,7 +229,7 @@ static void ringSave_norExecCoreEnd(void)
 
 static u32 ringSave_runNorFromStack(u32 cmd, u32 proto, u32 len)
 {
-    u16 codeBuf[384];
+    u16 codeBuf[512];
     u32 srcAddr = (u32)ringSave_norExecCore & ~1u;
     u32 endAddr = (u32)ringSave_norExecCoreEnd & ~1u;
     u32 halfwords = (endAddr - srcAddr) >> 1;
@@ -226,7 +239,7 @@ static u32 ringSave_runNorFromStack(u32 cmd, u32 proto, u32 len)
     u32 (*fn)(u32, u32, u32);
     u32 result;
 
-    if (halfwords == 0 || halfwords > 384)
+    if (halfwords == 0 || halfwords > 512)
         return 0;
 
     for (i = 0; i < halfwords; i++)
