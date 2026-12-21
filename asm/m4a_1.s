@@ -998,7 +998,363 @@ _rmix_rom_store_ct:
 	pop {r8, lr}
 	bx lr
 	.thumb
+
+	.align 2, 0
+	.arm
+	.global ring_SoundMixStockARM
+ring_SoundMixStockARM:
+	push {r8, lr}
+	ldrb r10, [r4, #o_SoundChannel_er]
+	mov r10, r10, lsl #16
+	ldr r0, [sp, #0x1C]
+	cmp r0, #0
+	blt _srmix_stereo_arm
+
+	/* ===== Pass 1: Pure Mono Resampled (linear interpolation, matches stock SoundMainRAM) ===== */
+	push {r4, r12}
+	ldr lr, [r4, #o_SoundChannel_fw]
+	ldr r1, [r4, #o_SoundChannel_freq]
+	mul r4, r12, r1
+	ldrsb r0, [r3]
+	ldrsb r1, [r3, #1]
+	sub r1, r1, r0
+_srmix_mono_reenter:
+	cmp r4, #0x800000
+	bhs _srmix_mono_ge1
+	sub r7, r2, #1
+	bic r7, r7, #3
+	cmp r7, #0
+	ldrle pc, =_srmix_mono_slow
+	cmp r7, r8
+	movgt r7, r8
+	sub r8, r8, r7
+	add r2, r2, r3
+_srmix_mono_fast:
+	ldr r6, [r5]
+1:
+	mul r9, lr, r1
+	add r9, r0, r9, asr #23
+	mul r12, r10, r9
+	bic r12, r12, #0xFF0000
+	add r6, r12, r6, ror #8
+	add lr, lr, r4
+	tst lr, #0x800000
+	bicne lr, lr, #0x800000
+	addne r0, r0, r1
+	addne r3, r3, #1
+	ldrsbne r1, [r3, #1]
+	subne r1, r1, r0
+	adds r5, r5, #0x40000000
+	bcc 1b
+	str r6, [r5], #4
+	subs r7, r7, #4
+	bgt _srmix_mono_fast
+	sub r2, r2, r3
+	cmp r8, #0
+	beq _srmix_pop_store_fw
+	ldr pc, =_srmix_mono_slow
+
+	/* Resampled mono step >= 1.0 (linear interpolation) */
+_srmix_mono_ge1:
+	mov r9, r4, lsr #23
+	add r7, r9, #1
+	mov r7, r7, lsl #2
+	cmp r2, r7
+	ldrle pc, =_srmix_mono_slow
+	add r6, r2, r3
+	sub r2, r6, r7
+	push {r6}
+_srmix_mono_fast2:
+	ldr r6, [r5]
+1:
+	mul r9, lr, r1
+	add r9, r0, r9, asr #23
+	mul r12, r10, r9
+	bic r12, r12, #0xFF0000
+	add r6, r12, r6, ror #8
+	add lr, lr, r4
+	mov r9, lr, lsr #23
+	bic lr, lr, #0x3F800000
+	ldrsb r0, [r3, r9]!
+	ldrsb r1, [r3, #1]
+	sub r1, r1, r0
+	adds r5, r5, #0x40000000
+	bcc 1b
+	str r6, [r5], #4
+	subs r8, r8, #4
+	ble _srmix_fast2_done
+	cmp r3, r2
+	blo _srmix_mono_fast2
+	b _srmix_fast2_done
+
+	/* ===== Pass 2: Stereo (Panned or Fixed-Rate) ===== */
+_srmix_stereo_arm:
+	ldrb r1, [r4, #o_SoundChannel_el]
+	mov r1, r1, lsl #16
+	ldrb r0, [r4, #o_SoundChannel_type]
+	tst r0, #8
+	ldrne pc, =ring_mixFixFast
+
+	/* Resampled stereo: dispatch < 1.0 or >= 1.0 (linear interpolation) */
+	push {r4, r12}
+	ldr lr, [r4, #o_SoundChannel_fw]
+	ldr r9, [r4, #o_SoundChannel_freq]
+	mul r4, r12, r9
+	ldrsb r0, [r3]
+_srmix_stereo_reenter:
+	cmp r4, #0x800000
+	bhs _srmix_stereo_ge1
+	sub r9, r2, #1
+	bic r9, r9, #3
+	cmp r9, #0
+	ldrle pc, =_srmix_stereo_slow
+	cmp r9, r8
+	movgt r9, r8
+	sub r7, r8, r9
+	push {r7}
+	mov r8, r9
+	add r2, r2, r3
+_srmix_stereo_fast:
+	ldr r6, [r5]
+	ldr r7, [r5, r11]
+1:
+	ldrsb r12, [r3, #1]
+	sub r12, r12, r0
+	mul r9, lr, r12
+	add r9, r0, r9, asr #23
+	mul r12, r10, r9
+	bic r12, r12, #0xFF0000
+	add r6, r12, r6, ror #8
+	mul r12, r1, r9
+	bic r12, r12, #0xFF0000
+	add r7, r12, r7, ror #8
+	add lr, lr, r4
+	tst lr, #0x800000
+	bicne lr, lr, #0x800000
+	ldrsbne r0, [r3, #1]!
+	adds r5, r5, #0x40000000
+	bcc 1b
+	str r7, [r5, r11]
+	str r6, [r5], #4
+	subs r8, r8, #4
+	bgt _srmix_stereo_fast
+	sub r2, r2, r3
+	pop {r8}
+	cmp r8, #0
+	beq _srmix_pop_store_fw
+	ldr pc, =_srmix_stereo_slow
+
+	/* Resampled stereo step >= 1.0 (linear interpolation) */
+_srmix_stereo_ge1:
+	mov r9, r4, lsr #23
+	add r7, r9, #1
+	mov r7, r7, lsl #2
+	cmp r2, r7
+	ldrle pc, =_srmix_stereo_slow
+	add r6, r2, r3
+	sub r2, r6, r7
+	push {r6}
+_srmix_stereo_fast2:
+	ldr r6, [r5]
+	ldr r7, [r5, r11]
+1:
+	ldrsb r12, [r3, #1]
+	sub r12, r12, r0
+	mul r9, lr, r12
+	add r9, r0, r9, asr #23
+	mul r12, r10, r9
+	bic r12, r12, #0xFF0000
+	add r6, r12, r6, ror #8
+	mul r12, r1, r9
+	bic r12, r12, #0xFF0000
+	add r7, r12, r7, ror #8
+	add lr, lr, r4
+	mov r9, lr, lsr #23
+	bic lr, lr, #0x3F800000
+	ldrsb r0, [r3, r9]!
+	adds r5, r5, #0x40000000
+	bcc 1b
+	str r7, [r5, r11]
+	str r6, [r5], #4
+	subs r8, r8, #4
+	ble _srmix_fast2_done
+	cmp r3, r2
+	blo _srmix_stereo_fast2
+_srmix_fast2_done:
+	pop {r6}
+	sub r2, r6, r3
+	cmp r8, #0
+	beq _srmix_pop_store_fw
+	ldr r0, [sp, #0x24]
+	cmp r0, #0
+	ldrlt pc, =_srmix_stereo_slow
+	ldr pc, =_srmix_mono_slow
+
+_srmix_pop_store_fw:
+	pop {r4, r12}
+	str lr, [r4, #o_SoundChannel_fw]
+	str r2, [r4, #o_SoundChannel_ct]
+	str r3, [r4, #o_SoundChannel_cp]
+	pop {r8, lr}
+	bx lr
+	.pool
+ring_SoundMixStockARM_End:
+
+	/* ===== Cold ROM ARM fallbacks (loop wrap, end-of-sample, step >= 2.0, fixed-rate) ===== */
+_srmix_mono_slow:
+	ldr r6, [r5]
+_srmix_mono_slow_pix:
+	mul r9, lr, r1
+	add r9, r0, r9, asr #23
+	mul r12, r10, r9
+	bic r12, r12, #0xFF0000
+	add r6, r12, r6, ror #8
+	add lr, lr, r4
+	movs r9, lr, lsr #23
+	beq _srmix_mono_slow_next
+	bic lr, lr, #0x3F800000
+	subs r2, r2, r9
+	ble _srmix_mono_wrap
+_srmix_mono_slow_load:
+	ldrsb r0, [r3, r9]!
+	ldrsb r1, [r3, #1]
+	sub r1, r1, r0
+_srmix_mono_slow_next:
+	adds r5, r5, #0x40000000
+	bcc _srmix_mono_slow_pix
+	str r6, [r5], #4
+	subs r8, r8, #4
+	ble _srmix_mono_slow_done
+	mov r9, r4, lsr #23
+	add r7, r9, #1
+	cmp r2, r7, lsl #2
+	ble _srmix_mono_slow
+	ldr r12, =SoundMainRAM_Buffer
+	add pc, r12, #(_srmix_mono_reenter - ring_SoundMixStockARM)
+_srmix_mono_slow_done:
+	pop {r4, r12}
+	b _srmix_rom_store_fw
+_srmix_mono_wrap:
+	ldr r0, [sp, #0x20]
+	cmp r0, #0
+	beq _srmix_rom_pop_end
+	ldr r3, [sp, #0x1C]
+	rsb r9, r2, #0
+1:
+	adds r2, r0, r2
+	bgt _srmix_mono_slow_load
+	sub r9, r9, r0
+	b 1b
+
+	.text
+	.arm
+	.align 2
+_srmix_fix_slow:
+	ldr r6, [r5]
+	ldr r7, [r5, r11]
+_srmix_fix_slow_pix:
+	ldrsb r0, [r3], #1
+	mul r9, r10, r0
+	bic r9, r9, #0xFF0000
+	add r6, r9, r6, ror #8
+	mul r9, r1, r0
+	bic r9, r9, #0xFF0000
+	add r7, r9, r7, ror #8
+	subs r2, r2, #1
+	beq _srmix_fix_wrap
+_srmix_fix_slow_next:
+	adds r5, r5, #0x40000000
+	bcc _srmix_fix_slow_pix
+	str r7, [r5, r11]
+	str r6, [r5], #4
+	subs r8, r8, #4
+	bgt _srmix_fix_slow
+	b _srmix_rom_store_ct
+_srmix_fix_wrap:
+	ldr r2, [sp, #0x18]
+	cmp r2, #0
+	ldrne r3, [sp, #0x14]
+	bne _srmix_fix_slow_next
+	b _srmix_rom_end_chan
+
+_srmix_stereo_slow:
+	ldr r6, [r5]
+	ldr r7, [r5, r11]
+_srmix_stereo_slow_pix:
+	ldrsb r12, [r3, #1]
+	sub r12, r12, r0
+	mul r9, lr, r12
+	add r9, r0, r9, asr #23
+	mul r12, r10, r9
+	bic r12, r12, #0xFF0000
+	add r6, r12, r6, ror #8
+	mul r12, r1, r9
+	bic r12, r12, #0xFF0000
+	add r7, r12, r7, ror #8
+	add lr, lr, r4
+	movs r9, lr, lsr #23
+	beq _srmix_stereo_slow_next
+	bic lr, lr, #0x3F800000
+	subs r2, r2, r9
+	ble _srmix_stereo_wrap
+_srmix_stereo_slow_load:
+	ldrsb r0, [r3, r9]!
+_srmix_stereo_slow_next:
+	adds r5, r5, #0x40000000
+	bcc _srmix_stereo_slow_pix
+	str r7, [r5, r11]
+	str r6, [r5], #4
+	subs r8, r8, #4
+	ble _srmix_stereo_slow_done
+	mov r9, r4, lsr #23
+	add r7, r9, #1
+	cmp r2, r7, lsl #2
+	ble _srmix_stereo_slow
+	ldr r12, =SoundMainRAM_Buffer
+	add pc, r12, #(_srmix_stereo_reenter - ring_SoundMixStockARM)
+_srmix_stereo_slow_done:
+	pop {r4, r12}
+	b _srmix_rom_store_fw
+_srmix_stereo_wrap:
+	ldr r0, [sp, #0x20]
+	cmp r0, #0
+	beq _srmix_rom_pop_end
+	ldr r3, [sp, #0x1C]
+	rsb r9, r2, #0
+2:
+	adds r2, r0, r2
+	bgt _srmix_stereo_slow_load
+	sub r9, r9, r0
+	b 2b
+
+_srmix_rom_pop_end:
+	pop {r4, r12}
+	mov r2, #0
+_srmix_rom_end_chan:
+	strb r2, [r4, #o_SoundChannel_status]
+	mov r0, r5, lsr #30
+	bic r5, r5, #0xC0000000
+	rsb r0, r0, #3
+	mov r0, r0, lsl #3
+	mov r6, r6, ror r0
+	ldr r9, [sp, #0x1C]
+	cmp r9, #0
+	movlt r7, r7, ror r0
+	strlt r7, [r5, r11]
+	str r6, [r5], #4
+	pop {r8, lr}
+	bx lr
+
+_srmix_rom_store_fw:
+	str lr, [r4, #o_SoundChannel_fw]
+_srmix_rom_store_ct:
+	str r2, [r4, #o_SoundChannel_ct]
+	str r3, [r4, #o_SoundChannel_cp]
+	pop {r8, lr}
+	bx lr
+	.thumb
 .endif
+
 
 	thumb_func_start ClearChain
 ClearChain:
@@ -2181,63 +2537,16 @@ ply_mod:
 	thumb_func_end ply_mod
 
 .ifdef MKSC_RING
-	.text
+	.section .ring_irq, "ax", %progbits
 	.align 2
 	.arm
 	.global ring_SoundReverbARM
 ring_SoundReverbARM:
-	push {lr}
 	cmp r4, #2
 	addeq r7, r0, #o_SoundInfo_pcmBuffer
 	addne r7, r5, r8
 	mov r4, r8
-	lsrs r12, r4, #2
-	beq _rrev_tail
-_rrev_loop4:
-	ldrsb r0, [r5, #0]
-	ldrsb r1, [r7, #0]
-	ldrsb r2, [r5, #1]
-	ldrsb lr, [r7, #1]
-	add r0, r0, r1
-	mul r1, r0, r3
-	mov r0, r1, asr #8
-	tst r0, #0x80
-	addne r0, r0, #1
-	strb r0, [r5, #0]
-
-	add r2, r2, lr
-	mul lr, r2, r3
-	mov r2, lr, asr #8
-	tst r2, #0x80
-	addne r2, r2, #1
-	strb r2, [r5, #1]
-
-	ldrsb r0, [r5, #2]
-	ldrsb r1, [r7, #2]
-	ldrsb r2, [r5, #3]
-	ldrsb lr, [r7, #3]
-	add r0, r0, r1
-	mul r1, r0, r3
-	mov r0, r1, asr #8
-	tst r0, #0x80
-	addne r0, r0, #1
-	strb r0, [r5, #2]
-
-	add r2, r2, lr
-	mul lr, r2, r3
-	mov r2, lr, asr #8
-	tst r2, #0x80
-	addne r2, r2, #1
-	strb r2, [r5, #3]
-
-	add r5, r5, #4
-	add r7, r7, #4
-	subs r12, r12, #1
-	bgt _rrev_loop4
-_rrev_tail:
-	ands r4, r4, #3
-	beq _rrev_done
-_rrev_tail_loop:
+1:
 	ldrsb r0, [r5]
 	ldrsb r1, [r7], #1
 	add r0, r0, r1
@@ -2247,9 +2556,7 @@ _rrev_tail_loop:
 	addne r0, r0, #1
 	strb r0, [r5], #1
 	subs r4, r4, #1
-	bgt _rrev_tail_loop
-_rrev_done:
-	pop {lr}
+	bgt 1b
 	ldr r0, =_081DCF36 + 1
 	bx r0
 	.pool

@@ -262,6 +262,8 @@ bool32 ringSettings_hasHostOverrides(void)
 
 void ringSettings_applyAudioMode(void)
 {
+    extern void ring_installAudioMixer(void);
+    ring_installAudioMixer();
     if (ringSettings_restoredAudio())
     {
 #if defined(MKSC_RING_MUSIC_RESTORE) && MKSC_RING_AUDIO_FREQ == 13379

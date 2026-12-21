@@ -87,6 +87,16 @@ void MPlayFadeOut(struct MusicPlayerInfo* mplayInfo, u16 speed)
 
 #ifdef MKSC_RING
 extern char ring_SoundMixARM[];
+extern char ring_SoundMixStockARM[];
+extern bool32 ringSettings_restoredAudio(void);
+
+void ring_installAudioMixer(void)
+{
+    const void* mixer = ringSettings_restoredAudio()
+        ? (const void*)((s32)ring_SoundMixARM & ~1)
+        : (const void*)((s32)ring_SoundMixStockARM & ~1);
+    CpuCopy32(mixer, SoundMainRAM_Buffer, sizeof(SoundMainRAM_Buffer));
+}
 #endif
 
 void m4aSoundInit(void)
@@ -94,7 +104,7 @@ void m4aSoundInit(void)
     s32 i;
 
 #ifdef MKSC_RING
-    CpuCopy32((void*)((s32)ring_SoundMixARM & ~1), SoundMainRAM_Buffer, sizeof(SoundMainRAM_Buffer));
+    CpuCopy32((const void*)((s32)ring_SoundMixARM & ~1), SoundMainRAM_Buffer, sizeof(SoundMainRAM_Buffer));
 #else
     CpuCopy32((void*)((s32)SoundMainRAM & ~1), SoundMainRAM_Buffer, sizeof(SoundMainRAM_Buffer));
 #endif
