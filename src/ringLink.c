@@ -2618,7 +2618,8 @@ u32 gRingRandomRollCount;
 
 static u32 ring_nextRandomSeed(SpmState* menu)
 {
-    u32 seed = *(const u32*)((const u8*)menu + 0x4C) ^ (sRing.rounds * 2654435761u) ^ (gRingRandomRollCount * 2246822519u);
+    u32 localFrame = sRing.enabled ? 0u : *(const u32*)((const u8*)menu + 0x4C);
+    u32 seed = localFrame ^ (sRing.rounds * 2654435761u) ^ (gRingRandomRollCount * 2246822519u);
     seed = seed * 1664525u + 1013904223u;
     return seed;
 }
@@ -2649,7 +2650,8 @@ static void ring_rollRandomTrack(SpmState* menu, int state)
         sRandomTrackBagBattle |= (u8)(1u << pick);
         if ((pick >= 4u) != (menu->trackPage != 0))
             ring_switchNativeBattlePage(menu);
-        menu->trackSelectState.track = (int)(pick & 3u);
+        menu->track = (int)(pick & 3u);
+        menu->trackSelectState.track = menu->track;
         *previewPhase = 2;
         gRingRandomRollCount++;
         m4aSongNumStart(0x8E);
@@ -2997,8 +2999,20 @@ static int ring_chooseNativeCourse(int mode, int engine, int character,
     accepted = spm_chooseCourse(menu, fresh ? 1 : 0);
     if (accepted)
     {
-        *course = mode == BATTLE_MODE ? menu->track : menu->cup * 4 + menu->track;
-        *retro = menu->trackPage;
+        u16 localCourse = (u16)(mode == BATTLE_MODE ? menu->track : menu->cup * 4 + menu->track);
+        u16 localRetro = (u16)(menu->trackPage ? 1 : 0);
+        u16 words[8];
+        if (sRing.enabled && sRing.count &&
+            ring_exchangeWord((u16)((localCourse & 0x1Fu) | (localRetro << 5)), words))
+        {
+            *course = (int)(words[0] & 0x1Fu);
+            *retro = (int)((words[0] >> 5) & 1u);
+        }
+        else
+        {
+            *course = (int)localCourse;
+            *retro = (int)localRetro;
+        }
     }
     sNativeCourseMenu = 0;
     return accepted;
