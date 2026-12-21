@@ -265,13 +265,17 @@ static void ring_applyCellSubpixel(const OamCell* cell, u16 baseSub, int startOf
                     if (remX)
                         ancFx = ring_spriteDivide(remX * 16, sx);
                 }
-                if (y && sy != 256)
+                if (y)
                 {
-                    int numY = y * 256;
-                    int qY = ring_spriteDivide(numY, sy);
-                    int remY = numY - qY * sy;
-                    if (remY)
-                        ancFy = ring_spriteDivide(remY * 16, sy);
+                    if (sy != 256)
+                    {
+                        int numY = y * 256;
+                        int qY = ring_spriteDivide(numY, sy);
+                        int remY = numY - qY * sy;
+                        if (remY)
+                            ancFy = ring_spriteDivide(remY * 16, sy);
+                    }
+                    ancFy += (y < 0) ? 8 : -8;
                 }
             }
             fx = baseFx + ancFx;

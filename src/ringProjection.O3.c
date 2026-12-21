@@ -172,6 +172,12 @@ static void __attribute__((noinline)) ring_projectActorSubpixel(Camera* camera, 
             px = -px;
             fx = -fx;
         }
+        if (py < 0)
+            fy += 8;
+        else if (py > 0)
+            fy -= 8;
+        else
+            fy -= fy / 2;
         position->x = px + camera->screenPos.x;
         position->y = py + camera->screenPos.y + camera->unk380;
         e = &sProjSubpixel[((u32)position >> 2) & 63];
