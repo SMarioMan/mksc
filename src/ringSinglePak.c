@@ -400,8 +400,10 @@ u32 ringSinglePak_probeAndBoot(void)
      * for the full header + SWI 0x25 MultiBoot transfer. */
     for (frame = 0; frame < 400; frame++)
     {
+        extern void ring_serviceAudio(void);
         int err;
         VBlankIntrWait();
+        ring_serviceAudio();
         if (mb.probe_count == 0xD1)
         {
             extern void m4aSoundVSyncOff(void);
