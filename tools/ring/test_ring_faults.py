@@ -23,45 +23,47 @@ import sys
 import tempfile
 
 
-def crc8(v):
-    c = 0xFF
-    for shift in (24, 16, 8):
-        c ^= (v >> shift) & 0xFF
-        for _ in range(8):
-            c = ((c << 1) ^ 7) & 0xFF if (c & 0x80) else (c << 1) & 0xFF
-    return c ^ 0xA5
+def crc11(v):
+    c = 0x7FF
+    data = (v >> 11) & 0x1FFFFF
+    for i in range(20, -1, -1):
+        bit = ((data >> i) ^ (c >> 10)) & 1
+        c = ((c << 1) & 0x7FF) ^ (0x307 if bit else 0)
+    return c ^ 0x5A5
 
 
 def make_packet(ptype, node, seq, payload):
-    w = ((ptype & 0xF) << 28) | ((node & 7) << 25) | ((seq & 15) << 21) | ((payload & 0x1FFF) << 8)
-    return w | crc8(w)
+    w = ((ptype & 7) << 29) | ((node & 7) << 26) | ((seq & 3) << 24) | ((payload & 0x1FFF) << 11)
+    return w | crc11(w)
 
 
 def check_crc_shift_resistance():
+    # Verify HD=4 (0 single-, double-, and triple-bit escapes)
+    sample = make_packet(6, 3, 2, 0x123)
+    for a in range(32):
+        w1 = sample ^ (1 << a)
+        assert (w1 & 0x7FF) != crc11(w1), f'1-bit escape at {a}'
+        for b in range(a + 1, 32):
+            w2 = w1 ^ (1 << b)
+            assert (w2 & 0x7FF) != crc11(w2), f'2-bit escape at {(a, b)}'
+            for d in range(b + 1, 32):
+                w3 = w2 ^ (1 << d)
+                assert (w3 & 0x7FF) != crc11(w3), f'3-bit escape at {(a, b, d)}'
     payloads = (0, 1, 2, 4, 8, 0x10, 0x20, 0x40, 0x80, 0x100, 0x200, 0x1FFF)
-    near_col = 0
-    near_tot = 0
-    far_col = 0
-    far_tot = 0
-    for ptype in (1, 2, 3, 5, 6, 7):
+    col = 0
+    tot = 0
+    for ptype in (1, 2, 3, 4, 5, 6):
         for node in range(8):
-            for seq in range(16):
+            for seq in range(4):
                 for payload in payloads:
                     w = make_packet(ptype, node, seq, payload)
                     for k in range(1, 9):
                         for sw in (w >> k, (w << k) & 0xFFFFFFFF):
-                            hit = ((sw & 0xFF) == crc8(sw))
-                            if k <= 6:
-                                near_tot += 1
-                                if hit:
-                                    near_col += 1
-                            else:
-                                far_tot += 1
-                                if hit:
-                                    far_col += 1
-    assert near_col == 0, f'CRC-8 K=1..6 shift collisions: {near_col}/{near_tot}'
-    assert far_col * 200 < far_tot, f'CRC-8 K=7..8 shift collisions too high: {far_col}/{far_tot}'
-    print(f'PASS CRC-8 shift-collision sweep: K=1..6 0/{near_tot} (0.000%), K=7..8 {far_col}/{far_tot} ({100*far_col/far_tot:.3f}%)')
+                            tot += 1
+                            if (sw & 0x7FF) == crc11(sw):
+                                col += 1
+    assert col * 1000 < tot, f'CRC-11 shift collisions too high: {col}/{tot}'
+    print(f'PASS CRC-11/0x307 sweep: HD=4 (0 1/2/3-bit escapes), shift K=1..8 {col}/{tot} ({100*col/tot:.4f}%)')
 
 
 def load_sym(elf, name):

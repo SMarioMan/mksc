@@ -48,7 +48,7 @@
 #endif
 #define RING_IRQ __attribute__((section(".ring_irq")))
 
-enum { DISCOVER = 1, ANNOUNCE = 2, MAP_READY = 3, COMMIT = 5, ABORT = 6, READY = 7 };
+enum { DISCOVER = 1, ANNOUNCE = 2, MAP_READY = 3, COMMIT = 4, ABORT = 5, READY = 6 };
 typedef struct
 {
     u32 queue[16];
@@ -508,23 +508,10 @@ bool32 ring_linkAudioBlocked(struct MusicPlayerInfo* player, struct SongHeader* 
 static bool32 connectionError_main(void);
 
 
-static const u8 sCrc8[256] = {
-    0x00, 0x07, 0x0E, 0x09, 0x1C, 0x1B, 0x12, 0x15, 0x38, 0x3F, 0x36, 0x31, 0x24, 0x23, 0x2A, 0x2D,
-    0x70, 0x77, 0x7E, 0x79, 0x6C, 0x6B, 0x62, 0x65, 0x48, 0x4F, 0x46, 0x41, 0x54, 0x53, 0x5A, 0x5D,
-    0xE0, 0xE7, 0xEE, 0xE9, 0xFC, 0xFB, 0xF2, 0xF5, 0xD8, 0xDF, 0xD6, 0xD1, 0xC4, 0xC3, 0xCA, 0xCD,
-    0x90, 0x97, 0x9E, 0x99, 0x8C, 0x8B, 0x82, 0x85, 0xA8, 0xAF, 0xA6, 0xA1, 0xB4, 0xB3, 0xBA, 0xBD,
-    0xC7, 0xC0, 0xC9, 0xCE, 0xDB, 0xDC, 0xD5, 0xD2, 0xFF, 0xF8, 0xF1, 0xF6, 0xE3, 0xE4, 0xED, 0xEA,
-    0xB7, 0xB0, 0xB9, 0xBE, 0xAB, 0xAC, 0xA5, 0xA2, 0x8F, 0x88, 0x81, 0x86, 0x93, 0x94, 0x9D, 0x9A,
-    0x27, 0x20, 0x29, 0x2E, 0x3B, 0x3C, 0x35, 0x32, 0x1F, 0x18, 0x11, 0x16, 0x03, 0x04, 0x0D, 0x0A,
-    0x57, 0x50, 0x59, 0x5E, 0x4B, 0x4C, 0x45, 0x42, 0x6F, 0x68, 0x61, 0x66, 0x73, 0x74, 0x7D, 0x7A,
-    0x89, 0x8E, 0x87, 0x80, 0x95, 0x92, 0x9B, 0x9C, 0xB1, 0xB6, 0xBF, 0xB8, 0xAD, 0xAA, 0xA3, 0xA4,
-    0xF9, 0xFE, 0xF7, 0xF0, 0xE5, 0xE2, 0xEB, 0xEC, 0xC1, 0xC6, 0xCF, 0xC8, 0xDD, 0xDA, 0xD3, 0xD4,
-    0x69, 0x6E, 0x67, 0x60, 0x75, 0x72, 0x7B, 0x7C, 0x51, 0x56, 0x5F, 0x58, 0x4D, 0x4A, 0x43, 0x44,
-    0x19, 0x1E, 0x17, 0x10, 0x05, 0x02, 0x0B, 0x0C, 0x21, 0x26, 0x2F, 0x28, 0x3D, 0x3A, 0x33, 0x34,
-    0x4E, 0x49, 0x40, 0x47, 0x52, 0x55, 0x5C, 0x5B, 0x76, 0x71, 0x78, 0x7F, 0x6A, 0x6D, 0x64, 0x63,
-    0x3E, 0x39, 0x30, 0x37, 0x22, 0x25, 0x2C, 0x2B, 0x06, 0x01, 0x08, 0x0F, 0x1A, 0x1D, 0x14, 0x13,
-    0xAE, 0xA9, 0xA0, 0xA7, 0xB2, 0xB5, 0xBC, 0xBB, 0x96, 0x91, 0x98, 0x9F, 0x8A, 0x8D, 0x84, 0x83,
-    0xDE, 0xD9, 0xD0, 0xD7, 0xC2, 0xC5, 0xCC, 0xCB, 0xE6, 0xE1, 0xE8, 0xEF, 0xFA, 0xFD, 0xF4, 0xF3,
+/* CRC-11/0x307 (x^11 + x^9 + x^8 + x^2 + x + 1), HD=4 over 21 data bits. */
+static const u16 sCrc11[16] = {
+    0x000, 0x307, 0x60E, 0x509, 0x71B, 0x41C, 0x115, 0x212,
+    0x531, 0x636, 0x33F, 0x038, 0x22A, 0x12D, 0x424, 0x723,
 };
 
 /* Scaled OAM coordinates use small numerators and positive scales. The
@@ -534,16 +521,23 @@ const u16 ring_sSpriteReciprocal[] = {
 #include "ringReciprocal.inc"
 };
 
-static inline u8 RING_IRQ checksum(u32 value)
+static u16 __attribute__((noinline)) RING_IRQ checksum(u32 value)
 {
-    u32 c = sCrc8[0xFFu ^ (value >> 24)];
-    c = sCrc8[c ^ ((value >> 16) & 255)];
-    return (u8)(sCrc8[c ^ ((value >> 8) & 255)] ^ 0xA5u);
+    u32 data = value >> 11;
+    u32 c = 0x7FFu;
+    int sh;
+    if (((data >> 20) ^ (c >> 10)) & 1u)
+        c = ((c << 1) & 0x7FFu) ^ 0x307u;
+    else
+        c = (c << 1) & 0x7FFu;
+    for (sh = 16; sh >= 0; sh -= 4)
+        c = ((c << 4) & 0x7FFu) ^ sCrc11[((c >> 7) ^ (data >> sh)) & 0xFu];
+    return (u16)(c ^ 0x5A5u);
 }
 
 static u32 packet(u32 type, u32 node, u32 sequence, u32 payload)
 {
-    u32 word = type << 28 | (node & 7) << 25 | (sequence & 15) << 21 | (payload & 8191) << 8;
+    u32 word = (type & 7u) << 29 | (node & 7u) << 26 | (sequence & 3u) << 24 | (payload & 0x1FFFu) << 11;
     return word | checksum(word);
 }
 
@@ -645,7 +639,7 @@ static bool32 receiveDiscovery(u32 word, u32 type, u32 payload)
      * input slots. Every console runs the same image; IDs 8..15 forward the
      * shared input vector and render the course map without submitting keys. */
     u32 racers;
-    if (!payload || payload > 16) { ring_diag.failCode = RING_FAIL_DISCOVER_RANGE; return FALSE; }
+    if (sRing.inGame || !payload || payload > 16) { ring_diag.failCode = RING_FAIL_DISCOVER_RANGE; return FALSE; }
     racers = payload < 8 ? payload : 8;
     if (type == DISCOVER)
     {
@@ -685,13 +679,13 @@ static bool32 receiveDiscovery(u32 word, u32 type, u32 payload)
  * of the tight IWRAM budget used by ordinary racer/idle serial interrupts. */
 static bool32 receiveMapReady(u32 word, u32 node, u32 seq, u32 id)
 {
-    if (node || id < 8 || id >= sRing.consoleCount) return FALSE;
-    if (sRing.rounds && seq == ((sRing.sequence + 15) & 15))
+    if (!sRing.mapMask || node || id < 8 || id >= sRing.consoleCount) return FALSE;
+    if (sRing.rounds && seq == ((sRing.sequence + 3) & 3))
     {
         if (!sRing.owner) enqueue(word);
         return TRUE;
     }
-    if (seq != sRing.sequence || !sRing.count) return TRUE;
+    if (seq != sRing.sequence || !sRing.count) return FALSE;
     if (!sRing.frameStarted && id == sRing.id) sRing.ownReturned = TRUE;
     if (sRing.owner) sRing.mapReady |= 1 << (id - 8);
     else enqueue(word);
@@ -716,20 +710,21 @@ static void __attribute__((noinline)) receiveCold(u32 word, u32 kind)
         return;
     }
     {
-        u32 type = word >> 28;
-        u32 node = (word >> 25) & 7;
-        u32 seq = (word >> 21) & 15;
-        u32 payload = (word >> 8) & 8191;
+        u32 type = word >> 29;
+        u32 node = (word >> 26) & 7;
+        u32 seq = (word >> 24) & 3;
+        u32 payload = (word >> 11) & 0x1FFF;
         switch (type)
         {
         case DISCOVER:
         case ANNOUNCE:
-            if (!receiveDiscovery(word, type, payload)) goto invalid;
+            if (node || seq || !receiveDiscovery(word, type, payload)) goto invalid;
             break;
         case MAP_READY:
             if (!receiveMapReady(word, node, seq, payload)) goto invalid;
             break;
         case ABORT:
+            if (node || seq || payload) goto invalid;
             sRing.rejectedWord = word;
             sRing.rejectionReason = 4;
             sRing.failed = TRUE;
@@ -767,30 +762,34 @@ static void RING_IRQ receive(u32 word)
         return;
     }
     ring_diag.lastRx = word;
-    if ((u8)word != checksum(word))
+    if ((word & 0x7FFu) != checksum(word))
     {
         receiveCold(word, 1);
         return;
     }
-    type = word >> 28;
-    node = (word >> 25) & 7;
-    seq = (word >> 21) & 15;
-    payload = (word >> 8) & 8191;
+    type = word >> 29;
+    node = (word >> 26) & 7;
+    seq = (word >> 24) & 3;
+    payload = (word >> 11) & 0x1FFF;
     if (type == READY)
     {
         /* Probes can be lost during graphics DMA; repeat the same sampled
          * input until all participants have entered this barrier. */
-        if (sRing.rounds && seq == ((sRing.sequence + 15) & 15))
+        if (sRing.rounds && seq == ((sRing.sequence + 3) & 3))
         {
+            if (!sRing.count || node >= sRing.count)
+            {
+                receiveCold(word, 2);
+                return;
+            }
             if (!sRing.owner && node != sRing.id) enqueue(word);
             ring_diag.badCrcStreak = 0;
-        ring_diag.goodWords++;
+            ring_diag.goodWords++;
             return;
         }
         if (seq != sRing.sequence || !sRing.count || node >= sRing.count)
         {
-            ring_diag.badCrcStreak = 0;
-        ring_diag.goodWords++;
+            receiveCold(word, 2);
             return;
         }
         if ((sRing.seen & (1 << node)) && sRing.staged[node] != payload)
@@ -824,11 +823,16 @@ static void RING_IRQ receive(u32 word)
     {
         /* A completed peer forwards a replay without applying it twice.
          * This lets the owner recover a word missed during an IRQ/DMA. */
-        if (sRing.rounds && seq == ((sRing.sequence + 15) & 15))
+        if (sRing.rounds && seq == ((sRing.sequence + 3) & 3))
         {
+            if (node || payload)
+            {
+                receiveCold(word, 2);
+                return;
+            }
             if (!sRing.owner) enqueue(word);
             ring_diag.badCrcStreak = 0;
-        ring_diag.goodWords++;
+            ring_diag.goodWords++;
             return;
         }
         if (!sRing.count || seq != sRing.sequence || node || payload)
@@ -843,7 +847,7 @@ static void RING_IRQ receive(u32 word)
         {
             sRing.commitPending = TRUE;
             ring_diag.badCrcStreak = 0;
-        ring_diag.goodWords++;
+            ring_diag.goodWords++;
             return;
         }
 applyCommit:
@@ -851,7 +855,7 @@ applyCommit:
         for (i = 0; i < 8; i++) sRing.committed[i] = sRing.staged[i];
         sRing.seen = sRing.readySeen = sRing.mapReady = 0;
         sRing.rounds++;
-        sRing.sequence = (sRing.sequence + 1) & 15;
+        sRing.sequence = (sRing.sequence + 1) & 3;
         sRing.complete = TRUE;
         sRing.requested = sRing.frameStarted = FALSE;
         if (!sRing.owner)
@@ -3460,13 +3464,13 @@ static bool32 connectionError_main(void)
     p = ring_appendStr(p, " CRC:");
     if (ring_diag.rejectedWord)
     {
-        p = ring_appendHex(p, ring_diag.rejectedWord & 0xFF, 2);
+        p = ring_appendHex(p, ring_diag.rejectedWord & 0x7FFu, 3);
         *p++ = '/';
-        p = ring_appendHex(p, checksum(ring_diag.rejectedWord), 2);
+        p = ring_appendHex(p, checksum(ring_diag.rejectedWord), 3);
     }
     else
     {
-        p = ring_appendStr(p, "--/--");
+        p = ring_appendStr(p, "---/---");
     }
     text(12, 104, line, ring_diag.rejectedWord ? 0x03FF : 0x7FFF);
     p = ring_appendStr(line, "SIO:");

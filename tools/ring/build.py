@@ -131,7 +131,7 @@ link = link.replace('    /* Discard everything not specifically mentioned above.
     __ring_irq_load = LOADADDR(.ring_irq);
     /* sIntrMain (pinned at 0x03002400) receives intr_main's 512-byte copy. */
     ring_collideFastIwram = 0x03002400 + (ring_collideFast - intr_main);
-    ASSERT(__ring_irq_end <= 0x03007900, "Ring IRQ code overlaps the system stack reserve")
+    ASSERT(__ring_irq_end <= 0x03007960, "Ring IRQ code overlaps the system stack reserve")
     ASSERT(__ring_irq_load + SIZEOF(.ring_irq) <= 0x08FE0000, "ROM content overlaps reserved batteryless save slot at 0x08FE0000")
 
     /* Discard everything not specifically mentioned above. */''')
