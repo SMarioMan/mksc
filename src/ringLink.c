@@ -39,7 +39,7 @@
  * keeps aligned slaves (K=0) inside [0, 1024] and converges any bit offset
  * K=1..31 into the idle gap within at most three shifts. */
 #define RING_TURNAROUND 512
-#define RING_MENU_TURNAROUND 1536
+#define RING_MENU_TURNAROUND 2048
 #define RING_RESYNC_DELAY 2560
 #ifdef MKSC_RING_MUSIC_SHARED
 #define RING_IDLE_TURNAROUND 1536
@@ -703,24 +703,16 @@ static bool32 receiveMapReady(u32 word, u32 node, u32 seq, u32 id)
 
 static void __attribute__((noinline)) receiveCold(u32 word, u32 kind)
 {
-    if (kind == 1)
+    if (kind == 1 || kind == 2)
     {
         sRing.rejectedWord = word;
         sRing.errors++;
         if (!sRing.owner) ring_diag.resyncPending = TRUE;
-        if (++ring_diag.badCrcStreak >= 16)
+        if (++ring_diag.badCrcStreak >= 32)
         {
-            sRing.rejectionReason = 2;
+            sRing.rejectionReason = kind == 1 ? 2 : 3;
             sRing.failed = TRUE;
         }
-        return;
-    }
-    if (kind == 2)
-    {
-        sRing.rejectedWord = word;
-        sRing.rejectionReason = 3;
-        sRing.errors++;
-        sRing.failed = TRUE;
         return;
     }
     {
@@ -747,14 +739,19 @@ static void __attribute__((noinline)) receiveCold(u32 word, u32 kind)
         default:
             goto invalid;
         }
+        ring_diag.badCrcStreak = 0;
         ring_diag.goodWords++;
         return;
     }
 invalid:
     sRing.rejectedWord = word;
-    sRing.rejectionReason = 3;
     sRing.errors++;
-    sRing.failed = TRUE;
+    if (!sRing.owner) ring_diag.resyncPending = TRUE;
+    if (++ring_diag.badCrcStreak >= 32)
+    {
+        sRing.rejectionReason = 3;
+        sRing.failed = TRUE;
+    }
 }
 
 static void RING_IRQ receive(u32 word)
@@ -775,7 +772,6 @@ static void RING_IRQ receive(u32 word)
         receiveCold(word, 1);
         return;
     }
-    ring_diag.badCrcStreak = 0;
     type = word >> 28;
     node = (word >> 25) & 7;
     seq = (word >> 21) & 15;
@@ -787,12 +783,14 @@ static void RING_IRQ receive(u32 word)
         if (sRing.rounds && seq == ((sRing.sequence + 15) & 15))
         {
             if (!sRing.owner && node != sRing.id) enqueue(word);
-            ring_diag.goodWords++;
+            ring_diag.badCrcStreak = 0;
+        ring_diag.goodWords++;
             return;
         }
         if (seq != sRing.sequence || !sRing.count || node >= sRing.count)
         {
-            ring_diag.goodWords++;
+            ring_diag.badCrcStreak = 0;
+        ring_diag.goodWords++;
             return;
         }
         if ((sRing.seen & (1 << node)) && sRing.staged[node] != payload)
@@ -818,6 +816,7 @@ static void RING_IRQ receive(u32 word)
             word = packet(COMMIT, 0, sRing.sequence, 0);
             goto applyCommit;
         }
+        ring_diag.badCrcStreak = 0;
         ring_diag.goodWords++;
         return;
     }
@@ -828,7 +827,8 @@ static void RING_IRQ receive(u32 word)
         if (sRing.rounds && seq == ((sRing.sequence + 15) & 15))
         {
             if (!sRing.owner) enqueue(word);
-            ring_diag.goodWords++;
+            ring_diag.badCrcStreak = 0;
+        ring_diag.goodWords++;
             return;
         }
         if (!sRing.count || seq != sRing.sequence || node || payload)
@@ -842,7 +842,8 @@ static void RING_IRQ receive(u32 word)
         if (sRing.seen != (1 << sRing.count) - 1)
         {
             sRing.commitPending = TRUE;
-            ring_diag.goodWords++;
+            ring_diag.badCrcStreak = 0;
+        ring_diag.goodWords++;
             return;
         }
 applyCommit:
@@ -855,6 +856,7 @@ applyCommit:
         sRing.requested = sRing.frameStarted = FALSE;
         if (!sRing.owner)
             enqueue(word);
+        ring_diag.badCrcStreak = 0;
         ring_diag.goodWords++;
         return;
     }
