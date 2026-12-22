@@ -14,14 +14,17 @@ for key in ('runner','bios','results'):p.add_argument('--'+key,required=True,typ
 a=p.parse_args();root=Path(__file__).resolve().parents[2];a.results.mkdir(parents=True,exist_ok=True)
 source=r'''
 #include "ringIdentity.O3.c"
-u16 ring_identityBackup[24][64],ring_identityTiles[24];
+u16 ring_identityBackupMarkers[8][64],ring_identityBackupBalloons[8][128],ring_identityTiles[32];
 u32 ring_identityAllocated,ring_identityOverflows,ring_identityNative8bpp;
 u32 ring_identityPublishLines,ring_identityRestoreLines;
-u16 ring_identityOldTiles[24];
+u16 ring_identityOldTiles[32];
 u32 ring_identityPendingRestore,ring_identityPendingUpload;
 u32 ring_identityResident[16];
 u32 ring_identityFirstTile;
 u32 ring_identityUploads,ring_identitySlowPrepares;
+u8 ring_colorProfile,ring_identityMappedProfile,ring_identityPalettePatched;
+u16 ring_identityMappedColors[8],ring_identityMappedOutlines[6];
+u16 ring_mapColor(u16 rgb555){return rgb555;}
 volatile BgAffineDstData BgAffineBuf[2][96];
 void* memset(void* dst,int value,unsigned count){volatile u8* p=dst;while(count--)*p++=value;return dst;}
 static DmaQueue queue;
@@ -37,7 +40,7 @@ u16* pltt_getBuffer(int buffer){return palette;}
 void pltt_setDirtyFlag(bool32 dirty){}
 void ring_publishNativeMenuPalette(void){}
 bool32 ring_showRaceIdentity(void){return TRUE;}
-u32 ring_identityWanted(void){return 0xFFFFFF;}
+u32 ring_identityWanted(void){return 0xFFFFFFFFu;}
 int main(void){
  volatile u32* result=(volatile u32*)0x02000000;
  vu16* oam=(vu16*)OAM;vu16* vram=(vu16*)OBJ_VRAM0;
@@ -58,8 +61,8 @@ int main(void){
   oam[7*4+1]=0x4000;oam[7*4+2]=0xF3E0;
   for(kind=0;kind<4;kind++)for(id=0;id<8;id++){
    index=nativeCount+kind*8+id;
-   oam[index*4]=kind==0?0x40F6:kind==1?0x80D7:kind==2?0x8000:7;
-   oam[index*4+1]=kind==0?0x1F8:kind==1?0x1FC:kind==2?0:7;
+   oam[index*4]=kind==0?0x40F6:kind==1?0x00D7:kind==2?0x8000:7;
+   oam[index*4+1]=kind==0?0x1F8:kind==1?0x41F8:kind==2?0:7;
    oam[index*4+2]=(0x3E0+kind*8+id)|(id<<12);
   }
   for(i=0;i<512;i++)originalOam[i]=oam[i];
@@ -74,7 +77,7 @@ int main(void){
    for(j=tile*16;j<(tile+count)*16;j++)if(vram[j]!=before[j]){result[0]=0xbad10004;goto fail;}
   }
   for(kind=0;kind<4;kind++)for(id=0;id<8;id++){
-   int tile,count=kind==3?32:64,art=kind==0?id:kind==3?16+id:8+id;
+   int tile,count=kind==0?64:kind==1?128:kind==2?64:32,art=kind*8+id;
    index=nativeCount+kind*8+id;tile=oam[index*4+2]&1023;
    if(!(oam[index*4]&0x2000)||(tile&1)){result[0]=0xbad10005;goto fail;}
    for(j=0;j<count;j++)if(vram[tile*16+j]!=sIdentityArt[art][j]){result[0]=0xbad10006;goto fail;}
@@ -122,7 +125,7 @@ lib=subprocess.check_output(["arm-none-eabi-gcc","-print-libgcc-file-name"],text
 commands=[
  ['arm-none-eabi-as','-mcpu=arm7tdmi','-o',str(a.results/'start.o'),str(root/'tools/ring-poc/start.s')],
  ['arm-none-eabi-as','-mcpu=arm7tdmi','-I',str(root),'-o',str(a.results/'bios.o'),str(a.results/'bios.s')],
- ['arm-none-eabi-gcc','-mcpu=arm7tdmi','-mthumb','-mthumb-interwork','-O3','-std=gnu89','-fwrapv','-fno-strict-aliasing','-ffunction-sections','-fdata-sections','-ffreestanding','-fno-builtin','-DMKSC_RING=1','-I'+str(root/'src'),'-I'+str(root/'include'),'-I'+str(root/'lib'),'-c',str(a.results/'main.c'),'-o',str(a.results/'main.o')],
+ ['arm-none-eabi-gcc','-mcpu=arm7tdmi','-mthumb','-mthumb-interwork','-O3','-std=gnu89','-fwrapv','-fno-strict-aliasing','-ffunction-sections','-fdata-sections','-ffreestanding','-fno-builtin','-DMKSC_RING=1','-I'+str(root/'src'),'-I'+str(root/'include'),'-I'+str(root/'lib'),'-I'+str(root/'build-ring'),'-c',str(a.results/'main.c'),'-o',str(a.results/'main.o')],
  ['arm-none-eabi-ld','--gc-sections','-T',str(root/'tools/ring-poc/link.ld'),'-o',str(a.results/'identity.elf'),*[str(a.results/k) for k in ('start.o','main.o','bios.o')],'-L'+lib,'-lgcc'],
  ['arm-none-eabi-objcopy','-O','binary',str(a.results/'identity.elf'),str(a.results/'identity.gba')],
  [str(root/'tools/gbafix/gbafix'),str(a.results/'identity.gba'),'-p','-tIDENTITYCHECK','--silent']]

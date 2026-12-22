@@ -1110,12 +1110,19 @@ void ring_resetSpriteHeap(FrameHeap* heap)
     }
 }
 
+bool32 ring_needsLargeSpriteQueue(void)
+{
+    return sRing.enabled ||
+           (gSceneState.sceneMainFunc == race_main &&
+            (gSceneState.raceState.curRaceStateUnknown & 0x800));
+}
+
 void ring_allocateSpriteQueue(void)
 {
     extern OamCellListEntry* ring_sOamCells;
     if (!ring_sOamCells)
         ring_sOamCells = frmheap_calloc(&gSceneState.raceState.frameHeap, 96, sizeof(OamCellListEntry));
-    if (!ring_sOamCells) sRing.failed = TRUE;
+    if (!ring_sOamCells && sRing.enabled) sRing.failed = TRUE;
 }
 
 void ring_stop(void)
@@ -1372,10 +1379,10 @@ const u16* ring_playerMarker(unsigned id)
     return sRing.enabled && id < (sGame == GP_MODE ? 8 : sRing.count) ? sKartMarkerCells[id] : 0;
 }
 static const u16 sBalloonCells[8][4] = {
-    {1,0x80D7,0x01FC,0x07E8},{1,0x80D7,0x01FC,0x17E9},
-    {1,0x80D7,0x01FC,0x27EA},{1,0x80D7,0x01FC,0x37EB},
-    {1,0x80D7,0x01FC,0x47EC},{1,0x80D7,0x01FC,0x57ED},
-    {1,0x80D7,0x01FC,0x67EE},{1,0x80D7,0x01FC,0x77EF}
+    {1,0x00D7,0x41F8,0x07E8},{1,0x00D7,0x41F8,0x17E9},
+    {1,0x00D7,0x41F8,0x27EA},{1,0x00D7,0x41F8,0x37EB},
+    {1,0x00D7,0x41F8,0x47EC},{1,0x00D7,0x41F8,0x57ED},
+    {1,0x00D7,0x41F8,0x67EE},{1,0x00D7,0x41F8,0x77EF}
 };
 static bool32 ring_isMultiPakBattle(void)
 {
@@ -1425,10 +1432,10 @@ u32 ring_identityWanted(void)
     if (ring_isMultiPakBattle())
     {
         players = (1U << sio2_sMPlayerId.playerCount) - 1;
-        return (players << 8) | (players << 16);
+        return (players << 8) | (players << 16) | (players << 24);
     }
     players = (1U << (sGame == GP_MODE ? 8 : sRing.count)) - 1;
-    return players | (sBattle ? players << 8 : 0) | players << 16;
+    return players | (sBattle ? (players << 8) | (players << 16) : 0) | (players << 24);
 }
 
 void ring_stockBattleHud(RaceState* state);

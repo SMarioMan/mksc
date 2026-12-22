@@ -16,7 +16,23 @@ static int identityIndex(u32 attr2)
 {
     unsigned tag = (attr2 & 1023) - 0x3E0;
     if (tag >= 32 || attr2 >> 12 >= 8) return -1;
-    return tag >= 16 ? tag - 8 : tag;
+    return (int)tag;
+}
+
+u16 ring_identityBackupHud[8][64];
+u16 ring_identityBackupDots[8][32];
+
+static inline unsigned identityTileCount(unsigned index)
+{
+    return index < 8 ? 4 : index < 16 ? 8 : index < 24 ? 4 : 2;
+}
+
+static inline u16* identityBackupPtr(unsigned index)
+{
+    if (index < 8) return ring_identityBackupMarkers[index];
+    if (index < 16) return ring_identityBackupBalloons[index - 8];
+    if (index < 24) return ring_identityBackupHud[index - 16];
+    return ring_identityBackupDots[index - 24];
 }
 
 static void restoreTiles(u32 mask, const u16* offsets)
@@ -24,7 +40,7 @@ static void restoreTiles(u32 mask, const u16* offsets)
     unsigned index;
     for (index = 0; mask; index++, mask >>= 1)
         if (mask & 1)
-            CpuFastSet(ring_identityBackup[index], (void*)(OBJ_VRAM0 + offsets[index] * 32), index < 16 ? 32 : 16);
+            CpuFastSet(identityBackupPtr(index), (void*)(OBJ_VRAM0 + offsets[index] * 32), identityTileCount(index) * 8);
 }
 
 void ring_restoreIdentityTiles(void)
@@ -53,9 +69,12 @@ void ring_restoreIdentityTiles(void)
 u32 ring_identityPublicationCost(void)
 {
     u32 mask = ring_identityPendingUpload, cycles = 0;
-    while (mask) { if (mask & 1) cycles += 1024; mask >>= 1; }
+    unsigned index;
+    for (index = 0; mask; index++, mask >>= 1)
+        if (mask & 1) cycles += identityTileCount(index) * 256;
     mask = ring_identityPendingRestore;
-    while (mask) { if (mask & 1) cycles += 512; mask >>= 1; }
+    for (index = 0; mask; index++, mask >>= 1)
+        if (mask & 1) cycles += identityTileCount(index) * 128;
     return cycles;
 }
 
@@ -156,26 +175,26 @@ static void prepareIdentityCache(u16* oam, unsigned objects, u32 wanted)
         }
         dma = (DmaQueueEntry*)dma->link.next;
     }
-    for (index = 0; index < 24; index++)
+    for (index = 0; index < 32; index++)
     {
         unsigned tile, count;
         u32 bits;
-        if (!(ring_identityAllocated & (1 << index))) continue;
-        tile = ring_identityTiles[index]; count = index < 16 ? 4 : 2;
+        if (!(ring_identityAllocated & (1U << index))) continue;
+        tile = ring_identityTiles[index]; count = identityTileCount(index);
         bits = ((1U << count) - 1) << (tile & 31);
         if (used[tile >> 5] & bits)
         {
-            ring_identityPendingRestore |= 1 << index;
+            ring_identityPendingRestore |= 1U << index;
             ring_identityOldTiles[index] = tile;
-            ring_identityAllocated &= ~(1 << index);
+            ring_identityAllocated &= ~(1U << index);
         }
         else used[tile >> 5] |= bits;
     }
-    for (index = 0; index < 24; index++)
+    for (index = 0; index < 32; index++)
     {
-        unsigned count = index < 16 ? 4 : 2;
+        unsigned count = identityTileCount(index);
         u32 bits;
-        if (!needed || !(wanted & (1 << index)) || (ring_identityAllocated & (1 << index))) continue;
+        if (!needed || !(wanted & (1U << index)) || (ring_identityAllocated & (1U << index))) continue;
         cursor = (cursor - count) & ~(count - 1);
         while (cursor >= 0)
         {
@@ -185,17 +204,17 @@ static void prepareIdentityCache(u16* oam, unsigned objects, u32 wanted)
         }
         if (cursor < 0) { ring_identityOverflows++; continue; }
         ring_identityTiles[index] = cursor;
-        ring_identityAllocated |= 1 << index;
-        ring_identityPendingUpload |= 1 << index;
+        ring_identityAllocated |= 1U << index;
+        ring_identityPendingUpload |= 1U << index;
         used[cursor >> 5] |= bits;
     }
     ring_identityFirstTile = 512;
     for (index = 0; index < 16; index++) ring_identityResident[index] = 0;
-    for (index = 0; index < 24; index++)
-        if (ring_identityAllocated & (1 << index))
+    for (index = 0; index < 32; index++)
+        if (ring_identityAllocated & (1U << index))
         {
             if (ring_identityTiles[index] < ring_identityFirstTile) ring_identityFirstTile = ring_identityTiles[index];
-            markTiles(ring_identityResident, ring_identityTiles[index], index < 16 ? 4 : 2);
+            markTiles(ring_identityResident, ring_identityTiles[index], identityTileCount(index));
         }
     patchIdentityObjects(oam, objects);
 }
@@ -243,8 +262,8 @@ static void unpatchIdentityList(u16* oam, const u8* list, unsigned count)
     for (i = 0; i < count; i++)
     {
         u16* cell = oam + list[i] * 4;
-        unsigned shape = cell[0] >> 14, player = cell[2] >> 12;
-        unsigned tag = shape == 1 ? 0x3E0 : shape == 2 ? 0x3E8 : 0x3F8;
+        unsigned shape = cell[0] >> 14, size = cell[1] >> 14, player = cell[2] >> 12;
+        unsigned tag = shape == 1 ? 0x3E0 : (shape == 0 && size == 1) ? 0x3E8 : shape == 2 ? 0x3F0 : 0x3F8;
         cell[0] &= ~0x2000;
         cell[2] = (cell[2] & ~1023) | (tag + player);
     }
@@ -319,10 +338,6 @@ static int __attribute__((naked, noinline)) ring_scanAndPatchIdentityThumb(
         "lsrs r7, r5, #12\n"
         "cmp r7, #7\n"
         "bhi 4f\n"
-        "cmp r6, #15\n"
-        "bls 3f\n"
-        "subs r6, r6, #8\n"        /* identity = tag >= 16 ? tag - 8 : tag */
-        "3:\n"
         "mov r7, r10\n"
         "cmp r7, #47\n"
         "bhi 6f\n"                 /* overflow */
@@ -445,10 +460,10 @@ void ring_publishIdentityPalette(void)
     for (index = 0; mask; index++, mask >>= 1)
         if (mask & 1)
         {
-            u32 count = index < 16 ? 32 : 16;
+            u32 count = identityTileCount(index) * 8;
             ring_identityUploads++;
             void* target = (void*)(OBJ_VRAM0 + ring_identityTiles[index] * 32);
-            CpuFastSet(target, ring_identityBackup[index], count);
+            CpuFastSet(target, identityBackupPtr(index), count);
             CpuFastSet(sIdentityArt[index], target, count);
         }
     ring_identityPendingUpload = 0;
@@ -461,9 +476,9 @@ void ring_publishIdentityPalette(void)
         extern u16 ring_identityMappedColors[8];
         extern u16 ring_identityMappedOutlines[6];
         extern u8 ring_identityMappedProfile;
-        /* Battle balloon outlines for P2..P7 (~55% of each body color, warm
-         * shifted like the native outline). P1 uses the native balloon palette
-         * in OBJ bank 1; P8 and the label shadow share black at 160. */
+        /* Battle world balloon shaded crescents/knots for P2..P7 (~55% of each
+         * body color). P1 uses the native 16x16 world balloon palette in OBJ
+         * bank 4 directly; P8 and the label shadow share black at 160. */
         static const u8 outlineSlots[6] = {144, 176, 192, 208, 224, 240};
         static const u16 outlines[6] = {0x0200, 0x01D2, 0x4410, 0x4040, 0x00D2, 0x45E0};
         u8 profileKey = (u8)(ring_colorProfile + 1);

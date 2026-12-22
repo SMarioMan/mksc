@@ -34,10 +34,10 @@ extern u16 sRingExtraLockMask;
 extern u8 sMultiPakBattleRetro;
 extern u8 sMultiPakCountOverride;
 
-extern u16 ring_identityBackup[24][64], ring_identityTiles[24];
+extern u16 ring_identityBackupMarkers[8][64], ring_identityBackupBalloons[8][128], ring_identityBackupHud[8][64], ring_identityBackupDots[8][32], ring_identityTiles[32];
 extern u32 ring_identityAllocated, ring_identityOverflows, ring_identityNative8bpp;
 extern u32 ring_identityPublishLines, ring_identityRestoreLines;
-extern u16 ring_identityOldTiles[24];
+extern u16 ring_identityOldTiles[32];
 extern u32 ring_identityPendingRestore, ring_identityPendingUpload;
 extern u32 ring_identityResident[16];
 extern u32 ring_identityFirstTile;

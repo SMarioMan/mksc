@@ -22,6 +22,11 @@ for name in ('m4aMPlayVolumeControl','m4aMPlayPitchControl'):
 void* memcpy(void* destination,const void* source,unsigned bytes) {u8*d=destination;const u8*s=source;while(bytes--)*d++=*s++;return destination;}
 void native_m4aMPlayVolumeControl(struct MusicPlayerInfo*,u16,u16);
 void native_m4aMPlayPitchControl(struct MusicPlayerInfo*,u16,s16);
+bool32 ringSettings_stereoPanning(void) { return FALSE; }
+bool32 ring_active(void) { return FALSE; }
+bool32 ringSettings_activeSharedAudio(void) { return FALSE; }
+s8 ring_computeStereoPanFromListener(const void* state, const void* position) { (void)state; (void)position; return 0; }
+const struct MusicPlayer gMPlayTable[1] = { { 0, 0, 0, 0 } };
 static struct MusicPlayerInfo expectedPlayer,actualPlayer;
 static struct MusicPlayerTrack expectedTracks[16],actualTracks[16];
 static u32 state;
@@ -60,7 +65,7 @@ commands=[
  ['arm-none-eabi-as','-mcpu=arm7tdmi','-o',str(a.results/'start.o'),str(root/'tools/ring-poc/start.s')],
  ['arm-none-eabi-as','-mcpu=arm7tdmi','-I',str(root),'-o',str(a.results/'native.o'),str(a.results/'native.s')],
  *[['arm-none-eabi-gcc','-mcpu=arm7tdmi','-mthumb','-mthumb-interwork','-O3','-std=gnu89','-DMKSC_RING=1','-fwrapv','-fno-strict-aliasing','-ffreestanding','-fno-builtin','-I'+str(root/'src'),'-I'+str(root/'include'),'-I'+str(root/'lib'),'-c',str(src),'-o',str(a.results/name)] for src,name in [(a.results/'main.c','main.o'),(root/'src/ringSoundControl.O3.c','modern.o')]],
- ['arm-none-eabi-ld','-T',str(root/'tools/ring-poc/link.ld'),'-o',str(a.results/'control.elf'),*[str(a.results/k) for k in ('start.o','main.o','native.o','modern.o')],'-L'+lib,'-lgcc'],
+ ['arm-none-eabi-ld','-T',str(root/'tools/ring-poc/link.ld'),'--defsym','gNumMusicPlayers=1','-o',str(a.results/'control.elf'),*[str(a.results/k) for k in ('start.o','main.o','native.o','modern.o')],'-L'+lib,'-lgcc'],
  ['arm-none-eabi-objcopy','-O','binary',str(a.results/'control.elf'),str(a.results/'control.gba')],
  [str(root/'tools/gbafix/gbafix'),str(a.results/'control.gba'),'-p','-tMPLAYCONTROL','--silent']]
 for c in commands:subprocess.run(c,cwd=root,check=True,capture_output=True)

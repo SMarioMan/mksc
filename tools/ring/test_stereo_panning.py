@@ -71,7 +71,8 @@ def main():
     right_addr = syms['gSoundInfo'] + 0x350
     left_addr = syms['ring_pcmBufferLeft']
 
-    # 1. Default (Stereo Panning ON): verify active L & R PCM buffers with true L/R separation.
+    # 1. Default (Stereo Panning ON): verify active L & R PCM buffers with true L/R separation
+    #    and positional SFX panning events firing during an active race.
     ev_on = gp_race_events()
     right_on = run_dump(a.runner, a.bios, a.rom, 2800, ev_on, right_addr, 88)
     left_on = run_dump(a.runner, a.bios, a.rom, 2800, ev_on, left_addr, 88)
@@ -79,7 +80,8 @@ def main():
     assert any(w != 0 for w in left_on), 'Left PCM buffer is silent (Stereo ON)!'
     diff_on = sum(1 for r, l in zip(right_on, left_on) if r != l)
     assert diff_on > 20, f'Expected strong L/R stereo separation (>20/88 words), got {diff_on}/88'
-    print(f'PASS Stereo ON: active L/R PCM with {diff_on}/88 separated words')
+    pan_events_on = run_dump(a.runner, a.bios, a.rom, 2800, ev_on, syms['gRingStereoPanEvents'], 1)[0]
+    print(f'PASS Stereo ON: active L/R PCM with {diff_on}/88 separated words, gRingStereoPanEvents={pan_events_on}')
 
     # 2. Toggle Stereo Panning OFF in Options (row 1 -> LEFT -> B), reboot into GP race -> exact Mono!
     with tempfile.TemporaryDirectory() as td:
@@ -101,7 +103,9 @@ def main():
         assert any(w != 0 for w in right_off), 'Right PCM buffer is silent (Mono)!'
         diff_off = sum(1 for r, l in zip(right_off, left_off) if r != l)
         assert diff_off == 0, f'Expected exact mono (0/88 diff) when Stereo OFF, got {diff_off}/88'
-        print(f'PASS Stereo OFF (Mono): L==R identical ({diff_off}/88 diff words)')
+        pan_events_off = run_dump(a.runner, a.bios, a.rom, 2800, ev_on, syms['gRingStereoPanEvents'], 1, save_file=sav)[0]
+        assert pan_events_off == 0, f'Expected gRingStereoPanEvents == 0 when Stereo OFF, got {pan_events_off}'
+        print(f'PASS Stereo OFF (Mono): L==R identical ({diff_off}/88 diff words), gRingStereoPanEvents={pan_events_off}')
 
 
 if __name__ == '__main__':

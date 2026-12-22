@@ -1078,7 +1078,10 @@ void oam_init(void)
     CpuFastFill(0, (void*)OAM, OAM_SIZE);
     sBufferOffset = 0;
 #ifdef MKSC_RING
-    if (ring_active()) ring_allocateSpriteQueue();
+    {
+        extern bool32 ring_needsLargeSpriteQueue(void);
+        if (ring_needsLargeSpriteQueue()) ring_allocateSpriteQueue();
+    }
     for (i = 0; i < 8; i++) ring_balloonAffineIndex[i] = 255;
 #endif
     sNextAffineId = 0;

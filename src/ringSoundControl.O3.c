@@ -1,6 +1,8 @@
 #include "common.h"
 #ifdef MKSC_RING
 #include "gba/m4a_internal.h"
+#include "ringLink.h"
+#include "ringSettings.h"
 #include "scene.h"
 #include "songs.h"
 
@@ -20,10 +22,139 @@ u16 ring_raceEffectMusic(const RaceState* state)
     return invisible ? SONG_BOO_THEME : shrunken ? SONG_LIGHTNING_THEME : 0;
 }
 
+#define MAX_PAN_TRACKS 4
+
+typedef struct {
+    const struct SongHeader* songHeader;
+    const void* state;
+    const void* pos;
+    u16 trackMask;
+    u8 playerIdx;
+    u8 active;
+} RingPanTrack;
 
 s8 gRingPendingPan;
 u8 gRingHasPendingPan;
+const void* gRingPendingState;
+const void* gRingPendingPos;
 u32 gRingStereoPanEvents;
+
+static RingPanTrack sPanTracks[MAX_PAN_TRACKS];
+static u8 sActivePanCount;
+static u8 sNextPanSlot;
+
+extern s8 ring_computeStereoPanFromListener(const void* state, const void* position);
+
+static void clearPanTrack(unsigned slot)
+{
+    if (sPanTracks[slot].active)
+    {
+        sPanTracks[slot].active = 0;
+        sPanTracks[slot].songHeader = NULL;
+        sPanTracks[slot].state = NULL;
+        sPanTracks[slot].pos = NULL;
+        sPanTracks[slot].trackMask = 0;
+        if (sActivePanCount > 0)
+            sActivePanCount--;
+    }
+}
+
+static void clearPanTrackForPlayer(unsigned playerIdx)
+{
+    unsigned s;
+    for (s = 0; s < MAX_PAN_TRACKS; s++)
+    {
+        if (sPanTracks[s].active && sPanTracks[s].playerIdx == playerIdx)
+            clearPanTrack(s);
+    }
+}
+
+static void clearAllPanTracks(void)
+{
+    unsigned s;
+    for (s = 0; s < MAX_PAN_TRACKS; s++)
+        sPanTracks[s].active = 0;
+    sActivePanCount = 0;
+}
+
+void ring_updateStereoPan(void)
+{
+    unsigned s;
+    /* Clear any unconsumed pending pan from the previous frame so it cannot
+     * leak into an unrelated SFX or UI sound later. */
+    gRingHasPendingPan = 0;
+    gRingPendingState = NULL;
+    gRingPendingPos = NULL;
+
+    if (sActivePanCount == 0)
+        return;
+
+    if (!ringSettings_stereoPanning() || (ring_active() && ringSettings_activeSharedAudio()))
+    {
+        /* Reset active tracks back to center once when switching to mono or shared audio. */
+        for (s = 0; s < MAX_PAN_TRACKS; s++)
+        {
+            if (sPanTracks[s].active)
+            {
+                struct MusicPlayerInfo* player = gMPlayTable[sPanTracks[s].playerIdx].info;
+                if (player->ident == ID_NUMBER && (player->status & MUSICPLAYER_STATUS_TRACK))
+                {
+                    struct MusicPlayerTrack* track = player->tracks;
+                    unsigned remaining = player->trackCount;
+                    u16 mask = sPanTracks[s].trackMask;
+                    player->ident++;
+                    while (remaining && mask)
+                    {
+                        if ((mask & 1) && (track->flags & MPT_FLG_EXIST) && track->panX != 0)
+                        {
+                            track->panX = 0;
+                            track->flags |= MPT_FLG_VOLCHG;
+                        }
+                        mask >>= 1; remaining--; track++;
+                    }
+                    player->ident = ID_NUMBER;
+                }
+            }
+        }
+        clearAllPanTracks();
+        return;
+    }
+
+    for (s = 0; s < MAX_PAN_TRACKS; s++)
+    {
+        struct MusicPlayerInfo* player;
+        struct MusicPlayerTrack* track;
+        unsigned remaining;
+        u16 mask;
+        s8 pan;
+        if (!sPanTracks[s].active)
+            continue;
+        player = gMPlayTable[sPanTracks[s].playerIdx].info;
+        if (player->ident != ID_NUMBER)
+            continue;
+        if (!(player->status & MUSICPLAYER_STATUS_TRACK) ||
+            player->songHeader != sPanTracks[s].songHeader)
+        {
+            clearPanTrack(s);
+            continue;
+        }
+        pan = ring_computeStereoPanFromListener(sPanTracks[s].state, sPanTracks[s].pos);
+        player->ident++;
+        track = player->tracks;
+        remaining = player->trackCount;
+        mask = sPanTracks[s].trackMask;
+        while (remaining && mask)
+        {
+            if ((mask & 1) && (track->flags & MPT_FLG_EXIST) && track->panX != pan)
+            {
+                track->panX = pan;
+                track->flags |= MPT_FLG_VOLCHG;
+            }
+            mask >>= 1; remaining--; track++;
+        }
+        player->ident = ID_NUMBER;
+    }
+}
 
 /* These native controls only update selected track parameters. Once the
  * selection mask is empty, remaining tracks cannot change. Preserve the
@@ -31,16 +162,25 @@ u32 gRingStereoPanEvents;
 void m4aMPlayVolumeControl(struct MusicPlayerInfo* player, u16 selected, u16 volume)
 {
     struct MusicPlayerTrack* track;
-    unsigned remaining;
+    unsigned remaining, i, s, count;
+    u16 origSelected = selected;
     s8 pan = 0;
+    u8 hadPending = 0;
+    const void* pendingState = NULL;
+    const void* pendingPos = NULL;
     if (gRingHasPendingPan)
     {
         pan = gRingPendingPan;
+        pendingState = gRingPendingState;
+        pendingPos = gRingPendingPos;
+        hadPending = 1;
         gRingHasPendingPan = 0;
-        if (pan != 0)
-            gRingStereoPanEvents++;
+        gRingPendingState = NULL;
+        gRingPendingPos = NULL;
     }
     if (player->ident != ID_NUMBER) return;
+    if (hadPending && pan != 0)
+        gRingStereoPanEvents++;
     player->ident++;
     track = player->tracks;
     remaining = player->trackCount;
@@ -49,12 +189,64 @@ void m4aMPlayVolumeControl(struct MusicPlayerInfo* player, u16 selected, u16 vol
         if ((selected & 1) && (track->flags & MPT_FLG_EXIST))
         {
             track->volX = volume / 4;
-            track->panX = pan;
+            if (hadPending)
+                track->panX = pan;
             track->flags |= MPT_FLG_VOLCHG;
         }
         selected >>= 1; remaining--; track++;
     }
     player->ident = ID_NUMBER;
+
+    count = NUM_MUSIC_PLAYERS;
+    for (i = 0; i < count; i++)
+    {
+        if (gMPlayTable[i].info == player)
+        {
+            if (hadPending && pendingPos != NULL && pendingState != NULL &&
+                origSelected != 0 && ringSettings_stereoPanning() &&
+                !(ring_active() && ringSettings_activeSharedAudio()))
+            {
+                int slot = -1;
+                for (s = 0; s < MAX_PAN_TRACKS; s++)
+                {
+                    if (sPanTracks[s].active && sPanTracks[s].playerIdx == i)
+                    {
+                        slot = (int)s;
+                        break;
+                    }
+                }
+                if (slot < 0)
+                {
+                    for (s = 0; s < MAX_PAN_TRACKS; s++)
+                    {
+                        if (!sPanTracks[s].active)
+                        {
+                            slot = (int)s;
+                            break;
+                        }
+                    }
+                }
+                if (slot < 0)
+                {
+                    slot = sNextPanSlot;
+                    sNextPanSlot = (u8)((sNextPanSlot + 1) % MAX_PAN_TRACKS);
+                }
+                if (!sPanTracks[slot].active)
+                    sActivePanCount++;
+                sPanTracks[slot].songHeader = player->songHeader;
+                sPanTracks[slot].state = pendingState;
+                sPanTracks[slot].pos = pendingPos;
+                sPanTracks[slot].trackMask = origSelected;
+                sPanTracks[slot].playerIdx = (u8)i;
+                sPanTracks[slot].active = 1;
+            }
+            else if (sActivePanCount > 0)
+            {
+                clearPanTrackForPlayer(i);
+            }
+            break;
+        }
+    }
 }
 
 void m4aMPlayPitchControl(struct MusicPlayerInfo* player, u16 selected, s16 pitch)

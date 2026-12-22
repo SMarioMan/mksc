@@ -144,6 +144,10 @@ void m4aSoundInit(void)
 
 void m4aSoundMain(void)
 {
+#ifdef MKSC_RING
+    extern void ring_updateStereoPan(void);
+    ring_updateStereoPan();
+#endif
     SoundMain();
 }
 
