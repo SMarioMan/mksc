@@ -35,9 +35,8 @@
 #define RING_INTERNAL 1
 #define RING_INVALID 0xFF
 /* 1024 cycles (~61 us) keeps 8-player Battle at full speed while still leaving
- * margin for slave SIO IRQ turnaround; a 768-cycle (12-bit) slave resync delay
- * keeps aligned slaves (K=0) inside [0, 1024] and converges any bit offset
- * K=1..31 into the idle gap within at most three shifts. */
+ * margin for slave SIO IRQ turnaround; a 2560-cycle slave resync delay gives
+ * misaligned slaves room to converge cleanly back into the idle gap. */
 #define RING_TURNAROUND 1024
 #define RING_MENU_TURNAROUND 1024
 #define RING_RESYNC_DELAY 2560
@@ -552,7 +551,7 @@ static u8 ring_inferFailCode(u8 fallback, u32 word)
     if (sRing.rejectionReason == 4) return RING_FAIL_ABORT_PACKET;
     if (sRing.rejectionReason == 3)
     {
-        switch (word >> 28)
+        switch (word >> 29)
         {
         case READY: return RING_FAIL_READY_MISMATCH;
         case MAP_READY: return RING_FAIL_MAP_READY_INVALID;

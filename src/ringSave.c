@@ -188,11 +188,14 @@ static u32 ringSave_norExecCore(u32 cmd, u32 proto, u32 len)
             rom[a1] = d1;
             rom[a2] = d2;
             slot[0] = 0x0030;
-            for (timeout = 64; timeout != 0; timeout--)
+            /* Wait >100 us (tSEA is 50 us on S29GL/MSP128) before polling status. */
+            for (timeout = 2048; timeout != 0; timeout--)
                 __asm__ volatile("nop");
             for (timeout = 0x800000; timeout != 0; timeout--)
             {
-                if (slot[0] == 0xFFFFu && slot[0] == 0xFFFFu)
+                u16 s1 = slot[0];
+                u16 s2 = slot[0];
+                if (((s1 ^ s2) & 0x0040u) == 0 && s2 == 0xFFFFu)
                     break;
             }
             rom[0] = 0x00F0;
@@ -210,7 +213,9 @@ static u32 ringSave_norExecCore(u32 cmd, u32 proto, u32 len)
                 __asm__ volatile("nop");
                 for (timeout = 0x20000; timeout != 0; timeout--)
                 {
-                    if (slot[i] == val && slot[i] == val)
+                    u16 s1 = slot[i];
+                    u16 s2 = slot[i];
+                    if (((s1 ^ s2) & 0x0040u) == 0 && s2 == val)
                         break;
                 }
             }
@@ -249,13 +254,23 @@ static u32 ringSave_runNorFromStack(u32 cmd, u32 proto, u32 len)
 
     savedIme = REG_IME;
     REG_IME = 0;
-    savedWait = REG_WAITCNT;
-    /* Safe waitstates for both ROM NOR commands and 8-bit SRAM reads. */
-    REG_WAITCNT = (savedWait & ~WAITCNT_SRAM_MASK) | WAITCNT_SRAM_8;
+    {
+        u16 savedTm0 = REG_TM0CNT_H;
+        u16 savedTm1 = REG_TM1CNT_H;
+        REG_TM0CNT_H = (u16)(savedTm0 & ~TIMER_ENABLE);
+        REG_TM1CNT_H = (u16)(savedTm1 & ~TIMER_ENABLE);
 
-    result = fn(cmd, proto, len);
+        savedWait = REG_WAITCNT;
+        /* Safe slow waitstates with prefetch disabled for NOR flash commands. */
+        REG_WAITCNT = (savedWait & ~(WAITCNT_SRAM_MASK | WAITCNT_WS0_N_MASK | (1 << 4) | WAITCNT_PREFETCH_ENABLE))
+                      | WAITCNT_SRAM_8 | WAITCNT_WS0_N_8 | WAITCNT_WS0_S_2;
 
-    REG_WAITCNT = savedWait;
+        result = fn(cmd, proto, len);
+
+        REG_WAITCNT = savedWait;
+        REG_TM0CNT_H = savedTm0;
+        REG_TM1CNT_H = savedTm1;
+    }
     REG_IME = savedIme;
     return result;
 }
