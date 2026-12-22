@@ -2647,6 +2647,12 @@ static void ring_rollRandomTrack(SpmState* menu, int state)
                 break;
             }
         }
+        if (sRing.enabled && sRing.count)
+        {
+            u16 words[8];
+            if (ring_exchangeWord((u16)(pick & 7u), words))
+                pick = (u32)(words[0] & 7u);
+        }
         sRandomTrackBagBattle |= (u8)(1u << pick);
         if ((pick >= 4u) != (menu->trackPage != 0))
             ring_switchNativeBattlePage(menu);
@@ -2693,6 +2699,12 @@ static void ring_rollRandomTrack(SpmState* menu, int state)
         {
             sRandomTrackBagRaceLo = 0;
             sRandomTrackBagRaceHi = 0;
+        }
+        if (sRing.enabled && sRing.count)
+        {
+            u16 words[8];
+            if (ring_exchangeWord((u16)(pick & 0x1Fu), words))
+                pick = (u32)(words[0] & 0x1Fu);
         }
         {
             u32 globalId = page * 20u + pick;
