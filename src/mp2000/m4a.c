@@ -610,6 +610,9 @@ void m4aSoundVSyncOff(void)
 #endif
 
         CpuFill32(0, soundInfo->pcmBuffer, sizeof(soundInfo->pcmBuffer));
+#ifdef MKSC_RING
+        REG_SOUNDCNT_H |= SOUND_A_FIFO_RESET | SOUND_B_FIFO_RESET;
+#endif
     }
 }
 

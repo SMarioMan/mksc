@@ -153,7 +153,7 @@ static bool32 main_ringPublicationFits(u32 line)
         entry = (DmaQueueEntry*)entry->link.next;
     }
     line = REG_VCOUNT;
-    return line >= 160 && line < 221 && cycles < (221 - line) * 1232;
+    return line >= 160 && line < 217 && cycles < (217 - line) * 1232;
 }
 
 #ifdef MKSC_RING
@@ -180,7 +180,7 @@ bool32 main_tryPublishRingGraphics(void)
     /* Rendering can finish just after the VBlank IRQ rejected an incomplete
      * buffer. Publish in the same blanking interval when enough time remains,
      * rather than discard an entire game tick waiting for the next IRQ. */
-    if ((REG_IE & IRQ_MASK_VBLANK) && REG_VCOUNT >= 160 && REG_VCOUNT <= 214 &&
+    if ((REG_IE & IRQ_MASK_VBLANK) && REG_VCOUNT >= 160 && REG_VCOUNT <= 210 &&
         ring_canPublishLateGraphics() && main_ringPublicationFits(REG_VCOUNT))
     {
         u16 savedIe = REG_IE;
