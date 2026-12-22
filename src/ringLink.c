@@ -38,8 +38,8 @@
  * margin for slave SIO IRQ turnaround; a 768-cycle (12-bit) slave resync delay
  * keeps aligned slaves (K=0) inside [0, 1024] and converges any bit offset
  * K=1..31 into the idle gap within at most three shifts. */
-#define RING_TURNAROUND 512
-#define RING_MENU_TURNAROUND 2048
+#define RING_TURNAROUND 1024
+#define RING_MENU_TURNAROUND 1024
 #define RING_RESYNC_DELAY 2560
 #ifdef MKSC_RING_MUSIC_SHARED
 #define RING_IDLE_TURNAROUND 1536
