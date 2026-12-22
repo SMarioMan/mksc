@@ -151,4 +151,12 @@ if a.music_restoration_ips:
     subprocess.run(['make', f'-j{a.jobs}'], cwd=root, check=True)
     subprocess.run(['python3', 'tools/ring/restore_audio_assets.py', '--patch', str(a.music_restoration_ips), '--output', str(root / 'data/restored-audio')], cwd=root, check=True)
 game_code = 'AMKP' if a.region == 'eu' else 'AMKE'
-subprocess.run(['make', 'RING=1', f'GAME_CODE={game_code}', f'RING_MUSIC_RESTORE={int(bool(a.music_restoration))}', f'RING_AUDIO_FREQ={audio_freq}', f'RING_BOOT={int(a.boot_ring)}', f'RING_MUSIC={a.music}', f'RING_SUNSET_ART={a.sunset_art}', f'RING_JP_BC2={int(bool(a.jp_bc2))}', f'RING_UNLOCK_ALL={int(bool(a.unlock_all))}', f'-j{a.jobs}', 'mksc-ring.gba', 'mksc-ring.sym'], cwd=root, check=True)
+try:
+    build_hash = subprocess.check_output(['git', 'rev-parse', '--short=7', 'HEAD'], cwd=root, text=True).strip()
+except Exception:
+    build_hash = 'UNKNOWN'
+hash_stamp = out / 'build-hash.txt'
+if not hash_stamp.exists() or hash_stamp.read_text().strip() != build_hash:
+    (out / 'src/ringLink.o').unlink(missing_ok=True)
+    hash_stamp.write_text(build_hash)
+subprocess.run(['make', 'RING=1', f'GAME_CODE={game_code}', f'RING_BUILD_HASH={build_hash}', f'RING_MUSIC_RESTORE={int(bool(a.music_restoration))}', f'RING_AUDIO_FREQ={audio_freq}', f'RING_BOOT={int(a.boot_ring)}', f'RING_MUSIC={a.music}', f'RING_SUNSET_ART={a.sunset_art}', f'RING_JP_BC2={int(bool(a.jp_bc2))}', f'RING_UNLOCK_ALL={int(bool(a.unlock_all))}', f'-j{a.jobs}', 'mksc-ring.gba', 'mksc-ring.sym'], cwd=root, check=True)

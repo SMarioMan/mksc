@@ -65,6 +65,9 @@ ifeq ($(RING_UNLOCK_ALL),1)
 CPPFLAGS += -DMKSC_UNLOCK_ALL=1
 ASFLAGS += --defsym MKSC_UNLOCK_ALL=1
 endif
+ifneq ($(RING_BUILD_HASH),)
+CPPFLAGS += -DMKSC_RING_BUILD_HASH=\"$(RING_BUILD_HASH)\"
+endif
 ROM := mksc-ring.gba
 COMPARE_TARGET :=
 OBJ_DIR := build-ring

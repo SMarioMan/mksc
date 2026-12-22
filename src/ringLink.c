@@ -3477,10 +3477,15 @@ static bool32 connectionError_main(void)
     *p++ = (ring_diag.siocnt & 4) ? '1' : '0';
     *p = 0;
     text(12, 116, line, 0x7FFF);
+#ifndef MKSC_RING_BUILD_HASH
+#define MKSC_RING_BUILD_HASH "UNKNOWN"
+#endif
     p = ring_appendStr(line, "SEEN:");
     p = ring_appendHex(p, ring_diag.seen, 2);
     p = ring_appendStr(p, " RDY:");
     p = ring_appendHex(p, ring_diag.readySeen, 2);
+    p = ring_appendStr(p, " REV:");
+    p = ring_appendStr(p, MKSC_RING_BUILD_HASH);
     text(12, 128, line, 0x7FFF);
     text(12, 144, "A OR B RETURNS TO THE MENU", 0x03FF);
     sMenuReady = TRUE;
