@@ -39,7 +39,8 @@
  * keeps aligned slaves (K=0) inside [0, 1024] and converges any bit offset
  * K=1..31 into the idle gap within at most three shifts. */
 #define RING_TURNAROUND 512
-#define RING_RESYNC_DELAY 384
+#define RING_MENU_TURNAROUND 1536
+#define RING_RESYNC_DELAY 2560
 #ifdef MKSC_RING_MUSIC_SHARED
 #define RING_IDLE_TURNAROUND 1536
 #else
@@ -535,9 +536,9 @@ const u16 ring_sSpriteReciprocal[] = {
 
 static inline u8 RING_IRQ checksum(u32 value)
 {
-    u32 c = sCrc8[value >> 24];
+    u32 c = sCrc8[0xFFu ^ (value >> 24)];
     c = sCrc8[c ^ ((value >> 16) & 255)];
-    return sCrc8[c ^ ((value >> 8) & 255)];
+    return (u8)(sCrc8[c ^ ((value >> 8) & 255)] ^ 0xA5u);
 }
 
 static u32 packet(u32 type, u32 node, u32 sequence, u32 payload)
@@ -927,7 +928,7 @@ static void RING_IRQ ring_serialHandler(void)
         if (sRing.failed) return;
         if (!sRing.complete)
         {
-            delay = RING_TURNAROUND;
+            delay = sRing.inGame ? RING_TURNAROUND : RING_MENU_TURNAROUND;
             /* Once our READY has circled, idle clocks only probe peers still
              * rendering. Avoid flooding their audio/physics with NOP IRQs; keep
              * full-rate forwarding whenever data or COMMIT is in circulation. */
