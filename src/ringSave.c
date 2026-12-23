@@ -425,9 +425,18 @@ static u32 ringSave_norPingPongCore(u32 proto, u32 arg)
 }
 __attribute__((noinline)) static void ringSave_norPingPongCoreEnd(void) {}
 
+/*
+ * Run position-independent NOR helpers from EWRAM ring_pcmBufferLeft
+ * (0x0203E000, 1584 B) while IME=0 and audio timers are paused. This keeps
+ * stack usage minimal so we never overflow into .ring_irq (0x03006C38..0x03007908),
+ * where ring_mixFixFast and ring_SoundReverbARM live.
+ */
+extern u8 ring_pcmBufferLeft[];
+#define NOR_EXEC_RAM_BYTES 0x630u
+
 static u32 ringSave_runFromStack(const void* startFn, const void* endFn, u32 a0, u32 a1)
 {
-    u16 codeBuf[512] __attribute__((aligned(4)));
+    u16* codeBuf = (u16*)ring_pcmBufferLeft;
     u32 srcAddr = (u32)startFn & ~1u;
     u32 endAddr = (u32)endFn & ~1u;
     u32 halfwords = (endAddr - srcAddr) >> 1;
@@ -436,15 +445,10 @@ static u32 ringSave_runFromStack(const void* startFn, const void* endFn, u32 a0,
     u32 (*fn)(u32, u32);
     u32 result;
 
-    if (halfwords == 0 || halfwords > 512)
+    if (halfwords == 0 || (halfwords << 1) > NOR_EXEC_RAM_BYTES)
         return 0;
     if (((srcAddr ^ (u32)codeBuf) & 3u) != 0)
         return 0;
-
-    for (i = 0; i < halfwords; i++)
-        codeBuf[i] = ((const u16*)srcAddr)[i];
-
-    fn = (u32 (*)(u32, u32))((u32)codeBuf | ((u32)startFn & 1u));
 
     savedIme = REG_IME;
     REG_IME = 0;
@@ -453,6 +457,11 @@ static u32 ringSave_runFromStack(const void* startFn, const void* endFn, u32 a0,
     REG_TM0CNT_H = (u16)(savedTm0 & ~TIMER_ENABLE);
     REG_TM1CNT_H = (u16)(savedTm1 & ~TIMER_ENABLE);
 
+    for (i = 0; i < halfwords; i++)
+        codeBuf[i] = ((const u16*)srcAddr)[i];
+
+    fn = (u32 (*)(u32, u32))((u32)codeBuf | ((u32)startFn & 1u));
+
     savedWait = REG_WAITCNT;
     REG_WAITCNT = (savedWait & ~(WAITCNT_SRAM_MASK | WAITCNT_WS0_N_MASK | (1 << 4) | WAITCNT_PREFETCH_ENABLE))
                   | WAITCNT_SRAM_8 | WAITCNT_WS0_N_8 | WAITCNT_WS0_S_2;
@@ -460,6 +469,9 @@ static u32 ringSave_runFromStack(const void* startFn, const void* endFn, u32 a0,
     result = fn(a0, a1);
 
     REG_WAITCNT = savedWait;
+    /* Clear scratch PCM buffer before resuming audio timers. */
+    for (i = 0; i < halfwords; i++)
+        codeBuf[i] = 0;
     REG_TM0CNT_H = savedTm0;
     REG_TM1CNT_H = savedTm1;
     REG_IME = savedIme;
