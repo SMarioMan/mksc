@@ -355,7 +355,10 @@ static void __attribute__((noinline)) ring_renderAllCellsNoSub(void)
     {
         OamCell* cell = &entry->cell;
         const u16* data = cell->cellData;
-        bool32 scaled = (*(u32*)&cell->scaleX != 0x01000100u || *(u32*)&cell->affinePa != 0x00000100u);
+        bool32 mirrorFlat = (*(u32*)&cell->scaleX == 0x01000100u &&
+                             *(u32*)&cell->affinePa == 0x0000FF00u &&
+                             *(u32*)&cell->affinePc == 0x01000000u);
+        bool32 scaled = (!mirrorFlat && (*(u32*)&cell->scaleX != 0x01000100u || *(u32*)&cell->affinePa != 0x00000100u));
         if (scaled && data[0] == 1 && (data[1] >> 14) < 3)
         {
             if (!ring_tryRenderCachedBalloon(cell, cache))
@@ -371,14 +374,33 @@ static void __attribute__((noinline)) ring_renderAllCellsNoSub(void)
                 u16* dst = &sBuffer[offset];
                 if (count > avail) count = avail;
                 sBufferOffset = offset + (count << 2);
-                while (count-- > 0)
+                if (mirrorFlat)
                 {
-                    u32 attr0 = *data++, attr1 = *data++;
-                    u32 out0 = ((attr0 + oy) & 0xFF) | (attr0 & 0xFC00);
-                    u32 out1 = ((attr1 + ox) & 0x1FF) | (attr1 & 0xFE00);
-                    *(u32*)dst = out0 | (out1 << 16);
-                    dst[2] = *data++;
-                    dst += 4;
+                    while (count-- > 0)
+                    {
+                        u32 attr0 = *data++, attr1 = *data++;
+                        int dx = (int)(attr1 & 0x1FFu);
+                        int w = (int)ring_sHalfW[attr0 >> 14][attr1 >> 14] << 1;
+                        u32 out0 = ((attr0 + oy) & 0xFF) | (attr0 & 0xFC00);
+                        u32 out1;
+                        if (dx >= 256) dx -= 512;
+                        out1 = ((ox - dx - w) & 0x1FF) | ((attr1 & 0xFE00) ^ 0x1000u);
+                        *(u32*)dst = out0 | (out1 << 16);
+                        dst[2] = *data++;
+                        dst += 4;
+                    }
+                }
+                else
+                {
+                    while (count-- > 0)
+                    {
+                        u32 attr0 = *data++, attr1 = *data++;
+                        u32 out0 = ((attr0 + oy) & 0xFF) | (attr0 & 0xFC00);
+                        u32 out1 = ((attr1 + ox) & 0x1FF) | (attr1 & 0xFE00);
+                        *(u32*)dst = out0 | (out1 << 16);
+                        dst[2] = *data++;
+                        dst += 4;
+                    }
                 }
             }
         }
@@ -404,7 +426,9 @@ static void ring_renderAllCells(void)
         OamCell* cell = &entry->cell;
         const u16* data = cell->cellData;
         int startOffset = sBufferOffset;
-        bool32 mirrorFlat = (*(u32*)&cell->scaleX == 0x01000100u && *(u32*)&cell->affinePa == 0x0000FF00u);
+        bool32 mirrorFlat = (*(u32*)&cell->scaleX == 0x01000100u &&
+                             *(u32*)&cell->affinePa == 0x0000FF00u &&
+                             *(u32*)&cell->affinePc == 0x01000000u);
         bool32 scaled = (!mirrorFlat && (*(u32*)&cell->scaleX != 0x01000100u || *(u32*)&cell->affinePa != 0x00000100u));
         if (scaled && data[0] == 1 && (data[1] >> 14) < 3)
         {
@@ -424,17 +448,35 @@ static void ring_renderAllCells(void)
                 int ox = cell->offsetX, oy = cell->offsetY;
                 int avail = (512 - offset) >> 2;
                 u16* dst = &sBuffer[offset];
-                u32 hflip = mirrorFlat ? 0x1000u : 0u;
                 if (count > avail) count = avail;
                 sBufferOffset = offset + (count << 2);
-                while (count-- > 0)
+                if (mirrorFlat)
                 {
-                    u32 attr0 = *data++, attr1 = *data++;
-                    u32 out0 = ((attr0 + oy) & 0xFF) | (attr0 & 0xFC00);
-                    u32 out1 = ((attr1 + ox) & 0x1FF) | ((attr1 & 0xFE00) ^ hflip);
-                    *(u32*)dst = out0 | (out1 << 16);
-                    dst[2] = *data++;
-                    dst += 4;
+                    while (count-- > 0)
+                    {
+                        u32 attr0 = *data++, attr1 = *data++;
+                        int dx = (int)(attr1 & 0x1FFu);
+                        int w = (int)ring_sHalfW[attr0 >> 14][attr1 >> 14] << 1;
+                        u32 out0 = ((attr0 + oy) & 0xFF) | (attr0 & 0xFC00);
+                        u32 out1;
+                        if (dx >= 256) dx -= 512;
+                        out1 = ((ox - dx - w) & 0x1FF) | ((attr1 & 0xFE00) ^ 0x1000u);
+                        *(u32*)dst = out0 | (out1 << 16);
+                        dst[2] = *data++;
+                        dst += 4;
+                    }
+                }
+                else
+                {
+                    while (count-- > 0)
+                    {
+                        u32 attr0 = *data++, attr1 = *data++;
+                        u32 out0 = ((attr0 + oy) & 0xFF) | (attr0 & 0xFC00);
+                        u32 out1 = ((attr1 + ox) & 0x1FF) | (attr1 & 0xFE00);
+                        *(u32*)dst = out0 | (out1 << 16);
+                        dst[2] = *data++;
+                        dst += 4;
+                    }
                 }
             }
         }
