@@ -139,8 +139,8 @@ static void ringSave_initNorSlot(void)
     }
 }
 
-/* Position-independent NOR probe (copied to IWRAM stack). */
-__attribute__((noinline, optimize("Os")))
+/* Position-independent NOR probe (copied to 4-byte-aligned IWRAM stack). */
+__attribute__((noinline, aligned(4), optimize("Os")))
 static u32 ringSave_norProbeCore(u32 unused0, u32 unused1)
 {
     vu16* rom = (vu16*)0x08000000;
@@ -190,8 +190,8 @@ static u32 ringSave_norProbeCore(u32 unused0, u32 unused1)
 }
 __attribute__((noinline)) static void ringSave_norProbeCoreEnd(void) {}
 
-/* Position-independent SRAM -> NOR Slot B flush (copied to IWRAM stack). */
-__attribute__((noinline, optimize("Os")))
+/* Position-independent SRAM -> NOR Slot B flush (copied to 4-byte-aligned IWRAM stack). */
+__attribute__((noinline, aligned(4), optimize("Os")))
 static u32 ringSave_norFlushCore(u32 proto, u32 len)
 {
     vu16* rom = (vu16*)0x08000000;
@@ -261,8 +261,8 @@ static u32 ringSave_norFlushCore(u32 proto, u32 len)
 }
 __attribute__((noinline)) static void ringSave_norFlushCoreEnd(void) {}
 
-/* Position-independent direct-NOR dual-slot ping-pong (copied to IWRAM stack). */
-__attribute__((noinline, optimize("Os")))
+/* Position-independent direct-NOR dual-slot ping-pong (copied to 4-byte-aligned IWRAM stack). */
+__attribute__((noinline, aligned(4), optimize("Os")))
 static u32 ringSave_norPingPongCore(u32 proto, u32 arg)
 {
     vu16* rom = (vu16*)0x08000000;
@@ -380,7 +380,6 @@ static u32 ringSave_norPingPongCore(u32 proto, u32 arg)
                         u16 s1 = dstSlot[w + 15], s2 = dstSlot[w + 15];
                         if (((s1 ^ s2) & 0x0040u) == 0 && s2 == chunk[15]) break;
                     }
-                    rom[0] = 0x00F0;
                 }
                 else
                 {
@@ -396,8 +395,9 @@ static u32 ringSave_norPingPongCore(u32 proto, u32 arg)
                             if (((s1 ^ s2) & 0x0040u) == 0 && s2 == v) break;
                         }
                     }
-                    rom[0] = 0x00F0;
                 }
+                rom[0] = 0x00F0;
+                for (timeout = 64; timeout != 0; timeout--) __asm__ volatile("nop");
             }
         }
 
@@ -408,12 +408,13 @@ static u32 ringSave_norPingPongCore(u32 proto, u32 arg)
         chunk[3] = (u16)(args->newGen >> 16);
         for (i = 0; i < 4; i++)
         {
-            rom[a1] = d1; rom[a2] = d2; rom[a1] = 0x00A0; dstSlot[0x8000u + i] = chunk[i];
+            u16 v = chunk[i];
+            rom[a1] = d1; rom[a2] = d2; rom[a1] = 0x00A0; dstSlot[0x8000u + i] = v;
             for (timeout = 256; timeout != 0; timeout--) __asm__ volatile("nop");
             for (timeout = 0x40000; timeout != 0; timeout--)
             {
                 u16 s1 = dstSlot[0x8000u + i], s2 = dstSlot[0x8000u + i];
-                if (((s1 ^ s2) & 0x0040u) == 0 && s2 == chunk[i]) break;
+                if (((s1 ^ s2) & 0x0040u) == 0 && s2 == v) break;
             }
         }
         rom[0] = 0x00F0;
@@ -426,7 +427,7 @@ __attribute__((noinline)) static void ringSave_norPingPongCoreEnd(void) {}
 
 static u32 ringSave_runFromStack(const void* startFn, const void* endFn, u32 a0, u32 a1)
 {
-    u16 codeBuf[512];
+    u16 codeBuf[512] __attribute__((aligned(4)));
     u32 srcAddr = (u32)startFn & ~1u;
     u32 endAddr = (u32)endFn & ~1u;
     u32 halfwords = (endAddr - srcAddr) >> 1;
@@ -436,6 +437,8 @@ static u32 ringSave_runFromStack(const void* startFn, const void* endFn, u32 a0,
     u32 result;
 
     if (halfwords == 0 || halfwords > 512)
+        return 0;
+    if (((srcAddr ^ (u32)codeBuf) & 3u) != 0)
         return 0;
 
     for (i = 0; i < halfwords; i++)
