@@ -165,6 +165,9 @@ def main():
         ('harsh_combined_8p',  8, ['--ring-fault-seed', '88', '--ring-slip-prob', '500', '--ring-slip-bits', '2',
                                    '--ring-crc-flip-prob', '500', '--ring-ff-prob', '300', '--ring-ff-burst', '3',
                                    '--ring-drop-prob', '1000'], 'slips'),
+        ('sticky5_p2_7p',      7, ['--ring-fault-seed', '91', '--ring-fault-slot', '1', '--ring-slip-prob', '2500', '--ring-slip-bits', '5', '--ring-slip-sticky', '1'], 'slips'),
+        ('sticky5_p2_8p',      8, ['--ring-fault-seed', '92', '--ring-fault-slot', '1', '--ring-slip-prob', '2500', '--ring-slip-bits', '5', '--ring-slip-sticky', '1'], 'slips'),
+        ('sticky7_p3_8p',      8, ['--ring-fault-seed', '93', '--ring-fault-slot', '2', '--ring-slip-prob', '2500', '--ring-slip-bits', '7', '--ring-slip-sticky', '1'], 'slips'),
     ]
 
     all_ok = True

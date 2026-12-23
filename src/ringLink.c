@@ -34,12 +34,14 @@
 #define RING_START 0x80
 #define RING_INTERNAL 1
 #define RING_INVALID 0xFF
-/* 1024 cycles (~61 us) keeps 8-player Battle at full speed while still leaving
- * margin for slave SIO IRQ turnaround; a 2560-cycle slave resync delay gives
- * misaligned slaves room to converge cleanly back into the idle gap. */
+/* 1024 cycles (~61 us) keeps 8-player Battle at full speed in-game; menus get
+ * a wider 2048-cycle (~122 us) idle gap for 7-8 player reliability. Slave
+ * resync skips one full word (T_gap + T_word + T_gap/2) to wake dead-center
+ * inside the quiet idle gap on the very first attempt. */
 #define RING_TURNAROUND 1024
-#define RING_MENU_TURNAROUND 1024
-#define RING_RESYNC_DELAY 2560
+#define RING_MENU_TURNAROUND 2048
+#define RING_GAME_RESYNC_DELAY 4096
+#define RING_MENU_RESYNC_DELAY 5120
 #ifdef MKSC_RING_MUSIC_SHARED
 #define RING_IDLE_TURNAROUND 1536
 #else
@@ -911,7 +913,7 @@ static void RING_IRQ ring_serialHandler(void)
         if (ring_diag.resyncPending)
         {
             ring_diag.resyncPending = FALSE;
-            delay = RING_RESYNC_DELAY;
+            delay = (5u - sRing.inGame) << 10; /* 5120 menu, 4096 game */
             if (!(sRing.packets & 15)) ring_serviceRetries();
         }
         else
@@ -933,7 +935,7 @@ static void RING_IRQ ring_serialHandler(void)
         if (sRing.failed) return;
         if (!sRing.complete)
         {
-            delay = sRing.inGame ? RING_TURNAROUND : RING_MENU_TURNAROUND;
+            delay = RING_MENU_TURNAROUND >> sRing.inGame;
             /* Once our READY has circled, idle clocks only probe peers still
              * rendering. Avoid flooding their audio/physics with NOP IRQs; keep
              * full-rate forwarding whenever data or COMMIT is in circulation. */
@@ -2640,7 +2642,13 @@ static u32 ring_nextRandomSeed(SpmState* menu)
 static void ring_rollRandomTrack(SpmState* menu, int state)
 {
     volatile u32* previewPhase = (volatile u32*)0x0203EBFC;
-    u32 seed = ring_nextRandomSeed(menu);
+    static u32 sLastRandomRollStamp;
+    u32 stamp = sRing.enabled ? sRing.rounds : gSceneState.field14;
+    u32 seed;
+    if (stamp - sLastRandomRollStamp < 8u && sLastRandomRollStamp != 0)
+        return;
+    sLastRandomRollStamp = stamp ? stamp : 1u;
+    seed = ring_nextRandomSeed(menu);
     if (menu->gamemode == GAMEMODE_BATTLE && state == 5)
     {
         u32 total = menu->canSelectRetro ? 8u : 4u;
@@ -2682,8 +2690,8 @@ static void ring_rollRandomTrack(SpmState* menu, int state)
         extern void spm_loadCupGfx(SpmState*, int cup);
         extern void sub_8002E08(SpmState*, int cup);
         extern void sub_8002E50(SpmState*, int track);
-        u32 candidates[20];
-        u32 count = 0, i, pick, idx;
+        u32 candMask = 0;
+        u32 count = 0, i, pick = 0, idx, seen = 0;
         u32 page = menu->trackPage ? 1u : 0u;
         u32 cc = (u32)(menu->raceSpeed <= 2 ? menu->raceSpeed : 2);
         u32 curId = (u32)(menu->trackSelectState.cup * 4 + menu->trackSelectState.track);
@@ -2691,24 +2699,32 @@ static void ring_rollRandomTrack(SpmState* menu, int state)
         {
             u32 cup = i >> 2;
             if (menu->unlockedTracksTable[page * 15u + cup * 3u + cc] != 0) continue;
-            candidates[count++] = i;
+            candMask |= 1u << i;
+            count++;
         }
         if (count == 0) return;
         idx = seed & 31u;
         while (idx >= count) idx -= count;
-        pick = candidates[idx];
-        for (i = 0; i < count; i++)
+        /* First pass: pick idx-th unlocked candidate. */
+        for (i = 0; i < 20; i++)
         {
-            u32 pos = idx + i;
-            u32 cand, globalId, used;
-            if (pos >= count) pos -= count;
-            cand = candidates[pos];
+            if (!(candMask & (1u << i))) continue;
+            if (seen == idx) { pick = i; break; }
+            seen++;
+        }
+        /* Second pass: prefer an unused candidate != current course. */
+        for (i = 0; i < 20; i++)
+        {
+            u32 cand = pick + i;
+            u32 globalId, used;
+            if (cand >= 20u) cand -= 20u;
+            if (!(candMask & (1u << cand))) continue;
             globalId = page * 20u + cand;
             used = (globalId < 32u) ? ((sRandomTrackBagRaceLo >> globalId) & 1u)
                                     : ((sRandomTrackBagRaceHi >> (globalId - 32u)) & 1u);
             if (cand != curId && !used) { pick = cand; break; }
         }
-        if (i == count)
+        if (i == 20)
         {
             sRandomTrackBagRaceLo = 0;
             sRandomTrackBagRaceHi = 0;
@@ -3495,7 +3511,16 @@ static bool32 connectionError_main(void)
     p = ring_appendStr(p, " RDY:");
     p = ring_appendHex(p, ring_diag.readySeen, 2);
     p = ring_appendStr(p, " REV:");
-    p = ring_appendStr(p, MKSC_RING_BUILD_HASH);
+    {
+        const char* h = MKSC_RING_BUILD_HASH;
+        while (*h)
+        {
+            char c = *h++;
+            if (c >= 'a' && c <= 'z') c = (char)(c - 'a' + 'A');
+            *p++ = c;
+        }
+        *p = 0;
+    }
     text(12, 128, line, 0x7FFF);
     text(12, 144, "A OR B RETURNS TO THE MENU", 0x03FF);
     sMenuReady = TRUE;
