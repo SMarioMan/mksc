@@ -37,7 +37,7 @@ def read_word(runner: Path, bios: Path, rom: Path, frames: int, addr: int,
         res = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
         if res.returncode != 0:
             raise RuntimeError(f'mgba-link failed ({res.returncode}): {res.stderr}\n{res.stdout}')
-        m = re.search(r'"dump"\s*:\s*\[\s*\[\s*([0-9]+)', res.stdout)
+        m = re.search(r'"dump"\s*:\s*\[\s*(?:\[\s*)?([0-9]+)', res.stdout)
         if not m:
             m = re.search(r'dump.*?([0-9a-fA-F]{1,8})', res.stdout)
             if not m:

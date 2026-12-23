@@ -13,12 +13,21 @@
 #define NOR_PROTO_AMD_STD_SWAP  4 /* word offsets 0x555 / 0x2AA, D0/D1 swapped 0xA9 / 0x56 */
 #define NOR_PROTO_AMD_EXT_SWAP  5 /* word offsets 0x5555 / 0x2AAA, D0/D1 swapped 0xA9 / 0x56 */
 
-#define NOR_CMD_PROBE  0
-#define NOR_CMD_FLUSH  1
+typedef struct
+{
+    u32 srcSlotAddr;
+    u32 dstSlotAddr;
+    u32 newGen;
+    u8* sectorSrc;   /* NULL when erasing chip */
+    u16 sectorNum;   /* 0..15 */
+    u16 eraseOnly;   /* 1 for eraseChip */
+} NorPingPongArgs;
 
 u8 gRingSaveBackend;
 u8 gRingSaveNorProto;
-static u32 sRingSaveSize;
+static u8 sNorSlot;       /* 0 = Slot A (0x08FC0000), 1 = Slot B (0x08FE0000) */
+static u8 sRingSaveShift; /* 15 = 32KB, 16 (or 0) = 64KB */
+static u32 sNorGen;
 
 extern u16 (*ProgramFlashSector)(u16 sectorNum, u8* src);
 extern u16 (*EraseFlashChip)(void);
@@ -27,7 +36,12 @@ extern const struct FlashType* gFlash;
 
 static u32 ringSave_sramSize(void)
 {
-    return sRingSaveSize ? sRingSaveSize : 0x10000u;
+    return (sRingSaveShift == 15) ? 0x8000u : 0x10000u;
+}
+
+static u32 ringSave_norSlotAddr(u8 slot)
+{
+    return slot ? RING_SAVE_ROM_SLOT_B_ADDR : RING_SAVE_ROM_SLOT_A_ADDR;
 }
 
 static void ringSave_setSramWait(void)
@@ -73,175 +87,352 @@ static int ringSave_hasValidRecord(const vu8* base, u32 totalSize)
     return 0;
 }
 
-/*
- * Self-contained position-independent NOR flash helper copied onto the IWRAM
- * stack before execution so ROM is never read during flash command cycles.
- *
- * cmd == NOR_CMD_PROBE: returns detected NOR_PROTO_* (0 if ROM is read-only).
- * cmd == NOR_CMD_FLUSH: erases 128KB block at RING_SAVE_ROM_SLOT_ADDR and
- *                       programs `len` bytes from SRAM into it using `proto`.
- */
+static int ringSave_readTrailer(u32 slotAddr, u32* outGen)
+{
+    const vu32* t = (const vu32*)(slotAddr + RING_SAVE_TRAILER_OFFSET);
+    if (t[0] == RING_SAVE_TRAILER_MAGIC && t[1] != 0xFFFFFFFFu)
+    {
+        *outGen = t[1];
+        return 1;
+    }
+    return 0;
+}
+
+static void ringSave_initNorSlot(void)
+{
+    u32 genA = 0, genB = 0;
+    int validA = ringSave_readTrailer(RING_SAVE_ROM_SLOT_A_ADDR, &genA);
+    int validB = ringSave_readTrailer(RING_SAVE_ROM_SLOT_B_ADDR, &genB);
+
+    if (validA && validB)
+    {
+        if ((s32)(genB - genA) > 0)
+        {
+            sNorSlot = 1;
+            sNorGen = genB;
+        }
+        else
+        {
+            sNorSlot = 0;
+            sNorGen = genA;
+        }
+    }
+    else if (validB)
+    {
+        sNorSlot = 1;
+        sNorGen = genB;
+    }
+    else if (validA)
+    {
+        sNorSlot = 0;
+        sNorGen = genA;
+    }
+    else if (ringSave_hasValidRecord((const vu8*)RING_SAVE_ROM_SLOT_B_ADDR, 0x10000u))
+    {
+        sNorSlot = 1;
+        sNorGen = 1;
+    }
+    else
+    {
+        sNorSlot = 0;
+        sNorGen = 0;
+    }
+}
+
+/* Position-independent NOR probe (copied to IWRAM stack). */
 __attribute__((noinline, optimize("Os")))
-static u32 ringSave_norExecCore(u32 cmd, u32 proto, u32 len)
+static u32 ringSave_norProbeCore(u32 unused0, u32 unused1)
 {
     vu16* rom = (vu16*)0x08000000;
-    vu16* slot = (vu16*)RING_SAVE_ROM_SLOT_ADDR;
-    vu8* sram = (vu8*)0x0E000000;
-    u32 timeout;
-    u32 i;
+    u16 orig0, orig1, m, d;
+    u32 p;
+    (void)unused0;
+    (void)unused1;
 
-    if (cmd == NOR_CMD_PROBE)
+    rom[0] = 0x00F0;
+    rom[0] = 0x00FF;
+    orig0 = rom[0];
+    orig1 = rom[1];
+
+    /* 1. Intel / Sharp / Micron StrataFlash */
+    rom[0] = 0x0090;
+    m = rom[0];
+    d = rom[1];
+    rom[0] = 0x00FF;
+    if ((m != orig0 || d != orig1) &&
+        (m == 0x0089 || m == 0x008A || m == 0x00B0 || m == 0x0020 || m == 0x001C))
+        return NOR_PROTO_INTEL;
+
+    /* 2. AMD / Spansion / Macronix / ST / MSP128 (standard & D0/D1-swapped) */
+    for (p = NOR_PROTO_AMD_STD; p <= NOR_PROTO_AMD_EXT_SWAP; p++)
     {
-        u16 orig0;
-        u16 orig1;
-        u16 m, d;
-        u32 p;
+        u32 a1 = (p == NOR_PROTO_AMD_STD || p == NOR_PROTO_AMD_STD_SWAP) ? 0x555u : 0x5555u;
+        u32 a2 = (p == NOR_PROTO_AMD_STD || p == NOR_PROTO_AMD_STD_SWAP) ? 0x2AAu : 0x2AAAu;
+        u16 d1 = (p == NOR_PROTO_AMD_STD_SWAP || p == NOR_PROTO_AMD_EXT_SWAP) ? 0x00A9u : 0x00AAu;
+        u16 d2 = (p == NOR_PROTO_AMD_STD_SWAP || p == NOR_PROTO_AMD_EXT_SWAP) ? 0x0056u : 0x0055u;
 
         rom[0] = 0x00F0;
-        rom[0] = 0x00FF;
-        orig0 = rom[0];
-        orig1 = rom[1];
-
-        /* 1. Try Intel / Sharp / Micron StrataFlash (0x0090 -> Read ID, 0x00FF -> Read Array). */
-        rom[0] = 0x0090;
+        rom[a1] = d1;
+        rom[a2] = d2;
+        rom[a1] = 0x0090;
         m = rom[0];
         d = rom[1];
-        rom[0] = 0x00FF;
+        rom[0] = 0x00F0;
         if ((m != orig0 || d != orig1) &&
-            (m == 0x0089 || m == 0x008A || m == 0x00B0 || m == 0x0020 || m == 0x001C))
-            return NOR_PROTO_INTEL;
-
-        /* 2. Try AMD/Spansion/Macronix/ST/MSP128 variants (standard & D0/D1-swapped). */
-        for (p = NOR_PROTO_AMD_STD; p <= NOR_PROTO_AMD_EXT_SWAP; p++)
-        {
-            u32 a1 = (p == NOR_PROTO_AMD_STD || p == NOR_PROTO_AMD_STD_SWAP) ? 0x555u : 0x5555u;
-            u32 a2 = (p == NOR_PROTO_AMD_STD || p == NOR_PROTO_AMD_STD_SWAP) ? 0x2AAu : 0x2AAAu;
-            u16 d1 = (p == NOR_PROTO_AMD_STD_SWAP || p == NOR_PROTO_AMD_EXT_SWAP) ? 0x00A9u : 0x00AAu;
-            u16 d2 = (p == NOR_PROTO_AMD_STD_SWAP || p == NOR_PROTO_AMD_EXT_SWAP) ? 0x0056u : 0x0055u;
-
-            rom[0] = 0x00F0;
-            rom[a1] = d1;
-            rom[a2] = d2;
-            rom[a1] = 0x0090;
-            m = rom[0];
-            d = rom[1];
-            rom[0] = 0x00F0;
-            if ((m != orig0 || d != orig1) &&
-                (m == 0x0001 || m == 0x0002 || m == 0x00C2 || m == 0x00C1 ||
-                 m == 0x0004 || m == 0x0008 || m == 0x0020 || m == 0x00BF ||
-                 m == 0x0098 || m == 0x00AD || m == 0x001C || m == 0x0089 ||
-                 m == 0x008A))
-                return p;
-        }
-
-        return NOR_PROTO_NONE;
+            (m == 0x0001 || m == 0x0002 || m == 0x00C2 || m == 0x00C1 ||
+             m == 0x0004 || m == 0x0008 || m == 0x0020 || m == 0x00BF ||
+             m == 0x0098 || m == 0x00AD || m == 0x001C || m == 0x0089 ||
+             m == 0x008A))
+            return p;
     }
 
-    if (cmd == NOR_CMD_FLUSH)
+    return NOR_PROTO_NONE;
+}
+__attribute__((noinline)) static void ringSave_norProbeCoreEnd(void) {}
+
+/* Position-independent SRAM -> NOR Slot B flush (copied to IWRAM stack). */
+__attribute__((noinline, optimize("Os")))
+static u32 ringSave_norFlushCore(u32 proto, u32 len)
+{
+    vu16* rom = (vu16*)0x08000000;
+    vu16* slot = (vu16*)RING_SAVE_ROM_SLOT_B_ADDR;
+    vu8* sram = (vu8*)0x0E000000;
+    u32 timeout, i;
+
+    if (proto == NOR_PROTO_INTEL)
     {
-        if (proto == NOR_PROTO_INTEL)
-        {
-            /* Clear status, unlock block, erase 128KB block at slot. */
-            slot[0] = 0x0050;
-            slot[0] = 0x0060;
-            slot[0] = 0x00D0;
-            slot[0] = 0x00FF;
-            slot[0] = 0x0020;
-            slot[0] = 0x00D0;
-            for (timeout = 0x800000; timeout != 0; timeout--)
-            {
-                if (slot[0] & 0x0080)
-                    break;
-            }
-            slot[0] = 0x0050;
-            slot[0] = 0x00FF;
+        slot[0] = 0x0050;
+        slot[0] = 0x0060;
+        slot[0] = 0x00D0;
+        slot[0] = 0x00FF;
+        slot[0] = 0x0020;
+        slot[0] = 0x00D0;
+        for (timeout = 0x800000; timeout != 0; timeout--)
+            if (slot[0] & 0x0080) break;
+        slot[0] = 0x0050;
+        slot[0] = 0x00FF;
 
-            /* Program halfwords from SRAM. */
-            for (i = 0; i < (len >> 1); i++)
+        for (i = 0; i < (len >> 1); i++)
+        {
+            u16 val = (u16)(sram[i * 2] | ((u16)sram[i * 2 + 1] << 8));
+            if (val == 0xFFFFu) continue;
+            slot[i] = 0x0040;
+            slot[i] = val;
+            for (timeout = 0x20000; timeout != 0; timeout--)
+                if (slot[i] & 0x0080) break;
+        }
+        slot[0] = 0x00FF;
+    }
+    else if (proto >= NOR_PROTO_AMD_STD && proto <= NOR_PROTO_AMD_EXT_SWAP)
+    {
+        u32 a1 = (proto == NOR_PROTO_AMD_STD || proto == NOR_PROTO_AMD_STD_SWAP) ? 0x555u : 0x5555u;
+        u32 a2 = (proto == NOR_PROTO_AMD_STD || proto == NOR_PROTO_AMD_STD_SWAP) ? 0x2AAu : 0x2AAAu;
+        u16 d1 = (proto == NOR_PROTO_AMD_STD_SWAP || proto == NOR_PROTO_AMD_EXT_SWAP) ? 0x00A9u : 0x00AAu;
+        u16 d2 = (proto == NOR_PROTO_AMD_STD_SWAP || proto == NOR_PROTO_AMD_EXT_SWAP) ? 0x0056u : 0x0055u;
+
+        rom[0] = 0x00F0;
+        rom[a1] = d1; rom[a2] = d2; rom[a1] = 0x0080;
+        rom[a1] = d1; rom[a2] = d2; slot[0] = 0x0030;
+        for (timeout = 4096; timeout != 0; timeout--) __asm__ volatile("nop");
+        for (timeout = 0x800000; timeout != 0; timeout--)
+        {
+            u16 s1 = slot[0], s2 = slot[0];
+            if (((s1 ^ s2) & 0x0040u) == 0 && s2 == 0xFFFFu) break;
+        }
+        rom[0] = 0x00F0;
+        for (timeout = 16384; timeout != 0; timeout--) __asm__ volatile("nop");
+
+        for (i = 0; i < (len >> 1); i++)
+        {
+            u16 val = (u16)(sram[i * 2] | ((u16)sram[i * 2 + 1] << 8));
+            if (val == 0xFFFFu) continue;
+            rom[a1] = d1; rom[a2] = d2; rom[a1] = 0x00A0; slot[i] = val;
+            for (timeout = 256; timeout != 0; timeout--) __asm__ volatile("nop");
+            for (timeout = 0x40000; timeout != 0; timeout--)
             {
-                u16 val = (u16)(sram[i * 2] | ((u16)sram[i * 2 + 1] << 8));
-                if (val == 0xFFFFu)
-                    continue;
-                slot[i] = 0x0040;
-                slot[i] = val;
-                for (timeout = 0x20000; timeout != 0; timeout--)
+                u16 s1 = slot[i], s2 = slot[i];
+                if (((s1 ^ s2) & 0x0040u) == 0 && s2 == val) break;
+            }
+        }
+        rom[0] = 0x00F0;
+        for (timeout = 16384; timeout != 0; timeout--) __asm__ volatile("nop");
+    }
+    return 0;
+}
+__attribute__((noinline)) static void ringSave_norFlushCoreEnd(void) {}
+
+/* Position-independent direct-NOR dual-slot ping-pong (copied to IWRAM stack). */
+__attribute__((noinline, optimize("Os")))
+static u32 ringSave_norPingPongCore(u32 proto, u32 arg)
+{
+    vu16* rom = (vu16*)0x08000000;
+    const NorPingPongArgs* args = (const NorPingPongArgs*)arg;
+    vu16* srcSlot = (vu16*)args->srcSlotAddr;
+    vu16* dstSlot = (vu16*)args->dstSlotAddr;
+    u32 sectorBaseWord = (u32)args->sectorNum << 11; /* 2048 halfwords = 4KB */
+    u16 chunk[16];
+    u32 timeout, w, i;
+
+    if (proto == NOR_PROTO_INTEL)
+    {
+        dstSlot[0] = 0x0050;
+        dstSlot[0] = 0x0060;
+        dstSlot[0] = 0x00D0;
+        dstSlot[0] = 0x00FF;
+        dstSlot[0] = 0x0020;
+        dstSlot[0] = 0x00D0;
+        for (timeout = 0x800000; timeout != 0; timeout--)
+            if (dstSlot[0] & 0x0080) break;
+        dstSlot[0] = 0x0050;
+        dstSlot[0] = 0x00FF;
+
+        if (!args->eraseOnly)
+        {
+            for (w = 0; w < 0x8000u; w += 16)
+            {
+                int inSec = (args->sectorSrc != 0 && w >= sectorBaseWord && w < sectorBaseWord + 2048u);
+                for (i = 0; i < 16; i++)
                 {
-                    if (slot[i] & 0x0080)
-                        break;
+                    if (inSec)
+                    {
+                        u32 bo = ((w + i) - sectorBaseWord) << 1;
+                        chunk[i] = (u16)(args->sectorSrc[bo] | ((u16)args->sectorSrc[bo + 1] << 8));
+                    }
+                    else
+                        chunk[i] = srcSlot[w + i];
+                }
+                for (i = 0; i < 16; i++)
+                {
+                    if (chunk[i] == 0xFFFFu) continue;
+                    dstSlot[w + i] = 0x0040;
+                    dstSlot[w + i] = chunk[i];
+                    for (timeout = 0x20000; timeout != 0; timeout--)
+                        if (dstSlot[w + i] & 0x0080) break;
                 }
             }
-            slot[0] = 0x00FF;
-            return 0;
         }
-        else if (proto >= NOR_PROTO_AMD_STD && proto <= NOR_PROTO_AMD_EXT_SWAP)
+
+        chunk[0] = (u16)(RING_SAVE_TRAILER_MAGIC & 0xFFFFu);
+        chunk[1] = (u16)(RING_SAVE_TRAILER_MAGIC >> 16);
+        chunk[2] = (u16)(args->newGen & 0xFFFFu);
+        chunk[3] = (u16)(args->newGen >> 16);
+        for (i = 0; i < 4; i++)
         {
-            u32 a1 = (proto == NOR_PROTO_AMD_STD || proto == NOR_PROTO_AMD_STD_SWAP) ? 0x555u : 0x5555u;
-            u32 a2 = (proto == NOR_PROTO_AMD_STD || proto == NOR_PROTO_AMD_STD_SWAP) ? 0x2AAu : 0x2AAAu;
-            u16 d1 = (proto == NOR_PROTO_AMD_STD_SWAP || proto == NOR_PROTO_AMD_EXT_SWAP) ? 0x00A9u : 0x00AAu;
-            u16 d2 = (proto == NOR_PROTO_AMD_STD_SWAP || proto == NOR_PROTO_AMD_EXT_SWAP) ? 0x0056u : 0x0055u;
+            dstSlot[0x8000u + i] = 0x0040;
+            dstSlot[0x8000u + i] = chunk[i];
+            for (timeout = 0x20000; timeout != 0; timeout--)
+                if (dstSlot[0x8000u + i] & 0x0080) break;
+        }
+        dstSlot[0] = 0x00FF;
+    }
+    else if (proto >= NOR_PROTO_AMD_STD && proto <= NOR_PROTO_AMD_EXT_SWAP)
+    {
+        u32 a1 = (proto == NOR_PROTO_AMD_STD || proto == NOR_PROTO_AMD_STD_SWAP) ? 0x555u : 0x5555u;
+        u32 a2 = (proto == NOR_PROTO_AMD_STD || proto == NOR_PROTO_AMD_STD_SWAP) ? 0x2AAu : 0x2AAAu;
+        u16 d1 = (proto == NOR_PROTO_AMD_STD_SWAP || proto == NOR_PROTO_AMD_EXT_SWAP) ? 0x00A9u : 0x00AAu;
+        u16 d2 = (proto == NOR_PROTO_AMD_STD_SWAP || proto == NOR_PROTO_AMD_EXT_SWAP) ? 0x0056u : 0x0055u;
 
-            /* Reset & sector erase at slot. */
-            rom[0] = 0x00F0;
-            rom[a1] = d1;
-            rom[a2] = d2;
-            rom[a1] = 0x0080;
-            rom[a1] = d1;
-            rom[a2] = d2;
-            slot[0] = 0x0030;
-            /* Wait >100 us (tSEA is 50 us on S29GL/MSP128) before polling status. */
-            for (timeout = 2048; timeout != 0; timeout--)
-                __asm__ volatile("nop");
-            for (timeout = 0x800000; timeout != 0; timeout--)
-            {
-                u16 s1 = slot[0];
-                u16 s2 = slot[0];
-                if (((s1 ^ s2) & 0x0040u) == 0 && s2 == 0xFFFFu)
-                    break;
-            }
-            rom[0] = 0x00F0;
+        /* Erase 128KB block at dstSlot (delays verified on real S29GL256/MSP128). */
+        rom[0] = 0x00F0;
+        rom[a1] = d1; rom[a2] = d2; rom[a1] = 0x0080;
+        rom[a1] = d1; rom[a2] = d2; dstSlot[0] = 0x0030;
+        for (timeout = 4096; timeout != 0; timeout--) __asm__ volatile("nop");
+        for (timeout = 0x800000; timeout != 0; timeout--)
+        {
+            u16 s1 = dstSlot[0], s2 = dstSlot[0];
+            if (((s1 ^ s2) & 0x0040u) == 0 && s2 == 0xFFFFu) break;
+        }
+        rom[0] = 0x00F0;
+        for (timeout = 16384; timeout != 0; timeout--) __asm__ volatile("nop");
 
-            /* Program halfwords from SRAM. */
-            for (i = 0; i < (len >> 1); i++)
+        if (!args->eraseOnly)
+        {
+            for (w = 0; w < 0x8000u; w += 16)
             {
-                u16 val = (u16)(sram[i * 2] | ((u16)sram[i * 2 + 1] << 8));
-                if (val == 0xFFFFu)
-                    continue;
-                rom[a1] = d1;
-                rom[a2] = d2;
-                rom[a1] = 0x00A0;
-                slot[i] = val;
-                __asm__ volatile("nop");
-                for (timeout = 0x20000; timeout != 0; timeout--)
+                int inSec = (args->sectorSrc != 0 && w >= sectorBaseWord && w < sectorBaseWord + 2048u);
+                int allFF = 1;
+                for (i = 0; i < 16; i++)
                 {
-                    u16 s1 = slot[i];
-                    u16 s2 = slot[i];
-                    if (((s1 ^ s2) & 0x0040u) == 0 && s2 == val)
-                        break;
+                    u16 v;
+                    if (inSec)
+                    {
+                        u32 bo = ((w + i) - sectorBaseWord) << 1;
+                        v = (u16)(args->sectorSrc[bo] | ((u16)args->sectorSrc[bo + 1] << 8));
+                    }
+                    else
+                        v = srcSlot[w + i];
+                    chunk[i] = v;
+                    if (v != 0xFFFFu) allFF = 0;
+                }
+                if (allFF) continue;
+
+                if (proto == NOR_PROTO_AMD_STD_SWAP)
+                {
+                    /* Fast 16-word Write-to-Buffer (verified PASS on S29GL256/MSP128). */
+                    rom[a1] = d1; rom[a2] = d2;
+                    dstSlot[w] = 0x0026u; /* 0x25 with D0/D1 swapped */
+                    dstSlot[w] = 0x000Fu; /* count-1 = 15 (invariant) */
+                    for (i = 0; i < 16; i++) dstSlot[w + i] = chunk[i];
+                    dstSlot[w] = 0x002Au; /* 0x29 with D0/D1 swapped */
+                    for (timeout = 1024; timeout != 0; timeout--) __asm__ volatile("nop");
+                    for (timeout = 0x40000; timeout != 0; timeout--)
+                    {
+                        u16 s1 = dstSlot[w + 15], s2 = dstSlot[w + 15];
+                        if (((s1 ^ s2) & 0x0040u) == 0 && s2 == chunk[15]) break;
+                    }
+                    rom[0] = 0x00F0;
+                }
+                else
+                {
+                    for (i = 0; i < 16; i++)
+                    {
+                        u16 v = chunk[i];
+                        if (v == 0xFFFFu) continue;
+                        rom[a1] = d1; rom[a2] = d2; rom[a1] = 0x00A0; dstSlot[w + i] = v;
+                        for (timeout = 256; timeout != 0; timeout--) __asm__ volatile("nop");
+                        for (timeout = 0x40000; timeout != 0; timeout--)
+                        {
+                            u16 s1 = dstSlot[w + i], s2 = dstSlot[w + i];
+                            if (((s1 ^ s2) & 0x0040u) == 0 && s2 == v) break;
+                        }
+                    }
+                    rom[0] = 0x00F0;
                 }
             }
-            rom[0] = 0x00F0;
-            return 0;
         }
+
+        /* Write MKSV trailer at +0x10000 (word offset 0x8000). */
+        chunk[0] = (u16)(RING_SAVE_TRAILER_MAGIC & 0xFFFFu);
+        chunk[1] = (u16)(RING_SAVE_TRAILER_MAGIC >> 16);
+        chunk[2] = (u16)(args->newGen & 0xFFFFu);
+        chunk[3] = (u16)(args->newGen >> 16);
+        for (i = 0; i < 4; i++)
+        {
+            rom[a1] = d1; rom[a2] = d2; rom[a1] = 0x00A0; dstSlot[0x8000u + i] = chunk[i];
+            for (timeout = 256; timeout != 0; timeout--) __asm__ volatile("nop");
+            for (timeout = 0x40000; timeout != 0; timeout--)
+            {
+                u16 s1 = dstSlot[0x8000u + i], s2 = dstSlot[0x8000u + i];
+                if (((s1 ^ s2) & 0x0040u) == 0 && s2 == chunk[i]) break;
+            }
+        }
+        rom[0] = 0x00F0;
+        for (timeout = 16384; timeout != 0; timeout--) __asm__ volatile("nop");
     }
 
     return 0;
 }
+__attribute__((noinline)) static void ringSave_norPingPongCoreEnd(void) {}
 
-__attribute__((noinline))
-static void ringSave_norExecCoreEnd(void)
-{
-}
-
-static u32 ringSave_runNorFromStack(u32 cmd, u32 proto, u32 len)
+static u32 ringSave_runFromStack(const void* startFn, const void* endFn, u32 a0, u32 a1)
 {
     u16 codeBuf[512];
-    u32 srcAddr = (u32)ringSave_norExecCore & ~1u;
-    u32 endAddr = (u32)ringSave_norExecCoreEnd & ~1u;
+    u32 srcAddr = (u32)startFn & ~1u;
+    u32 endAddr = (u32)endFn & ~1u;
     u32 halfwords = (endAddr - srcAddr) >> 1;
     u32 i;
-    u16 savedIme;
-    u16 savedWait;
-    u32 (*fn)(u32, u32, u32);
+    u16 savedIme, savedWait, savedTm0, savedTm1;
+    u32 (*fn)(u32, u32);
     u32 result;
 
     if (halfwords == 0 || halfwords > 512)
@@ -250,27 +441,24 @@ static u32 ringSave_runNorFromStack(u32 cmd, u32 proto, u32 len)
     for (i = 0; i < halfwords; i++)
         codeBuf[i] = ((const u16*)srcAddr)[i];
 
-    fn = (u32 (*)(u32, u32, u32))((u32)codeBuf | ((u32)ringSave_norExecCore & 1u));
+    fn = (u32 (*)(u32, u32))((u32)codeBuf | ((u32)startFn & 1u));
 
     savedIme = REG_IME;
     REG_IME = 0;
-    {
-        u16 savedTm0 = REG_TM0CNT_H;
-        u16 savedTm1 = REG_TM1CNT_H;
-        REG_TM0CNT_H = (u16)(savedTm0 & ~TIMER_ENABLE);
-        REG_TM1CNT_H = (u16)(savedTm1 & ~TIMER_ENABLE);
+    savedTm0 = REG_TM0CNT_H;
+    savedTm1 = REG_TM1CNT_H;
+    REG_TM0CNT_H = (u16)(savedTm0 & ~TIMER_ENABLE);
+    REG_TM1CNT_H = (u16)(savedTm1 & ~TIMER_ENABLE);
 
-        savedWait = REG_WAITCNT;
-        /* Safe slow waitstates with prefetch disabled for NOR flash commands. */
-        REG_WAITCNT = (savedWait & ~(WAITCNT_SRAM_MASK | WAITCNT_WS0_N_MASK | (1 << 4) | WAITCNT_PREFETCH_ENABLE))
-                      | WAITCNT_SRAM_8 | WAITCNT_WS0_N_8 | WAITCNT_WS0_S_2;
+    savedWait = REG_WAITCNT;
+    REG_WAITCNT = (savedWait & ~(WAITCNT_SRAM_MASK | WAITCNT_WS0_N_MASK | (1 << 4) | WAITCNT_PREFETCH_ENABLE))
+                  | WAITCNT_SRAM_8 | WAITCNT_WS0_N_8 | WAITCNT_WS0_S_2;
 
-        result = fn(cmd, proto, len);
+    result = fn(a0, a1);
 
-        REG_WAITCNT = savedWait;
-        REG_TM0CNT_H = savedTm0;
-        REG_TM1CNT_H = savedTm1;
-    }
+    REG_WAITCNT = savedWait;
+    REG_TM0CNT_H = savedTm0;
+    REG_TM1CNT_H = savedTm1;
     REG_IME = savedIme;
     return result;
 }
@@ -290,9 +478,23 @@ u16 ringSave_detectFallback(void)
     sram[0] = orig0;
     if (check != (u8)(orig0 ^ 0xA5u))
     {
+        /* No SRAM chip (e.g. MSP128 / S29GL256 bootleg cart): probe NOR flash directly. */
+        gRingSaveNorProto = (u8)ringSave_runFromStack((const void*)ringSave_norProbeCore, (const void*)ringSave_norProbeCoreEnd, 0, 0);
+        if (gRingSaveNorProto != NOR_PROTO_NONE)
+        {
+            gRingSaveBackend = RING_SAVE_NOR_DIRECT;
+            sRingSaveShift = 16;
+            ringSave_initNorSlot();
+            ProgramFlashSector = ringSave_programSector;
+            EraseFlashSector = ringSave_eraseSector;
+            EraseFlashChip = ringSave_eraseChip;
+            gFlash = &DefaultFlash.type;
+            return 0;
+        }
+
         gRingSaveBackend = RING_SAVE_NONE;
         gRingSaveNorProto = NOR_PROTO_NONE;
-        sRingSaveSize = 0;
+        sRingSaveShift = 0;
         return 1;
     }
 
@@ -302,26 +504,27 @@ u16 ringSave_detectFallback(void)
     if (sram[0] != orig0)
     {
         sram[0x8000] = orig8k;
-        sRingSaveSize = 0x8000u;
+        sRingSaveShift = 15;
         gRingSaveBackend = RING_SAVE_SRAM32;
     }
     else
     {
         sram[0x8000] = orig8k;
-        sRingSaveSize = 0x10000u;
+        sRingSaveShift = 16;
         gRingSaveBackend = RING_SAVE_SRAM64;
     }
 
-    /* Probe cart ROM chip for writable NOR flash (batteryless bootleg cart). */
-    gRingSaveNorProto = (u8)ringSave_runNorFromStack(NOR_CMD_PROBE, 0, 0);
+    /* Probe cart ROM chip for writable NOR flash (batteryless bootleg cart with SRAM). */
+    gRingSaveNorProto = (u8)ringSave_runFromStack((const void*)ringSave_norProbeCore, (const void*)ringSave_norProbeCoreEnd, 0, 0);
     if (gRingSaveNorProto != NOR_PROTO_NONE)
     {
+        u32 sz = ringSave_sramSize();
         gRingSaveBackend = RING_SAVE_BATTERYLESS;
         /* If SRAM lost power (no valid records), restore from ROM save slot. */
-        if (!ringSave_hasValidRecord(sram, sRingSaveSize) &&
-            ringSave_hasValidRecord(ROM_SLOT_U8, sRingSaveSize))
+        if (!ringSave_hasValidRecord(sram, sz) &&
+            ringSave_hasValidRecord(ROM_SLOT_U8, sz))
         {
-            for (i = 0; i < sRingSaveSize; i++)
+            for (i = 0; i < sz; i++)
                 sram[i] = ROM_SLOT_U8[i];
         }
     }
@@ -335,79 +538,148 @@ u16 ringSave_detectFallback(void)
 
 void ringSave_read(u16 sectorNum, u32 offset, void* dest, u32 size)
 {
-    vu8* sram = SRAM_BASE_PTR;
     u8* out = (u8*)dest;
     u32 mask = ringSave_sramSize() - 1u;
     u32 addr = (((u32)sectorNum << 12) + offset) & mask;
     u32 i;
 
+    if (gRingSaveBackend == RING_SAVE_NOR_DIRECT)
+    {
+        const vu8* src = (const vu8*)ringSave_norSlotAddr(sNorSlot);
+        for (i = 0; i < size; i++)
+        {
+            out[i] = src[addr];
+            addr = (addr + 1u) & mask;
+        }
+        return;
+    }
+
     ringSave_setSramWait();
     for (i = 0; i < size; i++)
     {
-        out[i] = sram[addr];
+        out[i] = SRAM_BASE_PTR[addr];
         addr = (addr + 1u) & mask;
     }
 }
 
 u32 ringSave_verifySector(u16 sectorNum, u8* src)
 {
-    vu8* sram = SRAM_BASE_PTR;
     u32 mask = ringSave_sramSize() - 1u;
     u32 base = ((u32)sectorNum << 12) & mask;
     u32 i;
 
+    if (gRingSaveBackend == RING_SAVE_NOR_DIRECT)
+    {
+        const vu8* tgt = (const vu8*)ringSave_norSlotAddr(sNorSlot);
+        for (i = 0; i < 0x1000u; i++)
+        {
+            if (tgt[(base + i) & mask] != src[i])
+                return (u32)(tgt + ((base + i) & mask));
+        }
+        return 0;
+    }
+
     ringSave_setSramWait();
     for (i = 0; i < 0x1000u; i++)
     {
-        if (sram[(base + i) & mask] != src[i])
-            return (u32)(sram + ((base + i) & mask));
+        if (SRAM_BASE_PTR[(base + i) & mask] != src[i])
+            return (u32)(SRAM_BASE_PTR + ((base + i) & mask));
     }
     return 0;
 }
 
 u16 ringSave_programSector(u16 sectorNum, u8* src)
 {
-    vu8* sram = SRAM_BASE_PTR;
-    u32 size = ringSave_sramSize();
-    u32 mask = size - 1u;
-    u32 base = ((u32)sectorNum << 12) & mask;
-    u32 i;
+    if (gRingSaveBackend == RING_SAVE_NOR_DIRECT && gRingSaveNorProto != NOR_PROTO_NONE)
+    {
+        NorPingPongArgs args;
+        u8 nextSlot = (u8)(sNorSlot ^ 1u);
+        u32 nextGen = sNorGen + 1u;
+        if (nextGen == 0 || nextGen == 0xFFFFFFFFu) nextGen = 1u;
 
-    ringSave_setSramWait();
-    for (i = 0; i < 0x1000u; i++)
-        sram[(base + i) & mask] = src[i];
+        args.srcSlotAddr = ringSave_norSlotAddr(sNorSlot);
+        args.dstSlotAddr = ringSave_norSlotAddr(nextSlot);
+        args.newGen = nextGen;
+        args.sectorSrc = src;
+        args.sectorNum = (u16)(sectorNum & 0xFu);
+        args.eraseOnly = 0;
 
-    if (gRingSaveBackend == RING_SAVE_BATTERYLESS && gRingSaveNorProto != NOR_PROTO_NONE)
-        ringSave_runNorFromStack(NOR_CMD_FLUSH, gRingSaveNorProto, size);
+        ringSave_runFromStack((const void*)ringSave_norPingPongCore, (const void*)ringSave_norPingPongCoreEnd, gRingSaveNorProto, (u32)&args);
+        sNorSlot = nextSlot;
+        sNorGen = nextGen;
+        return 0;
+    }
+
+    {
+        vu8* sram = SRAM_BASE_PTR;
+        u32 size = ringSave_sramSize();
+        u32 mask = size - 1u;
+        u32 base = ((u32)sectorNum << 12) & mask;
+        u32 i;
+
+        ringSave_setSramWait();
+        for (i = 0; i < 0x1000u; i++)
+            sram[(base + i) & mask] = src[i];
+
+        if (gRingSaveBackend == RING_SAVE_BATTERYLESS && gRingSaveNorProto != NOR_PROTO_NONE)
+            ringSave_runFromStack((const void*)ringSave_norFlushCore, (const void*)ringSave_norFlushCoreEnd, gRingSaveNorProto, size);
+    }
 
     return 0;
 }
 
 u16 ringSave_eraseSector(u16 sectorNum)
 {
-    vu8* sram = SRAM_BASE_PTR;
-    u32 mask = ringSave_sramSize() - 1u;
-    u32 base = ((u32)sectorNum << 12) & mask;
-    u32 i;
+    if (gRingSaveBackend == RING_SAVE_NOR_DIRECT)
+        return 0;
 
-    ringSave_setSramWait();
-    for (i = 0; i < 0x1000u; i++)
-        sram[(base + i) & mask] = 0xFFu;
+    {
+        vu8* sram = SRAM_BASE_PTR;
+        u32 mask = ringSave_sramSize() - 1u;
+        u32 base = ((u32)sectorNum << 12) & mask;
+        u32 i;
+
+        ringSave_setSramWait();
+        for (i = 0; i < 0x1000u; i++)
+            sram[(base + i) & mask] = 0xFFu;
+    }
     return 0;
 }
 
 u16 ringSave_eraseChip(void)
 {
-    vu8* sram = SRAM_BASE_PTR;
-    u32 size = ringSave_sramSize();
-    u32 i;
+    if (gRingSaveBackend == RING_SAVE_NOR_DIRECT && gRingSaveNorProto != NOR_PROTO_NONE)
+    {
+        NorPingPongArgs args;
+        u8 nextSlot = (u8)(sNorSlot ^ 1u);
+        u32 nextGen = sNorGen + 1u;
+        if (nextGen == 0 || nextGen == 0xFFFFFFFFu) nextGen = 1u;
 
-    ringSave_setSramWait();
-    for (i = 0; i < size; i++)
-        sram[i] = 0xFFu;
+        args.srcSlotAddr = ringSave_norSlotAddr(sNorSlot);
+        args.dstSlotAddr = ringSave_norSlotAddr(nextSlot);
+        args.newGen = nextGen;
+        args.sectorSrc = 0;
+        args.sectorNum = 0;
+        args.eraseOnly = 1;
 
-    if (gRingSaveBackend == RING_SAVE_BATTERYLESS && gRingSaveNorProto != NOR_PROTO_NONE)
-        ringSave_runNorFromStack(NOR_CMD_FLUSH, gRingSaveNorProto, size);
+        ringSave_runFromStack((const void*)ringSave_norPingPongCore, (const void*)ringSave_norPingPongCoreEnd, gRingSaveNorProto, (u32)&args);
+        sNorSlot = nextSlot;
+        sNorGen = nextGen;
+        return 0;
+    }
+
+    {
+        vu8* sram = SRAM_BASE_PTR;
+        u32 size = ringSave_sramSize();
+        u32 i;
+
+        ringSave_setSramWait();
+        for (i = 0; i < size; i++)
+            sram[i] = 0xFFu;
+
+        if (gRingSaveBackend == RING_SAVE_BATTERYLESS && gRingSaveNorProto != NOR_PROTO_NONE)
+            ringSave_runFromStack((const void*)ringSave_norFlushCore, (const void*)ringSave_norFlushCoreEnd, gRingSaveNorProto, size);
+    }
 
     return 0;
 }
