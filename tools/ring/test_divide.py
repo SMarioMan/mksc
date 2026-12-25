@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 root = Path(__file__).resolve().parents[2]
 source = (root / 'src/ringLink.c').read_text()
-source = source[source.index('const u16 ring_sSpriteReciprocal'):source.index('static inline u8 RING_IRQ checksum')]
+source = source[source.index('const u16 ring_sSpriteReciprocal'):source.index('static u8 __attribute__((noinline)) RING_IRQ checksum')]
 program = r'''
 #include <stdint.h>
 #include <stdio.h>

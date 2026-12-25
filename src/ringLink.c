@@ -357,7 +357,6 @@ extern bool32 sTickEpochStarted;
 void ring_newVideoFrame(void)
 {
     sVideoTick = gSceneState.field14 + 1;
-    if (sRing.enabled) ring_serialHandler();
 }
 
 void ring_queueGraphics(void)
@@ -399,6 +398,10 @@ void ring_waitGraphics(void)
     {
         u32 startFrame;
         if (main_tryPublishRingGraphics()) break;
+        /* Mix any due audio during idle pre-VBlank scanlines so a console that
+         * crossed a VBlank does not defer a 2-frame catchup into the next tick. */
+        ring_serviceAudio();
+        if (!sGraphicsReady) break;
         startFrame = gSceneState.field14;
         /* Avoid VBlankIntrWait()'s BIOS IME=0 loop, which stalls SIO IRQs on
          * every non-VBlank wakeup while waiting for graphics publication. */

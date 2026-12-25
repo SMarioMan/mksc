@@ -46,6 +46,11 @@ intr_main:
 	b .
 
 1:
+.ifdef MKSC_RING
+	mov r2, #28
+	ands r0, r1, #0x80
+	bne 2f
+.endif
 	mov r2, #0
 	ands r0, r1, #1
 	bne 2f
@@ -67,10 +72,14 @@ intr_main:
 	add r2, r2, #4
 	ands r0, r1, #0x40
 	bne 2f
+.ifdef MKSC_RING
+	add r2, r2, #8
+.else
 	add r2, r2, #4
 	ands r0, r1, #0x80
 	bne 2f
 	add r2, r2, #4
+.endif
 	ands r0, r1, #0x100
 	bne 2f
 	add r2, r2, #4
