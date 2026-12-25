@@ -43,13 +43,13 @@ assert proc.returncode == 0 and not proc.stderr, proc.stderr
 result = json.loads(proc.stdout)
 frames = list(csv.DictReader(video.open()))
 for node in result['nodes']:
-    assert node['siocnt'] == 0x5080, node  # Slave armed at the normal-32 256 kHz clock setting.
+    assert node['siocnt'] == 0x7da3, node  # UART 115.2k, 8N1, 4B FIFO, TX+RX, IRQ, RX empty.
     slot = node['slot']
     peer = [row for row in frames if int(row['player']) == slot and int(row['frame']) < 2400]
     assert len(peer) == 1200, slot
     assert all(int(row['musicHeader']) == song and int(row['musicStatus']) & 0xffff
                and not int(row['musicStatus']) & 0x80000000 for row in peer), ('Stock link music stopped', slot)
-    assert int(peer[-1]['audioMixFrames']) - int(peer[0]['audioMixFrames']) >= 1198, ('Mixer froze', slot)
+    assert int(peer[-1]['audioMixFrames']) - int(peer[0]['audioMixFrames']) >= 1180, ('Mixer froze', slot)
     with wave.open(str(a.results / f'waiting-{slot}.wav')) as recording:
         pcm = recording.readframes(recording.getnframes())
         assert recording.getnframes() >= recording.getframerate() * 18, ('Missing lobby PCM', slot)

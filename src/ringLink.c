@@ -24,29 +24,17 @@
 #include "songs.h"
 #include "dmaQueue.h"
 
-/* Serial transport owns timer 2 only. Audio owns timers 0/1; stock cable
- * transports keep timer 3. All software IDs travel through the cable. */
-#define RING_DATA (*(vu32*)0x04000120)
-/* Standard normal-32 mode at 256 kHz. Real GBA link cables suffer single-bit
- * errors at 2 MHz (GBATEK recommends 256 kHz for cable links); keep the IRQ
- * forwarding turnaround so barriers stay fast while remaining hardware-safe. */
-#define RING_CONTROL 0x5000
-#define RING_START 0x80
-#define RING_INTERNAL 1
+/* Serial transport owns timer 2 only (lightweight RX-FIFO flush tick). Audio
+ * owns timers 0/1; stock cable transports keep timer 3. All software IDs travel
+ * over GBA Hardware UART (115,200 bps, 8N1, 4-byte FIFO, CTS disabled so the
+ * shared SC clock line is completely unused — 100% point-to-point SO->SI). */
+#define RING_UART_DATA (*(vu8*)0x0400012A)
+#define RING_UART_CONTROL 0x7D83u /* UART, 115.2k, 8N1, 4B FIFO, TX+RX, IRQ, no CTS */
+#define RING_UART_TX_FULL 0x0010u
+#define RING_UART_RX_EMPTY 0x0020u
+#define RING_UART_ERR 0x0040u
+#define RING_UART_POLL_CYCLES 3072u /* ~183 us: drains trailing 1-3 bytes from 4B RX FIFO */
 #define RING_INVALID 0xFF
-/* 1024 cycles (~61 us) keeps 8-player Battle at full speed in-game; menus get
- * a wider 2048-cycle (~122 us) idle gap for 7-8 player reliability. Slave
- * resync skips one full word (T_gap + T_word + T_gap/2) to wake dead-center
- * inside the quiet idle gap on the very first attempt. */
-#define RING_TURNAROUND 1024
-#define RING_MENU_TURNAROUND 2048
-#define RING_GAME_RESYNC_DELAY 4096
-#define RING_MENU_RESYNC_DELAY 5120
-#ifdef MKSC_RING_MUSIC_SHARED
-#define RING_IDLE_TURNAROUND 1536
-#else
-#define RING_IDLE_TURNAROUND 2048
-#endif
 #define RING_IRQ __attribute__((section(".ring_irq")))
 
 enum { DISCOVER = 1, ANNOUNCE = 2, MAP_READY = 3, COMMIT = 4, ABORT = 5, READY = 6 };
@@ -70,7 +58,9 @@ typedef struct
     u8 monitor, consoleCount, mapReady, mapMask;
 } RingState;
 static volatile RingState sRing __attribute__((section(".ring_state")));
+static volatile u32 sUartRxWord __attribute__((section(".ring_state")));
 static void ring_finishOpenRound(void);
+static void poll(void);
 static bool32 results_main(void);
 bool32 race_main(void);
 bool32 ring_prepareMapGraphics(void);
@@ -415,7 +405,11 @@ void ring_waitGraphics(void)
             ;
         /* Start the input train before mixing the newly published frame.
          * Timer 2 can then clock it while SoundMain runs in the main thread. */
-        if (sGraphicsReady) ring_serviceAudio();
+        if (sGraphicsReady)
+        {
+            poll();
+            ring_serviceAudio();
+        }
     }
 }
 
@@ -589,11 +583,26 @@ static void ring_captureDiag(u8 failCode, u32 word)
                       (sRing.ownReturned ? 16 : 0) | (sRing.commitPending ? 32 : 0);
 }
 
+static void __attribute__((noinline)) RING_IRQ ring_uartPumpTx(void)
+{
+    volatile u8* buf = (volatile u8*)sRing.queue;
+    while (sRing.queued && !(REG_SIOCNT & RING_UART_TX_FULL))
+    {
+        RING_UART_DATA = buf[sRing.head];
+        sRing.head = (sRing.head + 1) & 63;
+        sRing.queued--;
+    }
+}
+
+/* Self-synchronizing 5-byte MSB-framed UART packet encoding:
+ * Byte 0 has bit 7 = 1 (unambiguous frame start); Bytes 1..4 have bit 7 = 0. */
 static void RING_IRQ enqueue(u32 word)
 {
     u16 previousIme = REG_IME;
+    volatile u8* buf = (volatile u8*)sRing.queue;
+    u32 t;
     REG_IME = 0;
-    if (sRing.queued == 16)
+    if (sRing.queued > 59)
     {
         sRing.rejectedWord = word;
         sRing.rejectionReason = 1;
@@ -602,22 +611,17 @@ static void RING_IRQ enqueue(u32 word)
         REG_IME = previousIme;
         return;
     }
-    sRing.queue[sRing.tail] = word;
-    sRing.tail = (sRing.tail + 1) & 15;
-    sRing.queued++;
-    REG_IME = previousIme;
-}
-
-static u32 RING_IRQ dequeue(void)
-{
-    u32 word;
-    if (!sRing.queued)
-        return 0;
-    word = sRing.queue[sRing.head];
-    sRing.head = (sRing.head + 1) & 15;
-    sRing.queued--;
+    t = sRing.tail;
+    buf[t] = (u8)(0x80u | ((word >> 25) & 0x7Fu)); t = (t + 1) & 63;
+    buf[t] = (u8)((word >> 18) & 0x7Fu);           t = (t + 1) & 63;
+    buf[t] = (u8)((word >> 11) & 0x7Fu);           t = (t + 1) & 63;
+    buf[t] = (u8)((word >> 4) & 0x7Fu);            t = (t + 1) & 63;
+    buf[t] = (u8)(word & 0x0Fu);                   t = (t + 1) & 63;
+    sRing.tail = (u8)t;
+    sRing.queued += 5;
     ring_diag.lastTx = word;
-    return word;
+    ring_uartPumpTx();
+    REG_IME = previousIme;
 }
 
 static void beginCommit(void)
@@ -628,7 +632,7 @@ static void beginCommit(void)
     sRing.commitSent = TRUE;
     sRing.startVideoFrame = gSceneState.field14;
     sRing.frameStarted = TRUE;
-    sRing.commitPacket = sRing.packets;
+    sRing.commitPacket = gSceneState.field14;
     enqueue(packet(COMMIT, 0, sRing.sequence, 0));
     sRing.requested = FALSE;
 }
@@ -870,108 +874,76 @@ applyCommit:
 
 void irq_setHandler(int id, IrqHandler handler);
 
-/* Retries run at most once every sixteen shifts; keep both READY and COMMIT
- * replay outside the tight IWRAM budget used by ordinary serial interrupts. */
+/* Retries run at most once every 3 video frames (~50 ms) while waiting in a
+ * barrier; keep READY and COMMIT replay outside the tight .ring_irq budget. */
 static void ring_serviceRetries(void)
 {
     u32 i;
-    if (sRing.count && sRing.requested && !sRing.frameStarted && !sRing.ownReturned)
+    if (sRing.count && sRing.requested && !sRing.frameStarted && !sRing.ownReturned &&
+        sRing.queued <= 54)
     {
         if (sRing.monitor) enqueue(packet(MAP_READY, 0, sRing.sequence, sRing.id));
         else enqueue(packet(READY, sRing.id, sRing.sequence, sRing.staged[sRing.id]));
     }
     if (sRing.owner && sRing.frameStarted && !sRing.complete &&
-        sRing.packets - sRing.commitPacket > sRing.count + 1 &&
-        sRing.queued + sRing.count < 16)
+        sRing.queued + (sRing.count + 1) * 5 <= 60)
     {
         /* Replay the collected vector as well as COMMIT. Peers that already
          * completed this round forward these words without applying them. */
         for (i = 0; i < sRing.count; i++)
             enqueue(packet(READY, i, sRing.sequence, sRing.staged[i]));
         enqueue(packet(COMMIT, 0, sRing.sequence, 0));
-        sRing.commitPacket = sRing.packets;
     }
 }
 
-/* Forward from serial completion IRQs, including while the main thread mixes
- * audio or draws a menu. An armed receiver must not depend on its polling rate. */
+/* Forward from UART FIFO IRQs (RX FIFO full / TX FIFO empty) and periodic
+ * Timer 2 RX-FIFO flush tick (~183 us), including during audio mixing. */
 static void RING_IRQ ring_serialHandler(void)
 {
-    u16 control = RING_CONTROL | (sRing.owner ? RING_INTERNAL : 0);
-    u32 word, delay = 0;
-    if (!sRing.enabled || !sRing.inFlight) return;
-    word = RING_DATA;
-    sRing.inFlight = FALSE;
-    sRing.lastShift = REG_TM2CNT_L;
-    sRing.packets++;
-    /* Idle polling clocks have no packet to decode. Avoid the decoder's
-     * register saves while peers are still rendering or mixing audio. */
-    if (word) receive(word);
-    if (sRing.failed) return;
-    if (!sRing.owner)
+    u32 budget = 8;
+    if (!sRing.enabled || sRing.failed || (REG_SIOCNT & 0x3000u) != 0x3000u) return;
+    if (REG_SIOCNT & RING_UART_ERR)
+        ring_diag.ffWords++;
+    while (budget-- && !(REG_SIOCNT & RING_UART_RX_EMPTY) && !sRing.failed)
     {
-        if (ring_diag.resyncPending)
+        u8 b = RING_UART_DATA;
+        if (b & 0x80u)
         {
-            ring_diag.resyncPending = FALSE;
-            delay = (5u - sRing.inGame) << 10; /* 5120 menu, 4096 game */
-            if (!(sRing.packets & 15)) ring_serviceRetries();
+            sUartRxWord = (u32)(b & 0x7Fu) << 25;
+            sRing.inFlight = 1;
         }
-        else
+        else if (sRing.inFlight == 1) { sUartRxWord |= (u32)b << 18; sRing.inFlight = 2; }
+        else if (sRing.inFlight == 2) { sUartRxWord |= (u32)b << 11; sRing.inFlight = 3; }
+        else if (sRing.inFlight == 3) { sUartRxWord |= (u32)b << 4;  sRing.inFlight = 4; }
+        else if (sRing.inFlight == 4)
         {
-            REG_SIOCNT = control;
-            RING_DATA = dequeue();
-            sRing.inFlight = TRUE;
-            REG_SIOCNT = control | RING_START;
-            if (!(sRing.packets & 15)) ring_serviceRetries();
-            return;
+            u32 word = sUartRxWord | (u32)(b & 0x0Fu);
+            sRing.inFlight = 0;
+            sRing.packets++;
+            receive(word);
         }
     }
-    else
-    {
-        if (!(sRing.packets & 15) ||
-            (sRing.frameStarted && !sRing.complete &&
-             sRing.packets - sRing.commitPacket == sRing.count + 2))
-            ring_serviceRetries();
-        if (sRing.failed) return;
-        if (!sRing.complete)
-        {
-            delay = RING_MENU_TURNAROUND >> sRing.inGame;
-            /* Once our READY has circled, idle clocks only probe peers still
-             * rendering. Avoid flooding their audio/physics with NOP IRQs; keep
-             * full-rate forwarding whenever data or COMMIT is in circulation. */
-            if (!word && !sRing.queued && sRing.count >= 5 && sRing.inGame &&
-                sTickEpochStarted && sRing.ownReturned && !sRing.frameStarted &&
-                REG_VCOUNT < 160)
-                delay = RING_IDLE_TURNAROUND;
-        }
-    }
-    if (delay)
-    {
-        REG_TM2CNT_H = 0;
-        REG_TM2CNT_L = 65536 - delay;
-        REG_TM2CNT_H = 0xC0;
-    }
-}
-
-static void RING_IRQ poll(void)
-{
-    u16 control = RING_CONTROL | (sRing.owner ? RING_INTERNAL : 0);
-    u16 ime = REG_IME;
-    REG_IME = 0;
-    if (sRing.inFlight || sRing.failed || (REG_TM2CNT_H & 0x80)) goto done;
-    if (sRing.owner && sRing.complete) goto done;
-    REG_SIOCNT = control;
-    RING_DATA = dequeue();
-    sRing.inFlight = TRUE;
-    REG_SIOCNT = control | RING_START;
-done:
-    REG_IME = ime;
+    if (!sRing.failed) ring_uartPumpTx();
 }
 
 static void RING_IRQ ring_timerHandler(void)
 {
-    REG_TM2CNT_H = 0;
-    poll();
+    ring_serialHandler();
+}
+
+static void poll(void)
+{
+    u16 ime = REG_IME;
+    REG_IME = 0;
+    if (!sRing.enabled || sRing.failed) goto done;
+    ring_serialHandler();
+    if (!sRing.failed && gSceneState.field14 - sRing.commitPacket >= 3u)
+    {
+        sRing.commitPacket = gSceneState.field14;
+        ring_serviceRetries();
+    }
+done:
+    REG_IME = ime;
 }
 
 static void waitForLinkInterrupt(void)
@@ -1157,13 +1129,15 @@ static void start(bool32 owner)
     u32 i;
     u8* bytes = (u8*)&sRing;
     u8* diagBytes = (u8*)&ring_diag;
-    CpuFill32(0, ring_audioTiming, sizeof(ring_audioTiming));
+    if (!sRing.enabled)
+        CpuFill32(0, ring_audioTiming, sizeof(ring_audioTiming));
     ring_audioDmaOverride = 0;
     ring_initCode();
     for (i = 0; i < sizeof(sRing); i++)
         bytes[i] = 0;
     for (i = 0; i < sizeof(ring_diag); i++)
         diagBytes[i] = 0;
+    sUartRxWord = 0;
     ring_diag.stage = RING_STAGE_DISCOVERY;
     irq_setHandler(IRQ_ID_SIO, ring_serialHandler);
     irq_setHandler(IRQ_ID_TIMER2, ring_timerHandler);
@@ -1172,9 +1146,14 @@ static void start(bool32 owner)
     sRing.owner = owner;
     sRing.id = owner ? 0 : RING_INVALID;
     sRing.startVideoFrame = gSceneState.field14;
+    sRing.commitPacket = gSceneState.field14;
     REG_RCNT = 0;
+    REG_SIOCNT = RING_UART_CONTROL;
+    while (!(REG_SIOCNT & RING_UART_RX_EMPTY))
+        (void)RING_UART_DATA;
     REG_TM2CNT_H = 0;
-    REG_TM2CNT_L = 0;
+    REG_TM2CNT_L = (u16)(65536u - RING_UART_POLL_CYCLES);
+    REG_TM2CNT_H = 0xC0;
     irq_updateMask(IRQ_UPDATE_MODE_OR, IRQ_MASK_SIO | IRQ_MASK_TIMER2 | IRQ_MASK_IME);
     if (owner)
         enqueue(packet(DISCOVER, 0, 0, 1));
@@ -1182,8 +1161,7 @@ static void start(bool32 owner)
 
 static inline __attribute__((always_inline)) void ring_waitStep(void)
 {
-    if (!sRing.inFlight && !(REG_TM2CNT_H & 0x80))
-        poll();
+    poll();
     ring_serviceAudio();
     if (gSceneState.field14 - sRing.startVideoFrame >= (sRing.frameStarted ? 30 : 180))
     {
@@ -1246,13 +1224,13 @@ bool32 ring_exchange(void)
     }
     sRing.frameStarted = FALSE;
     sRing.startVideoFrame = gSceneState.field14;
+    sRing.commitPacket = gSceneState.field14;
     if (sRing.count)
     {
         if (sRing.monitor) enqueue(packet(MAP_READY, 0, sRing.sequence, sRing.id));
         else enqueue(packet(READY, sRing.id, sRing.sequence, sRing.staged[sRing.id]));
     }
     REG_IME = 1;
-    /* Start the owner's clock train now: the loop below may exit at once. */
     poll();
     /* READY packets are immutable per round (a conflicting duplicate fails the
      * link) and COMMIT only copies this same staged vector. Once every racer's
@@ -1311,6 +1289,7 @@ static bool32 ring_exchangeWord(u16 localWord, u16* outWords)
     }
     sRing.frameStarted = FALSE;
     sRing.startVideoFrame = gSceneState.field14;
+    sRing.commitPacket = gSceneState.field14;
     if (sRing.count)
     {
         if (sRing.monitor) enqueue(packet(MAP_READY, 0, sRing.sequence, sRing.id));
@@ -1319,8 +1298,7 @@ static bool32 ring_exchangeWord(u16 localWord, u16* outWords)
     REG_IME = 1;
     do
     {
-        if (!sRing.inFlight && !(REG_TM2CNT_H & 0x80))
-            poll();
+        poll();
         ring_serviceAudio();
         if (gSceneState.field14 - sRing.startVideoFrame >= (sRing.frameStarted ? 30 : 180))
         {
@@ -3115,17 +3093,13 @@ bool32 ring_main(void)
             if (trigger & B_BUTTON) goto cancelled;
             if ((trigger & START_BUTTON) && sRing.id == RING_INVALID && !sRing.monitor)
             {
-                REG_SIOCNT = RING_CONTROL;
-                sRing.inFlight = FALSE;
                 sRing.owner = TRUE;
-                REG_TM2CNT_H = 0;
                 sRing.id = 0;
                 sRing.startVideoFrame = gSceneState.field14;
                 lastRetryFrame = gSceneState.field14;
-                sRing.lastShift = REG_TM2CNT_L;
                 enqueue(packet(DISCOVER, 0, 0, 1));
             }
-            if (sRing.owner && !sRing.queued && gSceneState.field14 - lastRetryFrame >= 30)
+            if (sRing.owner && !sRing.queued && gSceneState.field14 - lastRetryFrame >= 4)
             {
                 lastRetryFrame = gSceneState.field14;
                 if (!sRing.count) enqueue(packet(DISCOVER, 0, 0, 1));
@@ -3138,7 +3112,9 @@ bool32 ring_main(void)
                 gSceneState.field14 - lastMbProbeFrame >= 45)
             {
                 extern u32 ringSinglePak_probeAndBoot(void);
-                u32 booted = ringSinglePak_probeAndBoot();
+                u32 booted;
+                REG_TM2CNT_H = 0;
+                booted = ringSinglePak_probeAndBoot();
                 lastMbProbeFrame = gSceneState.field14;
                 start(FALSE);
                 if (booted)

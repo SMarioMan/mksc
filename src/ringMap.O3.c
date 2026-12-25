@@ -372,7 +372,11 @@ static void mapDisplayVblank(void)
     REG_BLDCNT = 0;
     REG_WININ = REG_WINOUT = 0x3F3F;
     REG_DISPCNT = 0x1441;
-    DmaCopy32(3, sMapCourseTiles, (void*)0x06004000, 65 * 64);
+    for (i = 0; i < 65 * 64; i += 512)
+    {
+        u32 chunk = (65 * 64 - i) < 512 ? (65 * 64 - i) : 512;
+        DmaCopy32(3, (const u8*)sMapCourseTiles + i, (void*)(0x06004000 + i), chunk);
+    }
     /* Native result rows reuse this palette as well as the overview tiles. */
     DmaCopy16(3, sMapCoursePalette, (void*)0x05000160, sizeof(sMapCoursePalette));
     /* VRAM byte writes duplicate onto both lanes, so construct paired
