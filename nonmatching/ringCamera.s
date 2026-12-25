@@ -155,7 +155,8 @@ ring_umul3232H32:
 .size ring_umul3232H32, .-ring_umul3232H32
 
 /* Run a VBlank graphics-publication callback in SYS mode with ONLY SIO (0x80)
- * and Timer 2 (0x20) IRQs enabled so slaves never miss link packets during DMA. */
+ * IRQ enabled so hardware 4-byte UART RX FIFO IRQs preempt DMA without idle
+ * Timer 2 ticks pushing VBlank publication past scanline 227. */
 .align 2
 .global ring_runWithSerialIrq
 .type ring_runWithSerialIrq, %function
@@ -165,7 +166,7 @@ ring_runWithSerialIrq:
     ldr r5, =0x04000200
     ldrh r3, [r5]
     push {r3, r4}
-    and r3, r3, #0xA0
+    and r3, r3, #0x80
     strh r3, [r5]
     msr cpsr_c, #0x1F
     push {r0, lr}

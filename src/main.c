@@ -153,7 +153,7 @@ static bool32 main_ringPublicationFits(u32 line)
         entry = (DmaQueueEntry*)entry->link.next;
     }
     line = REG_VCOUNT;
-    return line >= 160 && line < 217 && cycles < (217 - line) * 1232;
+    return line >= 160 && line < 215 && cycles < (215 - line) * 1232;
 }
 
 #ifdef MKSC_RING
@@ -185,9 +185,9 @@ bool32 main_tryPublishRingGraphics(void)
     {
         u16 savedIe = REG_IE;
         DmaStop(0);
-        /* Keep SIO and Timer 2 IRQs active while DMA/palette publication and
-         * vBlankFunc run so slaves never miss link packets during late publish. */
-        REG_IE = savedIe & (IRQ_MASK_SIO | IRQ_MASK_TIMER2);
+        /* Keep SIO IRQ active while DMA/palette publication runs so hardware
+         * 4-byte UART RX FIFO IRQs preempt DMA without idle Timer 2 ticks. */
+        REG_IE = savedIe & IRQ_MASK_SIO;
         REG_IME = ime;
         main_publishGraphics();
         ring_graphicsPublished();

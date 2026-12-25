@@ -33,7 +33,7 @@
 #define RING_UART_TX_FULL 0x0010u
 #define RING_UART_RX_EMPTY 0x0020u
 #define RING_UART_ERR 0x0040u
-#define RING_UART_POLL_CYCLES 3072u /* ~183 us: drains trailing 1-3 bytes from 4B RX FIFO */
+#define RING_UART_POLL_CYCLES 4096u /* ~244 us periodic flush: keeps 4B RX FIFO drained before DMA bursts */
 #define RING_INVALID 0xFF
 #define RING_IRQ __attribute__((section(".ring_irq")))
 
@@ -61,6 +61,7 @@ static volatile RingState sRing __attribute__((section(".ring_state")));
 static volatile u32 sUartRxWord __attribute__((section(".ring_state")));
 static void ring_finishOpenRound(void);
 static void poll(void);
+static void RING_IRQ ring_serialHandler(void);
 static bool32 results_main(void);
 bool32 race_main(void);
 bool32 ring_prepareMapGraphics(void);
@@ -356,6 +357,7 @@ extern bool32 sTickEpochStarted;
 void ring_newVideoFrame(void)
 {
     sVideoTick = gSceneState.field14 + 1;
+    if (sRing.enabled) ring_serialHandler();
 }
 
 void ring_queueGraphics(void)
