@@ -337,34 +337,63 @@ static void collideActiveActiveFast(const CollisionList* colList, u8* cpoiStartI
 }
 #endif
 
+#ifdef MKSC_RING
+typedef struct { s32 min, max; } RingXBound;
+
+/* 40-byte zero-waitstate ARM scanner for Battle Mode X-overlap rejection.
+ * Precondition: cur < end. Returns first hitting entry or end. */
+static const RingXBound* ring_scanXOverlapARM(const RingXBound* cur, const RingXBound* end, s32 minA, s32 maxA)
+    __attribute__((section(".ring_irq"), target("arm"), naked, noinline));
+static const RingXBound* ring_scanXOverlapARM(const RingXBound* cur, const RingXBound* end, s32 minA, s32 maxA)
+{
+    asm volatile(
+        "push {r4, r5}\n"
+        "1:\n"
+        "ldmia r0!, {r4, r5}\n"
+        "cmp r2, r5\n"
+        "cmple r4, r3\n"
+        "suble r0, r0, #8\n"
+        "ble 2f\n"
+        "cmp r0, r1\n"
+        "bne 1b\n"
+        "2:\n"
+        "pop {r4, r5}\n"
+        "bx lr\n"
+    );
+}
+#endif
+
 static void collideActiveActive(const CollisionList* colList)
 {
 #ifdef MKSC_RING
-    s32 aMin[24], aMax[24];
+    RingXBound aBounds[24];
     int count = colList->activeCount;
-    int i, j;
+    int i;
     for (i = 0; i < count; i++)
     {
         Actor* a = colList->activeList[i];
         s32 x = a->posX;
         s32 r = (s32)a->sizeX << 14;
-        aMin[i] = x - r;
-        aMax[i] = x + r;
+        aBounds[i].min = x - r;
+        aBounds[i].max = x + r;
     }
-    for (i = 0; i < colList->activeCount; i++)
+    for (i = 0; i < count; i++)
     {
         Actor* actorA = colList->activeList[i];
-        s32 minA = aMin[i];
-        s32 maxA = aMax[i];
-        for (j = i + 1; j < colList->activeCount; j++)
+        s32 minA = aBounds[i].min;
+        s32 maxA = aBounds[i].max;
+        const RingXBound* cur = &aBounds[i + 1];
+        const RingXBound* end = &aBounds[count];
+        while (cur < end)
         {
+            const RingXBound* hit = ring_scanXOverlapARM(cur, end, minA, maxA);
+            int j;
             Actor* actorB;
-            if (minA > aMax[j] || aMin[j] > maxA)
-                continue;
+            if (hit >= end)
+                break;
+            j = (int)(hit - aBounds);
             actorB = colList->activeList[j];
-            if (actorA == actorB)
-                continue;
-            if (collideAfterX(actorA, actorB))
+            if (actorA != actorB && collideAfterX(actorA, actorB))
             {
                 int k;
                 count = colList->activeCount;
@@ -373,12 +402,14 @@ static void collideActiveActive(const CollisionList* colList)
                     Actor* a = colList->activeList[k];
                     s32 x = a->posX;
                     s32 r = (s32)a->sizeX << 14;
-                    aMin[k] = x - r;
-                    aMax[k] = x + r;
+                    aBounds[k].min = x - r;
+                    aBounds[k].max = x + r;
                 }
-                minA = aMin[i];
-                maxA = aMax[i];
+                minA = aBounds[i].min;
+                maxA = aBounds[i].max;
+                end = &aBounds[count];
             }
+            cur = &aBounds[j + 1];
         }
     }
 #else
@@ -440,49 +471,55 @@ static void collideActivePassiveFast(const CollisionList* colList, u8* cpoiStart
 static void collideActivePassive(const CollisionList* colList)
 {
 #ifdef MKSC_RING
-    s32 pMin[64], pMax[64];
+    RingXBound pBounds[64];
     int pCount = colList->passiveCount;
+    int aCount = colList->activeCount;
     int i, j;
     for (j = 0; j < pCount; j++)
     {
         Actor* b = colList->passiveList[j];
         s32 x = b->posX;
         s32 r = (s32)b->sizeX << 14;
-        pMin[j] = x - r;
-        pMax[j] = x + r;
+        pBounds[j].min = x - r;
+        pBounds[j].max = x + r;
     }
-    for (i = 0; i < colList->activeCount; i++)
+    for (i = 0; i < aCount; i++)
     {
         Actor* actorA = colList->activeList[i];
         s32 ax = actorA->posX;
         s32 ar = (s32)actorA->sizeX << 14;
         s32 minA = ax - ar;
         s32 maxA = ax + ar;
-        for (j = 0; j < colList->passiveCount; j++)
+        const RingXBound* cur = &pBounds[0];
+        const RingXBound* end = &pBounds[pCount];
+        while (cur < end)
         {
+            const RingXBound* hit = ring_scanXOverlapARM(cur, end, minA, maxA);
             Actor* actorB;
-            if (minA > pMax[j] || pMin[j] > maxA)
-                continue;
+            if (hit >= end)
+                break;
+            j = (int)(hit - pBounds);
             actorB = colList->passiveList[j];
-            if (actorA == actorB)
-                continue;
-            if (collideAfterX(actorA, actorB))
+            if (actorA != actorB && collideAfterX(actorA, actorB))
             {
                 int k;
                 pCount = colList->passiveCount;
+                aCount = colList->activeCount;
                 for (k = 0; k < pCount; k++)
                 {
                     Actor* b = colList->passiveList[k];
                     s32 x = b->posX;
                     s32 r = (s32)b->sizeX << 14;
-                    pMin[k] = x - r;
-                    pMax[k] = x + r;
+                    pBounds[k].min = x - r;
+                    pBounds[k].max = x + r;
                 }
                 ax = actorA->posX;
                 ar = (s32)actorA->sizeX << 14;
                 minA = ax - ar;
                 maxA = ax + ar;
+                end = &pBounds[pCount];
             }
+            cur = &pBounds[j + 1];
         }
     }
 #else

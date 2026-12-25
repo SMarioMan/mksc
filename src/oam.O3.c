@@ -115,12 +115,10 @@ typedef struct
 static const u8 ring_sHalfW[3][4] = { { 4, 8, 16, 32 }, { 8, 16, 16, 32 }, { 4, 4, 8, 16 } };
 static const u8 ring_sHalfH[3][4] = { { 4, 8, 16, 32 }, { 4, 4, 8, 16 }, { 8, 16, 16, 32 } };
 
-static inline s32 ring_scaledCenterDelta(int v, int scale)
+static s32 __attribute__((noinline)) ring_scaledCenterDeltaNonZero(int v, int scale)
 {
     extern const u16 ring_sSpriteReciprocal[];
-    if (scale == 256)
-        return v;
-    if (!v || ((u32)(v + 1) <= 2u && scale > 256))
+    if ((u32)(v + 1) <= 2u && scale > 256)
         return 0;
     {
         s32 num = v << 8;
@@ -143,41 +141,44 @@ static bool32 ring_renderSingleScaledCell(OamCell* cell, BalloonOffsetCache* cac
     const u16* data = cell->cellData + 1;
     u32 attr0 = data[0], attr1 = data[1], attr2 = data[2];
     int offset = sBufferOffset, affine = sNextAffineId;
-    int x, y, flags, reused = 0, id = -1;
+    int x, y, flags, id = -1;
     int sx, sy;
-    s16 pa = cell->affinePa, pb = cell->affinePb, pc = cell->affinePc, pd = cell->affinePd;
     if (offset > 511) return -1;
-    if (attr1 & 0x1000) { pa = -pa; pb = -pb; cell->affinePa = pa; cell->affinePb = pb; }
-    if (attr1 & 0x2000) { pc = -pc; pd = -pd; cell->affinePc = pc; cell->affinePd = pd; }
-    if (((attr2 & 1023) - 0x3E8u) < 8u && (attr2 >> 12) < 8)
     {
-        int previous;
-        id = attr2 >> 12;
-        previous = ring_balloonAffineIndex[id];
-        if (previous < affine)
+        int reused = 0;
+        s16 pa = cell->affinePa, pb = cell->affinePb, pc = cell->affinePc, pd = cell->affinePd;
+        if (attr1 & 0x1000) { pa = -pa; pb = -pb; cell->affinePa = pa; cell->affinePb = pb; }
+        if (attr1 & 0x2000) { pc = -pc; pd = -pd; cell->affinePc = pc; cell->affinePd = pd; }
+        if (((attr2 & 1023) - 0x3E8u) < 8u && (attr2 >> 12) < 8)
         {
-            const u16* prevAff = &sBuffer[3 + (previous << 4)];
-            if (prevAff[0] == (u16)pa &&
-                prevAff[4] == (u16)pb &&
-                prevAff[8] == (u16)pc &&
-                prevAff[12] == (u16)pd)
+            int previous;
+            id = attr2 >> 12;
+            previous = ring_balloonAffineIndex[id];
+            if (previous < affine)
             {
-                affine = previous;
-                reused = 1;
+                const u16* prevAff = &sBuffer[3 + (previous << 4)];
+                if (prevAff[0] == (u16)pa &&
+                    prevAff[4] == (u16)pb &&
+                    prevAff[8] == (u16)pc &&
+                    prevAff[12] == (u16)pd)
+                {
+                    affine = previous;
+                    reused = 1;
+                }
             }
         }
-    }
-    if (!reused)
-    {
-        u16* aff;
-        if (affine > 31) return -1;
-        aff = &sBuffer[3 + (affine << 4)];
-        aff[0] = pa;
-        aff[4] = pb;
-        aff[8] = pc;
-        aff[12] = pd;
-        sNextAffineId = affine + 1;
-        if (id >= 0) ring_balloonAffineIndex[id] = affine;
+        if (!reused)
+        {
+            u16* aff;
+            if (affine > 31) return -1;
+            aff = &sBuffer[3 + (affine << 4)];
+            aff[0] = pa;
+            aff[4] = pb;
+            aff[8] = pc;
+            aff[12] = pd;
+            sNextAffineId = affine + 1;
+            if (id >= 0) ring_balloonAffineIndex[id] = affine;
+        }
     }
     sx = cell->scaleX;
     sy = cell->scaleY;
@@ -192,12 +193,10 @@ static bool32 ring_renderSingleScaledCell(OamCell* cell, BalloonOffsetCache* cac
         int halfWidth = ring_sHalfW[shape][size];
         int halfHeight = ring_sHalfH[shape][size];
         int ax = attr1 & 511, ay = attr0 & 255;
-        x = ax > 255 ? -(ax ^ 511) : ax;
-        y = (s8)ay;
-        x += halfWidth;
-        y += halfHeight;
-        x = ax + ring_scaledCenterDelta(x, sx) - x;
-        y = ay + ring_scaledCenterDelta(y, sy) - y;
+        int vx = (ax > 255 ? -(ax ^ 511) : ax) + halfWidth;
+        int vy = (s8)ay + halfHeight;
+        x = (vx && sx != 256) ? (ax + ring_scaledCenterDeltaNonZero(vx, sx) - vx) : ax;
+        y = (vy && sy != 256) ? (ay + ring_scaledCenterDeltaNonZero(vy, sy) - vy) : ay;
         if (flags == 0x300) { x -= halfWidth; y -= halfHeight; }
         if (cache && id >= 0)
         {
@@ -347,10 +346,64 @@ static inline __attribute__((always_inline)) bool32 ring_tryRenderCachedBalloon(
 
 static void __attribute__((noinline)) ring_renderAllCellsNoSub(void)
 {
+    extern u8 gRingMirrorMode;
     BalloonOffsetCache cache[8];
     OamCellListEntry* entry = sCellListHead;
     u32 i;
     for (i = 0; i < 8; i++) cache[i].scaleX = 0;
+    if (!gRingMirrorMode)
+    {
+        while (entry)
+        {
+            OamCell* cell = &entry->cell;
+            const u16* data = cell->cellData;
+            if (*(u32*)&cell->scaleX != 0x01000100u || *(u32*)&cell->affinePa != 0x00000100u)
+            {
+                if (data[0] == 1 && (data[1] >> 14) < 3)
+                {
+                    if (!ring_tryRenderCachedBalloon(cell, cache))
+                        ring_renderSingleScaledCell(cell, cache);
+                }
+                else
+                    oam_renderCell(cell);
+            }
+            else
+            {
+                int count = *data++, offset = sBufferOffset;
+                if (offset <= 511 && count > 0)
+                {
+                    int ox = cell->offsetX, oy = cell->offsetY;
+                    u16* dst = &sBuffer[offset];
+                    if (count == 1)
+                    {
+                        u32 attr0 = data[0], attr1 = data[1];
+                        u32 out0 = ((attr0 + oy) & 0xFF) | (attr0 & 0xFC00);
+                        u32 out1 = ((attr1 + ox) & 0x1FF) | (attr1 & 0xFE00);
+                        *(u32*)dst = out0 | (out1 << 16);
+                        dst[2] = data[2];
+                        sBufferOffset = offset + 4;
+                    }
+                    else
+                    {
+                        int avail = (512 - offset) >> 2;
+                        if (count > avail) count = avail;
+                        sBufferOffset = offset + (count << 2);
+                        while (count-- > 0)
+                        {
+                            u32 attr0 = *data++, attr1 = *data++;
+                            u32 out0 = ((attr0 + oy) & 0xFF) | (attr0 & 0xFC00);
+                            u32 out1 = ((attr1 + ox) & 0x1FF) | (attr1 & 0xFE00);
+                            *(u32*)dst = out0 | (out1 << 16);
+                            dst[2] = *data++;
+                            dst += 4;
+                        }
+                    }
+                }
+            }
+            entry = entry->next;
+        }
+        return;
+    }
     while (entry)
     {
         OamCell* cell = &entry->cell;
@@ -411,8 +464,10 @@ static void __attribute__((noinline)) ring_renderAllCellsNoSub(void)
 
 static void ring_renderAllCells(void)
 {
+    extern u8 gRingMirrorMode;
     BalloonOffsetCache cache[8];
     OamCellListEntry* entry = sCellListHead;
+    bool32 mirror;
     u32 i;
     if (ring_active()) ring_serviceRenderAudio();
     if (!gRingSubpixelEnabled)
@@ -420,13 +475,15 @@ static void ring_renderAllCells(void)
         ring_renderAllCellsNoSub();
         return;
     }
+    mirror = gRingMirrorMode != 0;
     for (i = 0; i < 8; i++) cache[i].scaleX = 0;
     while (entry)
     {
         OamCell* cell = &entry->cell;
         const u16* data = cell->cellData;
         int startOffset = sBufferOffset;
-        bool32 mirrorFlat = (*(u32*)&cell->scaleX == 0x01000100u &&
+        bool32 mirrorFlat = mirror &&
+                            (*(u32*)&cell->scaleX == 0x01000100u &&
                              *(u32*)&cell->affinePa == 0x0000FF00u &&
                              *(u32*)&cell->affinePc == 0x01000000u);
         bool32 scaled = (!mirrorFlat && (*(u32*)&cell->scaleX != 0x01000100u || *(u32*)&cell->affinePa != 0x00000100u));
@@ -710,9 +767,27 @@ bool32 oam_renderCell(OamCell* cell)
  * stack-local OamCell. Most Battle objects need no rotation and write directly
  * into their final stable-sort entry. Rotated/UI cells retain the general path. */
 static void oam_renderCellDataGeneral(const u16*, Vec2s16*, int, int, int, struc_6*) __attribute__((noinline));
+static void ring_queueWorldCellCold(OamCellListEntry* entry, const u16* data, Vec2s16* position, int scaleX, u32 count, u32 attr2)
+    __attribute__((noinline));
+static void ring_queueWorldCellCold(OamCellListEntry* entry, const u16* data, Vec2s16* position, int scaleX, u32 count, u32 attr2)
+{
+    extern u8 gRingMirrorMode;
+    if (gRingSubpixelEnabled)
+        entry->prev = (OamCellListEntry*)(u32)ring_lookupSubpixel(position);
+    if (gRingMirrorMode)
+    {
+        /* Keep floating rank digits (4bpp tile 0x132) and multiplayer
+         * P1-P8 labels (virtual tile 0x3E0..0x3E7, pal < 8) unflipped. */
+        u32 tile = attr2 & 0x3FF;
+        if (!(count == 1 &&
+              ((tile == 0x132 && !(data[1] & 0x2000)) ||
+               ((tile - 0x3E0) < 8 && (attr2 >> 12) < 8))))
+            *(u32*)&entry->cell.affinePa = (u16)(s16)-scaleX;
+    }
+}
+
 static void ring_queueWorldCell(const u16* data, Vec2s16* position, int scaleX, int scaleY, struc_6* priority)
     __attribute__((section(".ring_irq"), noinline));
-
 static void ring_queueWorldCell(const u16* data, Vec2s16* position, int scaleX, int scaleY, struc_6* priority)
 {
     extern u8 gRingMirrorMode;
@@ -727,8 +802,6 @@ static void ring_queueWorldCell(const u16* data, Vec2s16* position, int scaleX, 
     else
         return;
     entry->next = 0;
-    if (gRingSubpixelEnabled)
-        entry->prev = (OamCellListEntry*)(u32)ring_lookupSubpixel(position);
     if (index) sCellListTail->next = entry;
     else sCellListHead = entry;
     sCellListTail = entry;
@@ -745,23 +818,12 @@ static void ring_queueWorldCell(const u16* data, Vec2s16* position, int scaleX, 
         cell->attr01Bits = cell->attr2Bits = 0;
         cell->attr01Mask = cell->attr2Mask = -1;
     }
-    {
-        s16 pa = (s16)scaleX;
-        if (gRingMirrorMode)
-        {
-            /* Keep floating rank digits (4bpp tile 0x132) and multiplayer
-             * P1-P8 labels (virtual tile 0x3E0..0x3E7, pal < 8) unflipped. */
-            u32 tile = attr2 & 0x3FF;
-            if (!(count == 1 &&
-                  ((tile == 0x132 && !(data[1] & 0x2000)) ||
-                   ((tile - 0x3E0) < 8 && (attr2 >> 12) < 8))))
-                pa = (s16)-scaleX;
-        }
-        *(u32*)&cell->affinePa = (u16)pa;
-    }
+    *(u32*)&cell->affinePa = (u16)(s16)scaleX;
     *(u32*)&cell->affinePc = (u32)(u16)scaleY << 16;
     *(u32*)&cell->scaleX = (u16)scaleX | ((u32)(u16)scaleY << 16);
     sCellListEntryCount = index + 1;
+    if (gRingSubpixelEnabled || gRingMirrorMode)
+        ring_queueWorldCellCold(entry, data, position, scaleX, count, attr2);
 }
 
 /* AAPCS: r0=data, r1=px, r2=py, r3=dst, [sp+0]=count (must be > 0). */
@@ -808,12 +870,36 @@ static void __attribute__((noinline)) ring_renderFlatCell(const u16* data, Vec2s
     int count = *data++;
     if (offset > 511 || count <= 0)
         return;
+    if (count == 1)
+    {
+        u32 a0 = data[0];
+        u32 a1 = data[1];
+        u32 out0 = (a0 & 0xFC00u) | ((a0 + (u32)position->y) & 0xFFu);
+        u32 out1 = (a1 & 0xFE00u) | ((a1 + (u32)position->x) & 0x1FFu);
+        u16* dst = &sBuffer[offset];
+        *(u32*)dst = out0 | (out1 << 16);
+        dst[2] = data[2];
+        sBufferOffset = offset + 4;
+        return;
+    }
     {
         int avail = (512 - offset) >> 2;
         if (count > avail) count = avail;
         sBufferOffset = offset + (count << 2);
         ring_renderFlatCellLoop(data, position->x, position->y, &sBuffer[offset], count);
     }
+}
+
+void oam_emitMinimapDot(int x, int y, u16 attr2)
+{
+    int offset = sBufferOffset;
+    u16* dst;
+    if (offset > 511)
+        return;
+    dst = &sBuffer[offset];
+    *(u32*)dst = ((u32)y & 0xFFu) | (((u32)x & 0x1FFu) << 16);
+    dst[2] = attr2;
+    sBufferOffset = offset + 4;
 }
 
 void oam_renderCellData(const u16* data, Vec2s16* position, int scaleX, int scaleY, int rotation, struc_6* priority)
@@ -1211,12 +1297,12 @@ void oam_dmaCopyToHw(void)
     {
 #ifdef MKSC_RING
         u32 offset;
-        for (offset = 0; offset < sizeof(sBuffer); offset += 256)
-            DmaCopy32(0, (const u8*)sBuffer + offset, (u8*)OAM + offset, 256);
+        for (offset = 0; offset < sizeof(sBuffer); offset += 512)
+            DmaCopy32(0, (const u8*)sBuffer + offset, (u8*)OAM + offset, 512);
         if (gRingSubpixelEnabled)
         {
-            for (offset = 0; offset < sizeof(sSubpixelBuffer); offset += 256)
-                DmaCopy32(0, (const u8*)sSubpixelBuffer + offset, (u8*)0x04FFF800 + offset, 256);
+            for (offset = 0; offset < sizeof(sSubpixelBuffer); offset += 512)
+                DmaCopy32(0, (const u8*)sSubpixelBuffer + offset, (u8*)0x04FFF800 + offset, 512);
             sSubpixelWasActive = 1;
         }
         else if (sSubpixelWasActive)

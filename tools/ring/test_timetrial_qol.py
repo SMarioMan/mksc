@@ -70,7 +70,36 @@ def main():
     assert restarts == 1, f'Expected gRingTtQuickRestartCount==1 after L+R+SELECT, got {restarts}'
     print(f'PASS Time Trial Quick-Restart: gRingTtQuickRestartCount={restarts}')
 
-    # 2. Quick Run SELECT Random/Shuffle Track Selection
+    # 2. Verify TT QUICK RESET: OFF (Options row 14) disables L+R+SELECT restart
+    ev_off = []
+    press(ev_off, 0, 420, START, 8)
+    press(ev_off, 0, 500, START, 8)
+    press(ev_off, 0, 570, DOWN, 6)
+    press(ev_off, 0, 590, DOWN, 6)
+    press(ev_off, 0, 610, DOWN, 6)
+    press(ev_off, 0, 640, A, 6)       # Enter Options
+    for idx in range(14):
+        press(ev_off, 0, 720 + idx * 14, DOWN, 6)
+    press(ev_off, 0, 925, RIGHT, 6)   # Row 14 (TT QUICK RESET): ON -> OFF
+    press(ev_off, 0, 950, B, 6)       # Exit & save
+    press(ev_off, 0, 1130, START, 8)
+    press(ev_off, 0, 1210, START, 8)
+    press(ev_off, 0, 1310, A, 8)      # Single Player
+    press(ev_off, 0, 1560, DOWN, 8)   # Time Trial
+    press(ev_off, 0, 1610, A, 8)
+    press(ev_off, 0, 1780, A, 8)      # Time Trial submenu
+    press(ev_off, 0, 1940, A, 8)      # Mario
+    press(ev_off, 0, 2060, A, 8)      # OK
+    press(ev_off, 0, 2320, A, 8)      # Mushroom Cup
+    press(ev_off, 0, 2440, A, 8)      # Peach Circuit
+    press(ev_off, 0, 2560, A, 8)      # OK
+    press(ev_off, 0, 2680, A, 8)      # Confirm -> race
+    press(ev_off, 0, 3340, L | R | SELECT, 10)  # Must be ignored!
+    d_off = run_dump(a.runner, a.bios, a.rom, 3420, ev_off, syms['gRingTtQuickRestartCount'], 1)
+    assert (d_off[0][0] & 0xFF) == 0, f'TT QUICK RESET=OFF still restarted! count={d_off[0][0] & 0xFF}'
+    print('PASS Time Trial Quick-Restart OFF option: L+R+SELECT ignored')
+
+    # 3. Quick Run SELECT Random/Shuffle Track Selection
     ev_qr = []
     press(ev_qr, 0, 420, START, 8)
     press(ev_qr, 0, 540, START, 8) # Title -> menu

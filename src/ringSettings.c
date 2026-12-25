@@ -3,6 +3,7 @@
 #include "gba/gba.h"
 #include "gba/m4a_internal.h"
 #include "save.h"
+#include "ringColor.h"
 #include "ringSettings.h"
 #include "ringCourseOffsets.inc"
 
@@ -26,15 +27,113 @@ extern const RestoredBankPair gRestoredBankRemap[];
 extern const u32 gRestoredBankRemapCount;
 #endif
 
+/* Build-time default overrides (every option defaults to Definitive Edition
+ * values and may be overridden at build time via MKSC_RING_DEFAULT_* macros). */
+#ifndef MKSC_RING_DEFAULT_UNLOCK_ALL
+#ifdef MKSC_UNLOCK_ALL
+#define MKSC_RING_DEFAULT_UNLOCK_ALL 1
+#else
+#define MKSC_RING_DEFAULT_UNLOCK_ALL 0
+#endif
+#endif
+
+#ifndef MKSC_RING_DEFAULT_SHARED_AUDIO
+#ifdef MKSC_RING_MUSIC_SHARED
+#define MKSC_RING_DEFAULT_SHARED_AUDIO 1
+#else
+#define MKSC_RING_DEFAULT_SHARED_AUDIO 0
+#endif
+#endif
+
+#ifndef MKSC_RING_DEFAULT_RESTORED_AUDIO
+#ifdef MKSC_RING_MUSIC_RESTORE
+#define MKSC_RING_DEFAULT_RESTORED_AUDIO 1
+#else
+#define MKSC_RING_DEFAULT_RESTORED_AUDIO 0
+#endif
+#endif
+
+#ifndef MKSC_RING_DEFAULT_STEREO
+#define MKSC_RING_DEFAULT_STEREO 1
+#endif
+
+#ifndef MKSC_RING_DEFAULT_JP_SUNSET
+#ifdef MKSC_RING_JAPANESE_SUNSET
+#define MKSC_RING_DEFAULT_JP_SUNSET 1
+#else
+#define MKSC_RING_DEFAULT_JP_SUNSET 1
+#endif
+#endif
+
+#ifndef MKSC_RING_DEFAULT_JP_BC2
+#ifdef MKSC_RING_JP_BC2
+#define MKSC_RING_DEFAULT_JP_BC2 1
+#else
+#define MKSC_RING_DEFAULT_JP_BC2 0
+#endif
+#endif
+
+#ifndef MKSC_RING_DEFAULT_TT_SPLITS
+#define MKSC_RING_DEFAULT_TT_SPLITS 1
+#endif
+
+#ifndef MKSC_RING_DEFAULT_DIRECTOR_AUDIO
+#define MKSC_RING_DEFAULT_DIRECTOR_AUDIO 0
+#endif
+
+#ifndef MKSC_RING_DEFAULT_RING_BOOT
+#ifdef MKSC_RING_BOOT
+#define MKSC_RING_DEFAULT_RING_BOOT MKSC_RING_BOOT
+#else
+#define MKSC_RING_DEFAULT_RING_BOOT 0
+#endif
+#endif
+
+#ifndef MKSC_RING_DEFAULT_BALLOON_COLORS
+#define MKSC_RING_DEFAULT_BALLOON_COLORS 1
+#endif
+
+#ifndef MKSC_RING_DEFAULT_PLAYER_MARKERS
+#define MKSC_RING_DEFAULT_PLAYER_MARKERS 1
+#endif
+
+#ifndef MKSC_RING_DEFAULT_MINIMAP_COLORS
+#define MKSC_RING_DEFAULT_MINIMAP_COLORS 1
+#endif
+
+#ifndef MKSC_RING_DEFAULT_MODERN_SCORING
+#define MKSC_RING_DEFAULT_MODERN_SCORING 1
+#endif
+
+#ifndef MKSC_RING_DEFAULT_TT_QUICK_RESET
+#define MKSC_RING_DEFAULT_TT_QUICK_RESET 1
+#endif
+
+#ifndef MKSC_RING_DEFAULT_BATTLE_CPU_FILL
+#define MKSC_RING_DEFAULT_BATTLE_CPU_FILL RING_BATTLE_CPU_OFF
+#endif
+
+#ifndef MKSC_RING_DEFAULT_SPRITE_LOD
+#define MKSC_RING_DEFAULT_SPRITE_LOD RING_SPRITE_LOD_AUTO
+#endif
+
+#ifndef MKSC_RING_DEFAULT_COLOR_PROFILE
+#define MKSC_RING_DEFAULT_COLOR_PROFILE RING_COLOR_OPT_AUTO
+#endif
+
 /* Active multiplayer host-authoritative overrides (RAM only; never saved). */
 static u8 sHostActive;
 static u8 sHostSharedAudio;
 static u8 sHostJpBc2;
 static u8 sHostBattleCpuFill;
+static u8 sHostModernScoring;
 static RingSettings* sCachedSettings;
 u8 gRingStereoEnabled;
 u8 gRingForceFullResSprites;
 u8 gRingSubpixelEnabled;
+u8 gRingBalloonColors;
+u8 gRingPlayerMarkers;
+u8 gRingMinimapColors;
 
 static inline RingSettings* settingsPtr(void)
 {
@@ -43,20 +142,58 @@ static inline RingSettings* settingsPtr(void)
     return sCachedSettings;
 }
 
+static void syncRuntimeMirrors(u16 flags)
+{
+    gRingStereoEnabled = (u8)((flags & RING_OPT_STEREO_PANNING) != 0);
+    gRingBalloonColors = (u8)((flags & RING_OPT_BALLOON_COLORS) != 0);
+    gRingPlayerMarkers = (u8)((flags & RING_OPT_PLAYER_MARKERS) != 0);
+    gRingMinimapColors = (u8)((flags & RING_OPT_MINIMAP_COLORS) != 0);
+}
+
 static u16 defaultFlags(void)
 {
-    u16 flags = RING_OPT_STEREO_PANNING | RING_OPT_TT_LAP_DELTAS;
-#ifdef MKSC_UNLOCK_ALL
+    u16 flags = 0;
+#if MKSC_RING_DEFAULT_UNLOCK_ALL
     flags |= RING_OPT_UNLOCK_ALL;
 #endif
-#ifdef MKSC_RING_MUSIC_SHARED
+#if MKSC_RING_DEFAULT_SHARED_AUDIO
     flags |= RING_OPT_SHARED_AUDIO;
 #endif
-#ifdef MKSC_RING_MUSIC_RESTORE
+#if MKSC_RING_DEFAULT_RESTORED_AUDIO && defined(MKSC_RING_MUSIC_RESTORE)
     flags |= RING_OPT_RESTORED_AUDIO;
 #endif
-#ifdef MKSC_RING_JAPANESE_SUNSET
+#if MKSC_RING_DEFAULT_STEREO
+    flags |= RING_OPT_STEREO_PANNING;
+#endif
+#if MKSC_RING_DEFAULT_JP_SUNSET
     flags |= RING_OPT_JP_SUNSET;
+#endif
+#if MKSC_RING_DEFAULT_JP_BC2 && defined(MKSC_RING_JP_BC2)
+    flags |= RING_OPT_JP_BC2;
+#endif
+#if MKSC_RING_DEFAULT_TT_SPLITS
+    flags |= RING_OPT_TT_LAP_DELTAS;
+#endif
+#if MKSC_RING_DEFAULT_DIRECTOR_AUDIO
+    flags |= RING_OPT_DIRECTOR_AUDIO;
+#endif
+#if MKSC_RING_DEFAULT_RING_BOOT
+    flags |= RING_OPT_RING_BOOT;
+#endif
+#if MKSC_RING_DEFAULT_BALLOON_COLORS
+    flags |= RING_OPT_BALLOON_COLORS;
+#endif
+#if MKSC_RING_DEFAULT_PLAYER_MARKERS
+    flags |= RING_OPT_PLAYER_MARKERS;
+#endif
+#if MKSC_RING_DEFAULT_MINIMAP_COLORS
+    flags |= RING_OPT_MINIMAP_COLORS;
+#endif
+#if MKSC_RING_DEFAULT_MODERN_SCORING
+    flags |= RING_OPT_MODERN_SCORING;
+#endif
+#if MKSC_RING_DEFAULT_TT_QUICK_RESET
+    flags |= RING_OPT_TT_QUICK_RESET;
 #endif
     return flags;
 }
@@ -67,17 +204,18 @@ void ringSettings_ensureInit(void)
     int i;
     if (s->magic == RING_SETTINGS_MAGIC && s->version == RING_SETTINGS_VERSION)
     {
-        gRingStereoEnabled = (u8)((s->flags & RING_OPT_STEREO_PANNING) != 0);
+        syncRuntimeMirrors(s->flags);
         return;
     }
     s->magic = RING_SETTINGS_MAGIC;
     s->version = RING_SETTINGS_VERSION;
-    s->battleCpuFill = RING_BATTLE_CPU_OFF;
+    s->battleCpuFill = (u8)MKSC_RING_DEFAULT_BATTLE_CPU_FILL;
     s->flags = defaultFlags();
-    s->spriteLod = RING_SPRITE_LOD_AUTO;
-    for (i = 0; i < 7; i++)
+    s->spriteLod = (u8)MKSC_RING_DEFAULT_SPRITE_LOD;
+    s->colorProfile = (u8)MKSC_RING_DEFAULT_COLOR_PROFILE;
+    for (i = 0; i < 6; i++)
         s->reserved[i] = 0;
-    gRingStereoEnabled = (u8)((s->flags & RING_OPT_STEREO_PANNING) != 0);
+    syncRuntimeMirrors(s->flags);
 }
 
 void ringSettings_save(void)
@@ -108,8 +246,7 @@ void ringSettings_setFlag(u16 bit, bool32 enabled)
         s->flags |= bit;
     else
         s->flags &= (u16)~bit;
-    if (bit == RING_OPT_STEREO_PANNING)
-        gRingStereoEnabled = enabled ? 1 : 0;
+    syncRuntimeMirrors(s->flags);
 }
 
 u8 ringSettings_getBattleCpuFill(void)
@@ -158,6 +295,28 @@ void ringSettings_refreshSpriteLod(void)
         gRingForceFullResSprites = 0;
     else
         gRingForceFullResSprites = hiRes;
+}
+
+u8 ringSettings_getColorProfile(void)
+{
+    u8 mode;
+    ringSettings_ensureInit();
+    mode = settingsPtr()->colorProfile;
+    return mode <= RING_COLOR_OPT_GBP ? mode : RING_COLOR_OPT_AUTO;
+}
+
+void ringSettings_setColorProfile(u8 mode)
+{
+    ringSettings_ensureInit();
+    if (mode > RING_COLOR_OPT_GBP)
+        mode = RING_COLOR_OPT_AUTO;
+    settingsPtr()->colorProfile = mode;
+    ring_setColorProfile(mode);
+}
+
+void ringSettings_applyColorProfile(void)
+{
+    ring_setColorProfile(ringSettings_getColorProfile());
 }
 
 /* Effective runtime getters */
@@ -209,9 +368,41 @@ bool32 ringSettings_ttLapDeltas(void)
     return ringSettings_getFlag(RING_OPT_TT_LAP_DELTAS);
 }
 
+bool32 ringSettings_ttQuickReset(void)
+{
+    return ringSettings_getFlag(RING_OPT_TT_QUICK_RESET);
+}
+
 bool32 ringSettings_directorAudio(void)
 {
     return ringSettings_getFlag(RING_OPT_DIRECTOR_AUDIO);
+}
+
+bool32 ringSettings_ringBoot(void)
+{
+    return ringSettings_getFlag(RING_OPT_RING_BOOT);
+}
+
+bool32 ringSettings_balloonColors(void)
+{
+    return ringSettings_getFlag(RING_OPT_BALLOON_COLORS);
+}
+
+bool32 ringSettings_playerMarkers(void)
+{
+    return ringSettings_getFlag(RING_OPT_PLAYER_MARKERS);
+}
+
+bool32 ringSettings_minimapColors(void)
+{
+    return ringSettings_getFlag(RING_OPT_MINIMAP_COLORS);
+}
+
+bool32 ringSettings_activeModernScoring(void)
+{
+    if (sHostActive)
+        return sHostModernScoring != 0;
+    return ringSettings_getFlag(RING_OPT_MODERN_SCORING);
 }
 
 u8 ringSettings_activeBattleCpuFill(void)
@@ -221,7 +412,7 @@ u8 ringSettings_activeBattleCpuFill(void)
     return ringSettings_getBattleCpuFill();
 }
 
-/* Host-authoritative multiplayer sync (4 bits packed into ring_syncUnlocks) */
+/* Host-authoritative multiplayer sync (5 bits packed into ring_syncUnlocks) */
 
 u16 ringSettings_packHostWord(void)
 {
@@ -234,6 +425,8 @@ u16 ringSettings_packHostWord(void)
         bits |= 1u << 1;
 #endif
     bits |= (u16)((ringSettings_getBattleCpuFill() & 3u) << 2);
+    if (ringSettings_getFlag(RING_OPT_MODERN_SCORING))
+        bits |= 1u << 4;
     return bits;
 }
 
@@ -245,6 +438,7 @@ void ringSettings_applyHostWord(u16 hostBits)
     sHostSharedAudio = (u8)(hostBits & 1u);
     sHostJpBc2 = (u8)((hostBits >> 1) & 1u);
     sHostBattleCpuFill = fill;
+    sHostModernScoring = (u8)((hostBits >> 4) & 1u);
     sHostActive = 1;
 }
 

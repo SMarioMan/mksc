@@ -59,9 +59,10 @@ def apply_bps(source, patch):
 
 
 def restore(source, restored):
-    base, end, first, tail = 0x258000, 0x308000, 0x2FD014, 0x400000
-    # Keep every original arena. Append the four restored course records and
-    # their new tile/palette streams, eliminating the patch's unused ROM gap.
+    base, end, first, tail = 0x258000, 0x302E78, 0x2FD014, 0x400000
+    # Keep every original arena (trimming dead 0x302E78..0x308000 0xFF pad).
+    # Append the four restored course records and their new tile/palette
+    # streams, eliminating the patch's unused ROM gap.
     courses = bytearray(source[base:end])
     courses += restored[first:end]
     courses += restored[tail:]

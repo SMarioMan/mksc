@@ -38,15 +38,21 @@ SYMBOL_FILE := symbols.txt
 COMPARE_TARGET := compare
 
 ifeq ($(RING),1)
+RING_MUSIC ?= normal
+RING_SUNSET_ART ?= japanese
+RING_JP_BC2 ?= 1
+RING_MUSIC_RESTORE ?= 1
 ifneq ($(filter-out normal shared,$(RING_MUSIC)),)
 $(error RING_MUSIC must be normal or shared)
 endif
-ifneq ($(filter-out original japanese,$(RING_SUNSET_ART)),)
-$(error RING_SUNSET_ART must be original or japanese)
+ifneq ($(filter-out original japanese us jp,$(RING_SUNSET_ART)),)
+$(error RING_SUNSET_ART must be original/us or japanese/jp)
 endif
-ifeq ($(RING_SUNSET_ART),japanese)
-CPPFLAGS += -DMKSC_RING_JAPANESE_SUNSET=1
+ifneq ($(filter japanese jp,$(RING_SUNSET_ART)),)
+CPPFLAGS += -DMKSC_RING_JAPANESE_SUNSET=1 -DMKSC_RING_DEFAULT_JP_SUNSET=1
 ASFLAGS += --defsym MKSC_RING_JAPANESE_SUNSET=1
+else
+CPPFLAGS += -DMKSC_RING_DEFAULT_JP_SUNSET=0
 endif
 ifeq ($(RING_JP_BC2),1)
 CPPFLAGS += -DMKSC_RING_JP_BC2=1
@@ -74,9 +80,9 @@ OBJ_DIR := build-ring
 CPPFLAGS += -DMKSC_RING=1 -DMKSC_RING_BOOT=$(or $(RING_BOOT),0) -I$(OBJ_DIR)
 ifeq ($(RING_MUSIC),shared)
 CPPFLAGS += -DMKSC_RING_MUSIC_SHARED=1
-ASFLAGS += --defsym MKSC_RING_AUDIO_AHEAD=2
-else
-ASFLAGS += --defsym MKSC_RING_AUDIO_AHEAD=3
+endif
+ifneq ($(RING_DEFAULTS),)
+CPPFLAGS += $(RING_DEFAULTS)
 endif
 ASFLAGS += --defsym MKSC_RING=1
 LD_SCRIPT := build-ring/ld_script.ld
@@ -234,6 +240,12 @@ $(OBJ_DIR)/retro-battle.stamp: baserom.gba tools/ring/restore_battle_assets.py t
 $(OBJ_DIR)/data/courseData.o: $(OBJ_DIR)/retro-battle.stamp
 	$(BIN2S) -H $(@).h $(OBJ_DIR)/courseData.bin | $(AS) -o $(@)
 
+$(OBJ_DIR)/mbChild.bin: data/mbChild.bin tools/ring/compress_mbchild.py
+	python3 tools/ring/compress_mbchild.py --input $< --output $@
+
+$(OBJ_DIR)/data/mbChild.o: $(OBJ_DIR)/mbChild.bin
+	$(BIN2S) -H $(@).h $< | $(AS) -o $(@)
+
 $(OBJ_DIR)/asm/ringBattleData.o: $(OBJ_DIR)/retro-battle.stamp
 $(C_BUILDDIR)/ringSettings.o: $(OBJ_DIR)/retro-battle.stamp
 endif
@@ -256,9 +268,9 @@ $(ROM): $(ELF)
 
 ifeq ($(RING_MUSIC_RESTORE),1)
 ifeq ($(RING),1)
-$(OBJ_DIR)/restored-banks.s: data/restored-audio/manifest.json tools/ring/generate_dual_audio.py
-	python3 tools/ring/generate_dual_audio.py --input-dir data/restored-audio --output $@
-$(OBJ_DIR)/asm/ringRestoredAudio.o: data/restored-audio/samples.bin $(OBJ_DIR)/restored-banks.s
+$(OBJ_DIR)/restored-banks.s $(OBJ_DIR)/restored-samples.bin: data/restored-audio/manifest.json data/restored-audio/samples.bin tools/ring/generate_dual_audio.py
+	python3 tools/ring/generate_dual_audio.py --input-dir data/restored-audio --output $(OBJ_DIR)/restored-banks.s --samples-output $(OBJ_DIR)/restored-samples.bin --map-output $(OBJ_DIR)/restored-samples-map.json
+$(OBJ_DIR)/asm/ringRestoredAudio.o: $(OBJ_DIR)/restored-samples.bin $(OBJ_DIR)/restored-banks.s
 endif
 endif
 

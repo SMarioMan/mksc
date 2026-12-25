@@ -207,13 +207,21 @@ def save_options_mode(runner, bios, rom, sav_path, toggle_audio, toggle_stereo):
     press(ev, 0, 590, DOWN)
     press(ev, 0, 610, DOWN)
     press(ev, 0, 640, A)
+    # Row 4: AUDIO QUALITY, Row 5: STEREO
+    f = 730
+    for _ in range(4):
+        press(ev, 0, f, DOWN)
+        f += 18
     if toggle_audio:
-        press(ev, 0, 730, RIGHT)
+        press(ev, 0, f, RIGHT)
+        f += 20
     if toggle_stereo:
-        press(ev, 0, 755, DOWN)
-        press(ev, 0, 775, RIGHT)
-    press(ev, 0, 810, B)
-    run_emu(runner, bios, rom, 920, ev, save_file=sav_path)
+        press(ev, 0, f, DOWN)
+        f += 18
+        press(ev, 0, f, RIGHT)
+        f += 20
+    press(ev, 0, f + 20, B)
+    run_emu(runner, bios, rom, f + 130, ev, save_file=sav_path)
 
 
 def main():
@@ -389,9 +397,10 @@ def main():
     assert intro_stereo['exact_stereo_pct'] == 100.0 and intro_stereo['max_abs_diff'] == 0, intro_stereo
 
     # 3. Stock mode (mono) must match stock MKSC identically on Title Screen music too.
-    #    Allow +/-1 WAV sample (0.015 ms) for 65536/10512 Hz hold phase from differing boot times.
+    #    DirectSound PCM is bit-exact; allow <=0.5% for ~1-scanline (~0.1 ms) main-loop
+    #    VCOUNT differences when m4aSoundMain writes GB PSG note-on registers (NR14/NR24/NR44).
     assert report['stereo_width_title']['def_stock_mono']['lr_rms'] == 0.0, 'Mono mode leaked stereo!'
-    assert cmp_mono['correlation'] >= 0.995 and cmp_mono['exact_pm1_pct'] >= 99.9, (
+    assert cmp_mono['correlation'] >= 0.999 and cmp_mono['exact_pm1_pct'] >= 99.5, (
         f'FAIL: Title music deviates from stock (check reverb / linear interp): {cmp_mono}')
     assert abs(cmp_mono['loudness_delta_db']) <= 0.05, f'Loudness mismatch: {cmp_mono}'
     # Negative control: Restored 21 kHz mode must be clearly distinct.

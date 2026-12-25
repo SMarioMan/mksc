@@ -80,9 +80,6 @@ void AgbMain(void)
     irq_enableIme();
 #ifdef MKSC_RING
     ring_detectHardwareColorProfile();
-#endif
-#if defined(MKSC_RING) && MKSC_RING_BOOT
-    sceneState->sceneMainFunc = ring_main;
 #else
     sceneState->sceneMainFunc = title_main;
 #endif
@@ -92,6 +89,9 @@ void AgbMain(void)
 #ifdef MKSC_RING
     ringSettings_ensureInit();
     ringSettings_applyAudioMode();
+    ringSettings_applyColorProfile();
+    sceneState->sceneMainFunc = (ringSettings_ringBoot() && (REG_KEYINPUT & B_BUTTON))
+        ? ring_main : title_main;
 #endif
     sub_80436F8();
     sub_8001B30();

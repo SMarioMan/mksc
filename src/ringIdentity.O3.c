@@ -21,6 +21,9 @@ static int identityIndex(u32 attr2)
 
 u16 ring_identityBackupHud[8][64];
 u16 ring_identityBackupDots[8][32];
+u16 ring_identityTiles[32];
+u16 ring_identityOldTiles[32];
+u32 ring_identityResident[16];
 
 static inline unsigned identityTileCount(unsigned index)
 {
@@ -270,16 +273,17 @@ static void unpatchIdentityList(u16* oam, const u8* list, unsigned count)
 }
 
 /* Register-tight Thumb scanner for the stable-frame identity pass.
- * Keeps safeLimit, tiles, 0x3E0, 0x2000, patchedCount, patchedIdx and object
- * in registers with zero ROM literal loads inside the loop.
- * AAPCS: r0=oam, r1=start, r2=objects, r3=safeLimit,
+ * Runs from zero-waitstate IWRAM (.ring_irq) with exact size-aware bounds
+ * against firstTile (r3) so non-overlapping native 4bpp sprites never exit
+ * to checkNativeTileCollision.
+ * AAPCS: r0=oam, r1=start, r2=objects, r3=firstTile,
  *        [sp+0]=tiles, [sp+4]=patchedIdx, [sp+8]=patchedCount.
  * Returns:
  *   0  = finished all objects cleanly
  *  >0  = (object + 1) needing checkNativeTileCollision
  *  -1  = patchedIdx full (48), caller must unpatch and run slow path */
-static int __attribute__((naked, noinline)) ring_scanAndPatchIdentityThumb(
-    u16* oam, unsigned start, unsigned objects, u32 safeLimit,
+static int __attribute__((section(".ring_irq"), naked, noinline)) ring_scanAndPatchIdentityThumb(
+    u16* oam, unsigned start, unsigned objects, u32 firstTile,
     const u16* tiles, u8* patchedIdx, unsigned* patchedCount)
 {
     asm volatile(
@@ -325,7 +329,24 @@ static int __attribute__((naked, noinline)) ring_scanAndPatchIdentityThumb(
         "tst r4, r7\n"
         "bne 5f\n"                 /* native 8bpp -> check */
         "cmp r6, r3\n"
-        "bls 4f\n"                 /* tile <= safeLimit -> skip */
+        "bhs 5f\n"                 /* tile >= firstTile -> check */
+        "subs r7, r3, r6\n"        /* diff = firstTile - tile (> 0) */
+        "cmp r7, #64\n"
+        "bhs 4f\n"                 /* diff >= 64 -> safe even for 64x64 */
+        "ldrh r5, [r0, #2]\n"      /* attr1 */
+        "lsrs r5, r5, #14\n"       /* size = 0..3 */
+        "cmp r5, #3\n"
+        "beq 5f\n"                 /* 64x64 with diff < 64 -> check */
+        "cmp r7, #16\n"
+        "bhs 4f\n"                 /* diff >= 16 and size <= 2 -> safe */
+        "cmp r5, #2\n"
+        "beq 5f\n"                 /* 32x32 with diff < 16 -> check */
+        "cmp r7, #4\n"
+        "bhs 4f\n"                 /* diff >= 4 and size <= 1 -> safe */
+        "cmp r5, #1\n"
+        "beq 5f\n"                 /* 16x16 with diff < 4 -> check */
+        "cmp r7, #2\n"
+        "bhs 4f\n"                 /* diff >= 2 and size == 0 -> safe */
         "5:\n"
         "mov r0, r12\n"
         "adds r0, r0, #1\n"        /* return object + 1 */
@@ -339,7 +360,7 @@ static int __attribute__((naked, noinline)) ring_scanAndPatchIdentityThumb(
         "cmp r7, #7\n"
         "bhi 4f\n"
         "mov r7, r10\n"
-        "cmp r7, #47\n"
+        "cmp r7, #63\n"
         "bhi 6f\n"                 /* overflow */
         "mov r7, r9\n"
         "orrs r4, r7\n"
@@ -396,14 +417,13 @@ void ring_prepareIdentityGraphics(void)
     if (ring_identityAllocated == wanted && !ring_identityPendingUpload && !ring_identityPendingRestore &&
         (!dmaq_getVBlankDmaQueue()->list.head || !identityDmaCollision()))
     {
-        u8 patchedIdx[48];
+        u8 patchedIdx[64];
         unsigned patchedCount = 0;
         unsigned firstTile = ring_identityFirstTile;
-        unsigned safeLimit = firstTile > 64 ? firstTile - 64 : 0;
         unsigned pos = 0;
         while (pos < objects)
         {
-            int status = ring_scanAndPatchIdentityThumb(oam, pos, objects, safeLimit, ring_identityTiles, patchedIdx, &patchedCount);
+            int status = ring_scanAndPatchIdentityThumb(oam, pos, objects, firstTile, ring_identityTiles, patchedIdx, &patchedCount);
             if (status == 0)
                 return;
             if (status < 0)

@@ -1,18 +1,17 @@
 #!/usr/bin/env python3
-"""Stress-test Ring Link resilience with deterministic cable fault injection.
+"""Stress-test Hardware UART Ring Link resilience with deterministic cable fault injection.
 
-1. Verifies the hardened CRC-8 (init=0xFF, xor=0xA5) has zero shift collisions
-   across bit slips K=1..8 for READY/COMMIT/DISCOVER/ANNOUNCE/MAP_READY/ABORT.
-2. Runs real 3P, 4P, and 8P mgba-link sessions (discovery -> unlock sync ->
-   menus -> character select -> course select) under injected:
-     - 1-bit right-slips (matching the real-hardware P3 0x75E000E4 -> 0x3AF00072 slip)
-     - multi-bit slips (1..3 bits)
-     - random single-bit CRC flips
-     - 0xFFFFFFFF bursts (unarmed/floating hop)
-     - dropped non-zero words (replaced with 0)
-     - combined harsh cable (all faults simultaneously)
-   Asserts that every console stays connected (commits advance, zero crashes,
-   and nonzero faults were actually injected in each fault scenario).
+1. Verifies the deployed CRC-7/0x45 (init=0x7F, xor=0x55, poly=0x45) over 21 data bits
+   has HD=4 (zero 1-, 2-, and 3-bit escapes across all 28 wire bits).
+2. Runs real 3P, 4P, 7P, and 8P mgba-link sessions (discovery -> unlock sync ->
+   menus -> character select -> course select) under injected Hardware UART faults:
+     - baseline 8P (zero faults, >= 99% commit rate)
+     - single-hop UART bit flips (P1->P2 and P2->P3 on 3P, 4P, 7P, 8P)
+     - all-hop random UART bit flips (corrupting both MSB framing & CRC-7 payload bits)
+     - dropped UART bytes (breaking 4-byte FIFO alignment, testing Timer 2 drain + MSB resync)
+     - combined harsh cable (simultaneous bit flips and byte drops on all 8 consoles)
+   Asserts that every console stays connected (zero transport failures, commits advance
+   in lockstep across all consoles, and nonzero faults were actually injected).
 """
 import argparse
 import csv
@@ -20,50 +19,35 @@ import json
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
 
 
-def crc11(v):
-    c = 0x7FF
+def crc7(v):
+    c = 0x7F
     data = (v >> 11) & 0x1FFFFF
     for i in range(20, -1, -1):
-        bit = ((data >> i) ^ (c >> 10)) & 1
-        c = ((c << 1) & 0x7FF) ^ (0x307 if bit else 0)
-    return c ^ 0x5A5
+        bit = ((data >> i) ^ (c >> 6)) & 1
+        c = ((c << 1) & 0x7F) ^ (0x45 if bit else 0)
+    return c ^ 0x55
 
 
 def make_packet(ptype, node, seq, payload):
     w = ((ptype & 7) << 29) | ((node & 7) << 26) | ((seq & 3) << 24) | ((payload & 0x1FFF) << 11)
-    return w | crc11(w)
+    return w | (crc7(w) << 4)
 
 
-def check_crc_shift_resistance():
-    # Verify HD=4 (0 single-, double-, and triple-bit escapes)
+def check_crc7_hd4():
+    # Verify HD=4 (0 single-, double-, and triple-bit escapes across all 28 wire bits [31:4]).
     sample = make_packet(6, 3, 2, 0x123)
-    for a in range(32):
+    for a in range(4, 32):
         w1 = sample ^ (1 << a)
-        assert (w1 & 0x7FF) != crc11(w1), f'1-bit escape at {a}'
+        assert ((w1 >> 4) & 0x7F) != crc7(w1), f'1-bit escape at bit {a}'
         for b in range(a + 1, 32):
             w2 = w1 ^ (1 << b)
-            assert (w2 & 0x7FF) != crc11(w2), f'2-bit escape at {(a, b)}'
+            assert ((w2 >> 4) & 0x7F) != crc7(w2), f'2-bit escape at bits {(a, b)}'
             for d in range(b + 1, 32):
                 w3 = w2 ^ (1 << d)
-                assert (w3 & 0x7FF) != crc11(w3), f'3-bit escape at {(a, b, d)}'
-    payloads = (0, 1, 2, 4, 8, 0x10, 0x20, 0x40, 0x80, 0x100, 0x200, 0x1FFF)
-    col = 0
-    tot = 0
-    for ptype in (1, 2, 3, 4, 5, 6):
-        for node in range(8):
-            for seq in range(4):
-                for payload in payloads:
-                    w = make_packet(ptype, node, seq, payload)
-                    for k in range(1, 9):
-                        for sw in (w >> k, (w << k) & 0xFFFFFFFF):
-                            tot += 1
-                            if (sw & 0x7FF) == crc11(sw):
-                                col += 1
-    assert col * 1000 < tot, f'CRC-11 shift collisions too high: {col}/{tot}'
-    print(f'PASS CRC-11/0x307 sweep: HD=4 (0 1/2/3-bit escapes), shift K=1..8 {col}/{tot} ({100*col/tot:.4f}%)')
+                assert ((w3 >> 4) & 0x7F) != crc7(w3), f'3-bit escape at bits {(a, b, d)}'
+    print('PASS CRC-7/0x45 sweep: HD=4 (0 1/2/3-bit escapes across all 28 wire bits)')
 
 
 def load_sym(elf, name):
@@ -89,7 +73,7 @@ def build_input_csv(base_csv, out_csv, players, frames=3200):
 
 
 def run_case(runner, rom, bios, sring_addr, base_csv, results_dir, name, players,
-             frames=3200, extra_args=(), expect_fault=None):
+             frames=3200, extra_args=(), expect_faults=(), min_rate=0.90):
     in_csv = results_dir / f'{name}.csv'
     vid_csv = results_dir / f'{name}-video.csv'
     build_input_csv(base_csv, in_csv, players, frames)
@@ -107,7 +91,7 @@ def run_case(runner, rom, bios, sring_addr, base_csv, results_dir, name, players
         raise RuntimeError(f'{name}: mgba-link failed ({proc.returncode}):\n{proc.stderr}')
     data = json.loads(proc.stdout)
     faults = data.get('faults', {})
-    # Check commits progressed on every player from frame 1600 to end.
+    # Check commits progressed on every player from frame 1600 to end with zero drops/disconnects.
     first_c = {}
     last_c = {}
     with vid_csv.open() as f:
@@ -117,24 +101,31 @@ def run_case(runner, rom, bios, sring_addr, base_csv, results_dir, name, players
             if p not in first_c:
                 first_c[p] = c
             last_c[p] = c
-    min_delta = min((last_c[p] - first_c[p]) for p in range(players)) if len(last_c) == players else 0
+    deltas = [last_c[p] - first_c[p] for p in range(players)] if len(last_c) == players else []
+    min_delta = min(deltas) if deltas else 0
+    max_delta = max(deltas) if deltas else 0
     expected_delta = frames - 1600
     rate = min_delta / max(1, expected_delta)
+    failed_nodes = [n['slot'] for n in data['nodes'] if n.get('barrier', {}).get('failed')]
     status = 'PASS'
     ok = True
-    if len(last_c) != players or min_delta < int(expected_delta * 0.90):
-        status = 'FAIL'
+    if failed_nodes:
+        status = 'FAIL(drop)'
         ok = False
-    if expect_fault and faults.get(expect_fault, 0) == 0:
-        status = 'FAIL(no-fault)'
+    elif len(deltas) != players or min_delta < int(expected_delta * min_rate) or (max_delta - min_delta) > 2:
+        status = 'FAIL(rate)'
         ok = False
+    for ef in expect_faults:
+        if faults.get(ef, 0) == 0:
+            status = f'FAIL(no-{ef})'
+            ok = False
     print(f'{status:14s} {name:24s} {players}P  min_commits={min_delta:4d}/{expected_delta} ({rate:.3f})  '
-          f'faults={faults}  tx={data["transfers"]}  miss={data["missedReceivers"]}')
+          f'faults={faults}  tx={data["transfers"]}  miss={data["missedReceivers"]}', flush=True)
     return ok, {
         'name': name, 'players': players, 'min_delta': min_delta,
         'expected_delta': expected_delta, 'rate': round(rate, 4),
         'faults': faults, 'transfers': data['transfers'],
-        'missedReceivers': data['missedReceivers'], 'ok': ok,
+        'missedReceivers': data['missedReceivers'], 'failedNodes': failed_nodes, 'ok': ok,
     }
 
 
@@ -149,39 +140,38 @@ def main():
     a = p.parse_args()
 
     a.results.mkdir(parents=True, exist_ok=True)
-    check_crc_shift_resistance()
+    check_crc7_hd4()
     sring_addr = load_sym(a.elf, 'sRing')
     base_csv = Path(__file__).parent / 'inputs/ring-vs.csv'
 
+    # Each UART packet is 4 bytes and 8P exchanges ~300 bytes/frame across all hops.
+    # Moderate noise (100-200 ppm/byte) tests high-throughput recovery (>= 0.85);
+    # severe storm rates (1000-2000 ppm/byte, hundreds of dropped/corrupted bytes)
+    # test zero-disconnect resilience through repeated 3-frame retry replays (>= 0.35).
     cases = [
-        ('baseline_8p',        8, [], None),
-        ('slip1_p2_3p',        3, ['--ring-fault-seed', '11', '--ring-fault-slot', '2', '--ring-slip-prob', '3000', '--ring-slip-bits', '1'], 'slips'),
-        ('slip1_p2_4p',        4, ['--ring-fault-seed', '22', '--ring-fault-slot', '2', '--ring-slip-prob', '3000', '--ring-slip-bits', '1'], 'slips'),
-        ('slip1_all_8p',       8, ['--ring-fault-seed', '33', '--ring-slip-prob', '1000', '--ring-slip-bits', '1'], 'slips'),
-        ('slip3_all_8p',       8, ['--ring-fault-seed', '44', '--ring-slip-prob', '1000', '--ring-slip-bits', '3'], 'slips'),
-        ('crc_flip_8p',        8, ['--ring-fault-seed', '55', '--ring-crc-flip-prob', '1000'], 'flips'),
-        ('ff_burst_8p',        8, ['--ring-fault-seed', '66', '--ring-ff-prob', '500', '--ring-ff-burst', '4'], 'ffs'),
-        ('drop_nonzero_8p',    8, ['--ring-fault-seed', '77', '--ring-drop-prob', '2000'], 'drops'),
-        ('harsh_combined_8p',  8, ['--ring-fault-seed', '88', '--ring-slip-prob', '500', '--ring-slip-bits', '2',
-                                   '--ring-crc-flip-prob', '500', '--ring-ff-prob', '300', '--ring-ff-burst', '3',
-                                   '--ring-drop-prob', '1000'], 'slips'),
-        ('sticky5_p2_7p',      7, ['--ring-fault-seed', '91', '--ring-fault-slot', '1', '--ring-slip-prob', '2500', '--ring-slip-bits', '5', '--ring-slip-sticky', '1'], 'slips'),
-        ('sticky5_p2_8p',      8, ['--ring-fault-seed', '92', '--ring-fault-slot', '1', '--ring-slip-prob', '2500', '--ring-slip-bits', '5', '--ring-slip-sticky', '1'], 'slips'),
-        ('sticky7_p3_8p',      8, ['--ring-fault-seed', '93', '--ring-fault-slot', '2', '--ring-slip-prob', '2500', '--ring-slip-bits', '7', '--ring-slip-sticky', '1'], 'slips'),
+        ('baseline_8p',            8, [], (), 0.99),
+        ('uart_flip_p2_3p',        3, ['--ring-fault-seed', '11', '--ring-fault-slot', '1', '--ring-crc-flip-prob', '600'], ('flips',), 0.85),
+        ('uart_flip_p2_4p',        4, ['--ring-fault-seed', '22', '--ring-fault-slot', '1', '--ring-crc-flip-prob', '600'], ('flips',), 0.85),
+        ('uart_flip_p2_7p',        7, ['--ring-fault-seed', '33', '--ring-fault-slot', '1', '--ring-crc-flip-prob', '400'], ('flips',), 0.80),
+        ('uart_flip_all_8p',       8, ['--ring-fault-seed', '44', '--ring-crc-flip-prob', '150'], ('flips',), 0.80),
+        ('uart_flip_storm_8p',     8, ['--ring-fault-seed', '55', '--ring-crc-flip-prob', '1000'], ('flips',), 0.45),
+        ('uart_drop_p3_8p',        8, ['--ring-fault-seed', '66', '--ring-fault-slot', '2', '--ring-drop-prob', '500'], ('drops',), 0.80),
+        ('uart_drop_storm_8p',     8, ['--ring-fault-seed', '77', '--ring-drop-prob', '2000'], ('drops',), 0.35),
+        ('uart_harsh_combined_8p', 8, ['--ring-fault-seed', '88', '--ring-crc-flip-prob', '500', '--ring-drop-prob', '1000'], ('flips', 'drops'), 0.40),
     ]
 
     all_ok = True
     summary = []
-    for name, players, extra, exp in cases:
+    for name, players, extra, exp, min_rate in cases:
         ok, rec = run_case(a.runner, a.rom, a.bios, sring_addr, base_csv, a.results,
-                           name, players, a.frames, extra, exp)
+                           name, players, a.frames, extra, exp, min_rate)
         summary.append(rec)
         all_ok = all_ok and ok
 
     (a.results / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n')
     if not all_ok:
         sys.exit(1)
-    print(f'PASS all {len(cases)} ring fault-injection stress scenarios!')
+    print(f'PASS all {len(cases)} Hardware UART ring fault-injection stress scenarios!')
 
 
 if __name__ == '__main__':

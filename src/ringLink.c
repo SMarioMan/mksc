@@ -101,11 +101,26 @@ extern u32 ring_audioTiming[16];
 extern u32 ring_audioMenuStarts[11];
 extern u32 ring_audioDmaOverride;
 /* Preserve the queued PCM destination across a VBlank interrupt during the
- * music-player pass; the assembler applies the configured queue depth. */
+ * music-player pass, applying a 2-segment (shared) or 3-segment (normal)
+ * audio queue depth dynamically from the active session setting. */
 u32 ring_audioMixCounter(struct SoundInfo* sound)
 {
+    s32 counter;
+    s32 period;
     if (!sRing.enabled) return 0;
-    return ring_audioDmaOverride ? ring_audioDmaOverride : sound->pcmDmaCounter + 1;
+    counter = (s32)(ring_audioDmaOverride ? ring_audioDmaOverride - 1 : sound->pcmDmaCounter);
+    period = (s32)sound->pcmDmaPeriod;
+    if (ringSettings_activeSharedAudio())
+    {
+        counter -= 1;
+        if (counter <= 0) counter = period;
+    }
+    else
+    {
+        counter -= 2;
+        if (counter <= 0) counter += period;
+    }
+    return (u32)counter;
 }
 
 void ring_noteAudioStart(struct MusicPlayerInfo* player)
@@ -1152,7 +1167,7 @@ static void start(bool32 owner)
     sRing.commitPacket = gSceneState.field14;
     REG_RCNT = 0;
     REG_SIOCNT = RING_UART_CONTROL;
-    while (!(REG_SIOCNT & RING_UART_RX_EMPTY))
+    for (i = 0; i < 8 && !(REG_SIOCNT & RING_UART_RX_EMPTY); i++)
         (void)RING_UART_DATA;
     REG_TM2CNT_H = 0;
     REG_TM2CNT_L = (u16)(65536u - RING_UART_POLL_CYCLES);
@@ -1358,7 +1373,10 @@ static const u16 sKartMarkerCells[8][4] = {
 };
 const u16* ring_playerMarker(unsigned id)
 {
-    return sRing.enabled && id < (sGame == GP_MODE ? 8 : sRing.count) ? sKartMarkerCells[id] : 0;
+    if (!gRingPlayerMarkers)
+        return (const u16*)1;
+    return sRing.enabled && id < (sGame == GP_MODE ? 8 : sRing.count)
+        ? sKartMarkerCells[id] : 0;
 }
 static const u16 sBalloonCells[8][4] = {
     {1,0x00D7,0x41F8,0x07E8},{1,0x00D7,0x41F8,0x17E9},
@@ -1372,24 +1390,21 @@ static bool32 ring_isMultiPakBattle(void)
            gSceneState.sceneMainFunc == race_main &&
            (gSceneState.raceState.curRaceStateUnknown & 0x800);
 }
-const u16* ring_balloonCell(Driver* driver) RING_IRQ;
 const u16* ring_balloonCell(Driver* driver)
 {
     extern const u16 _0807B534[];
     unsigned id = driver->playerId;
-    return (sRing.enabled || ring_isMultiPakBattle()) && id < 8 ? sBalloonCells[id] : _0807B534;
+    return gRingBalloonColors && (sRing.enabled || ring_isMultiPakBattle()) && id < 8
+        ? sBalloonCells[id] : _0807B534;
 }
 /* Battle draws up to 3 balloons per kart with the identical driver->drawScale.
  * Cache the last 65536/scale quotient so 2/3 of calls avoid the divide. */
 s32 ring_balloonScaleDiv(s32 num, s32 scale)
 {
     extern s32 ring_spriteDivide(s32 numerator, s32 denominator);
-    static s32 sLastScale;
-    static s32 sLastQuot;
-    if (scale && scale == sLastScale) return sLastQuot;
-    sLastScale = scale;
-    sLastQuot = ring_spriteDivide(num, scale);
-    return sLastQuot;
+    if (num == 65536 && (u32)(scale - 2) <= 4094u)
+        return ring_sSpriteReciprocal[scale - 2];
+    return ring_spriteDivide(num, scale);
 }
 static const u16 sBalloonHudCells[8][4] = {
     {1,0x8000,0,0x03F0},{1,0x8000,0,0x13F1},
@@ -1397,27 +1412,38 @@ static const u16 sBalloonHudCells[8][4] = {
     {1,0x8000,0,0x43F4},{1,0x8000,0,0x53F5},
     {1,0x8000,0,0x63F6},{1,0x8000,0,0x73F7}
 };
-const u16* ring_balloonHudCell(unsigned id) RING_IRQ;
 const u16* ring_balloonHudCell(unsigned id)
 {
     extern const u16 _0807B9A8[];
+    if (!gRingBalloonColors) return _0807B9A8;
     if (sRing.enabled && id < 4) id = sBattleHudIds[id];
     return (sRing.enabled || ring_isMultiPakBattle()) && id < 8 ? sBalloonHudCells[id] : _0807B9A8;
 }
 bool32 ring_showRaceIdentity(void)
 {
-    return (sRing.enabled && sRing.inGame) || ring_isMultiPakBattle();
+    if (ring_isMultiPakBattle())
+        return gRingBalloonColors != 0;
+    if (!(sRing.enabled && sRing.inGame))
+        return FALSE;
+    return gRingPlayerMarkers || gRingMinimapColors || (sBattle && gRingBalloonColors);
 }
 u32 ring_identityWanted(void)
 {
-    u32 players;
+    u32 players, wanted = 0;
     if (ring_isMultiPakBattle())
     {
+        if (!gRingBalloonColors) return 0;
         players = (1U << sio2_sMPlayerId.playerCount) - 1;
-        return (players << 8) | (players << 16) | (players << 24);
+        return (players << 8) | (players << 16);
     }
     players = (1U << (sGame == GP_MODE ? 8 : sRing.count)) - 1;
-    return players | (sBattle ? (players << 8) | (players << 16) : 0) | (players << 24);
+    if (gRingPlayerMarkers)
+        wanted |= players;
+    if (sBattle && gRingBalloonColors)
+        wanted |= (players << 8) | (players << 16);
+    if (gRingMinimapColors)
+        wanted |= (players << 24);
+    return wanted;
 }
 
 void ring_stockBattleHud(RaceState* state);
@@ -1467,28 +1493,21 @@ void sub_804F2C0(RaceState* state)
 
 void sub_804E7EC(Driver* driver, int local)
 {
-    if (!sRing.enabled)
+    if (!sRing.enabled || !gRingMinimapColors)
         ring_stockMapMarker(driver, local);
     else
     {
-        u16 cell[4];
-        Vec2s16 position;
+        extern u8 gRingMirrorMode;
         int scale = sub_8032D0C(&gSceneState.raceState) + 19;
         u32 id = driver->playerId;
+        int mx;
         if (id >= (sGame == GP_MODE ? 8 : sRing.count)) return;
-        {
-            extern u8 gRingMirrorMode;
-            int mx = driver->actor.posX >> scale;
-            if (gRingMirrorMode) mx = 63 - mx;
-            position.x = 168 + mx;
-        }
-        position.y = 88 + (driver->actor.posY >> scale);
-        cell[0] = 1;
+        mx = driver->actor.posX >> scale;
+        if (gRingMirrorMode) mx = 63 - mx;
         /* Native 8x8 marker: offset 4 plus its central pixels at 3/4.
-         * Our 2x2 dot needs offset 7 for the identical pixel center. */
-        cell[1] = cell[2] = 7;
-        cell[3] = (0x3F8 + id) | id << 12;
-        oam_renderCellData(cell, &position, 0, 0, 0, 0);
+         * Our 2x2 dot needs +7 from (168, 88) = (175, 95) for identical center. */
+        oam_emitMinimapDot(175 + mx, 95 + (driver->actor.posY >> scale),
+            (u16)((0x3F8u + id) | (id << 12)));
     }
 }
 static const char* const sTracks[20] = {
@@ -3361,8 +3380,16 @@ bool32 ring_finishRace(void)
             static const u8 linkPlacePoints[8] = {10,8,6,4,3,2,1,0};
             for (i = 0; i < 8; i++)
                 sRoundPrevScores[i] = sRoundScores[i];
-            for (i = 0; i < sRing.count; i++)
-                sRoundScores[sPlaces[i]] += linkPlacePoints[i];
+            if (ringSettings_activeModernScoring())
+            {
+                for (i = 0; i < sRing.count; i++)
+                    if (sPlaces[i] < 8)
+                        sRoundScores[sPlaces[i]] += linkPlacePoints[i];
+            }
+            else if (sRing.count > 0 && sPlaces[0] < 8)
+            {
+                sRoundScores[sPlaces[0]] += 1;
+            }
         }
         scene_setMainFunc(results_main);
     }

@@ -10,16 +10,16 @@ rows=[]
 def tap(frame,key,players):
  for j in players:rows.extend([(frame,j,key),(frame+6,j,0)])
 # On a fresh Definitive Edition save, Extra (Retro) tracks start locked; enable
-# UNLOCK ALL in Options on P0 so union unlock sharing unlocks Retro for all peers.
+# UNLOCK ALL (Options row 12) on P0 so union unlock sharing unlocks Retro for all peers.
 tap(420,8,range(a.players))
 tap(500,8,range(a.players))
 for f in (570,590,610):tap(f,128,(0,))
 tap(640,1,(0,))
-for idx in range(6):tap(720+idx*18,128,(0,))
-tap(840,16,(0,))
-tap(870,2,(0,))
-tap(980,8,(0,))
-shift=320
+for idx in range(12):tap(720+idx*14,128,(0,))
+tap(905,16,(0,))
+tap(935,2,(0,))
+tap(1055,8,(0,))
+shift=395
 for line in (Path(__file__).parent/'inputs/ring-vs.csv').read_text().splitlines():
  f,i,k=line.split(',');f=int(f)
  if int(i) or f<800 or f>=2230:continue

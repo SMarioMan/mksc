@@ -19376,12 +19376,17 @@ sub_805BAD0: @ 0x0805BAD0
 	ands r0, r1
 	b _0805BD06
 .Lring_balloon_visible:
-	@ Driver IDs are assigned after balloon creation; choose the live owner.
-	push {r0, r1, r2, r3}
+	@ Driver IDs are assigned after balloon creation; resolve once per balloon.
+	ldr r1, [r6, #4]
+	ldr r2, .Lring_stock_balloon_cell
+	cmp r1, r2
+	bne .Lring_balloon_cell_ok
+	push {r0}
 	mov r0, r8
 	bl ring_balloonCell
 	str r0, [r6, #4]
-	pop {r0, r1, r2, r3}
+	pop {r0}
+.Lring_balloon_cell_ok:
 	.endif
 	movs r3, #0x14
 	ldrsh r1, [r0, r3]
@@ -19402,6 +19407,9 @@ sub_805BAD0: @ 0x0805BAD0
 _0805BB10: .4byte 0x03002E20
 _0805BB14: .4byte 0x00000848
 _0805BB18: .4byte 0x0000017D
+	.ifdef MKSC_RING
+.Lring_stock_balloon_cell: .4byte _0807B534
+	.endif
 _0805BB1C:
 	cmp r0, #2
 	bgt _0805BB24
@@ -19462,11 +19470,23 @@ _0805BB82:
 	mov r3, r8
 	movs r0, #0x24
 	ldrsh r1, [r3, r0]
+	.ifdef MKSC_RING
+	subs r2, r1, #2
+	ldr r0, .Lring_recip_max
+	cmp r2, r0
+	bhi .Lring_bscale_slow
+	ldr r0, .Lring_recip_tbl
+	lsls r2, r2, #1
+	ldrh r0, [r0, r2]
+	b .Lring_bscale_done
+.Lring_bscale_slow:
 	movs r0, #0x80
 	lsls r0, r0, #9
-	.ifdef MKSC_RING
 	bl ring_balloonScaleDiv
+.Lring_bscale_done:
 	.else
+	movs r0, #0x80
+	lsls r0, r0, #9
 	bl __divsi3
 	.endif
 	adds r1, r0, #0
@@ -19525,6 +19545,8 @@ _0805BC04: .4byte gSinTable
 _0805BC08: .4byte 0x000003FF
 _0805BC0C: .4byte 0xFFFA0000
 _0805BC10: .4byte 0x00FFFFFF
+.Lring_recip_max: .4byte 4094
+.Lring_recip_tbl: .4byte ring_sSpriteReciprocal
 	.else
 	ldr r0, _0805BC14 @ =0x000087FF
 	cmp r4, r0

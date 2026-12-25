@@ -119,38 +119,44 @@ def main():
         if (work / 'mksc.gba').read_bytes() != base:
             raise RuntimeError('Clean ROM no longer matches its original hash/bytes')
 
-        restored_opts = (False,) if args.without_restored_audio else (False, True)
-        unlock_opts = (False, True) if args.with_unlock_all else (False,)
-        for restored, art, boot, music, unlock_all in itertools.product(
-                restored_opts, ('original', 'japanese'), (False, True), ('normal', 'shared'), unlock_opts):
-            name = (
-                'mksc-ring'
-                + ('-boot' if boot else '')
-                + ('-shared' if music == 'shared' else '')
-                + ('-japanese-sunset' if art == 'japanese' else '')
-                + ('-restored-audio' if restored else '')
-                + ('-unlock-all' if unlock_all else '')
-            )
-            command = ['python3', 'tools/ring/build.py', '--jobs', args.jobs,
-                       '--music', music, '--sunset-art', art]
-            if boot:
-                command.append('--boot-ring')
-            if restored:
-                command.append('--music-restoration')
-            if unlock_all:
-                command.append('--unlock-all')
-            run(name, command)
-            publish(name, work / 'mksc-ring', {
-                'kind': 'ring',
-                'boot_ring': boot,
-                'music': music,
-                'sunset_art': art,
-                'restored_audio': restored,
-                'unlock_all': unlock_all,
+        # Unified 8 MiB Definitive Edition ROM: bundles Enhanced 21 kHz Audio +
+        # Original 10.5 kHz Audio, JP & US Sunset Wilds, JP & US Battle Course 2,
+        # Retro SNES Battle Arenas, and all runtime-configurable Options.
+        presets = [
+            ('mksc-definitive', ['--profile', 'definitive'], {
+                'kind': 'definitive',
+                'boot_ring': False,
+                'music': 'normal',
+                'sunset_art': 'jp',
+                'bc2': 'jp',
+                'restored_audio': True,
+                'unlock_all': False,
                 'ring_consoles': 16,
                 'racer_slots': 8,
                 'automatic_maps': True,
-            })
+            }),
+        ]
+        if args.with_unlock_all:
+            presets.append((
+                'mksc-definitive-unlock-all',
+                ['--profile', 'definitive', '--unlock-all'],
+                {
+                    'kind': 'definitive',
+                    'boot_ring': False,
+                    'music': 'normal',
+                    'sunset_art': 'jp',
+                    'bc2': 'jp',
+                    'restored_audio': True,
+                    'unlock_all': True,
+                    'ring_consoles': 16,
+                    'racer_slots': 8,
+                    'automatic_maps': True,
+                },
+            ))
+        for name, extra_flags, meta in presets:
+            command = ['python3', 'tools/ring/build.py', '--jobs', str(args.jobs)] + extra_flags
+            run(name, command)
+            publish(name, work / 'mksc-ring', meta)
 
         for path in sorted(stage.rglob('*')):
             if path.is_file():

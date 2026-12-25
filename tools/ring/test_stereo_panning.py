@@ -93,10 +93,11 @@ def main():
         press(ev_opt, 590, DOWN, dur=6)
         press(ev_opt, 610, DOWN, dur=6)
         press(ev_opt, 640, A, dur=6)      # Enter OPTIONS
-        press(ev_opt, 740, DOWN, dur=6)   # Row 1: STEREO PANNING
-        press(ev_opt, 760, LEFT, dur=6)   # Toggle OFF (MONO)
-        press(ev_opt, 790, B, dur=6)      # Save & Exit
-        run_dump(a.runner, a.bios, a.rom, 900, ev_opt, syms['gSoundInfo'], 1, save_file=sav)
+        for i in range(5):
+            press(ev_opt, 720 + i * 14, DOWN, dur=6)  # Row 5: STEREO
+        press(ev_opt, 800, LEFT, dur=6)   # Toggle OFF (MONO)
+        press(ev_opt, 825, B, dur=6)      # Save & Exit
+        run_dump(a.runner, a.bios, a.rom, 960, ev_opt, syms['gSoundInfo'], 1, save_file=sav)
 
         right_off = run_dump(a.runner, a.bios, a.rom, 2800, ev_on, right_addr, 88, save_file=sav)
         left_off = run_dump(a.runner, a.bios, a.rom, 2800, ev_on, left_addr, 88, save_file=sav)

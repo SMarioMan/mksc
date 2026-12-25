@@ -64,9 +64,10 @@ void race_updateNearbyTargets(Driver* driver)
 {
     RaceState* state = &gSceneState.raceState;
     Driver* nearest = 0;
+    Driver* frontTarget = 0;
     unsigned i, distance, best = 4096;
     int currentFacing = -1;
-    bool32 currentResponded = FALSE;
+    bool32 currentResponded = (driver->characterFlags & 8) || (driver->animationCode & 15) || driver->actor.drawScale > 511;
     unsigned nrCheckpoints = state->nrCheckpoints;
     unsigned cp = driver->checkpoint & 127;
     unsigned prev = (cp ? cp - 1 : (u8)nrCheckpoints - 1) & 255;
@@ -90,23 +91,30 @@ void race_updateNearbyTargets(Driver* driver)
             if (peer != prev && peer != next) continue;
         }
         otherY = other->actor.drawPos.y;
-        delta = (s8)((u8)depth - (u8)otherY);
-        distance = delta < 0 ? -delta : delta;
         if (depth < otherY)
         {
+            if (currentResponded) continue;
+            delta = (s8)((u8)depth - (u8)otherY);
+            distance = delta < 0 ? -delta : delta;
             /* This branch always targets the current driver. A failed
              * native gate/facing test stays failed throughout this scan;
              * a successful request activates its animation and rejects
-             * all later requests. The first qualifying neighbor therefore
-             * decides the complete native effect. */
-            if (!currentResponded && distance <= 55)
+             * all later requests. Defer respond() after the loop so the
+             * hot scan stays call-free with zero stack spills. */
+            if (distance <= 55)
             {
-                respond(driver, other, &currentFacing);
+                frontTarget = other;
                 currentResponded = TRUE;
             }
         }
-        else if (distance < best) { best = distance; nearest = other; }
+        else
+        {
+            delta = (s8)((u8)depth - (u8)otherY);
+            distance = delta < 0 ? -delta : delta;
+            if (distance < best) { best = distance; nearest = other; }
+        }
     }
+    if (frontTarget) respond(driver, frontTarget, &currentFacing);
     if (nearest) respond(driver, nearest, &currentFacing);
 }
 #endif

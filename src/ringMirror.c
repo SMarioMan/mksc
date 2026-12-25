@@ -174,6 +174,16 @@ s32 ringMirror_onSelectClass(s32 selectedValue)
     return selectedValue;
 }
 
+/* Character Select confirm stop angle (_0800806C): Normal Mode spins to -0x9E
+ * (0x60 mod 127 -> H-flipped frame 8 = facing RIGHT) before driving right.
+ * In Mirror Mode, world sprites are horizontally mirrored (pa = -scaleX), so
+ * spin to -0xDE (0x20 mod 127 -> unflipped frame 8, mirrored to face RIGHT)
+ * while preserving the reversed turntable browsing spin. */
+s32 ringMirror_charConfirmTargetAngle(void)
+{
+    return gRingMirrorMode ? -0xDE : -0x9E;
+}
+
 /* Native left breadcrumb tab table (_080D8F0C): 3 pairs of (LZ77 art, palette).
  * When Mirror Mode is active, replace slot 2 (150cc) with our matching MIRROR
  * left tab so subsequent menu screens show MIRROR instead of 150CC. */

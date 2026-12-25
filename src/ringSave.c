@@ -2,6 +2,8 @@
 #include "gba/flash_internal.h"
 #include "ringSave.h"
 
+#ifdef MKSC_RING
+
 #define SRAM_BASE_PTR ((vu8*)0x0E000000)
 #define ROM_BASE_U16  ((vu16*)0x08000000)
 #define ROM_SLOT_U8   ((const vu8*)RING_SAVE_ROM_SLOT_ADDR)
@@ -478,6 +480,22 @@ static u32 ringSave_runFromStack(const void* startFn, const void* endFn, u32 a0,
     return result;
 }
 
+/* Ensure NOR flash extends to at least 16 MiB before writing save slots at
+ * 0x08FC0000 / 0x08FE0000. On an 8 MiB (64 Mbit) NOR chip, 0x08800000 mirrors
+ * the ROM header at 0x08000000; refusing NOR writes prevents corrupting the ROM. */
+static int ringSave_norHas16MbSpace(void)
+{
+    const vu32* lo = (const vu32*)0x08000000;
+    const vu32* hi = (const vu32*)0x08800000;
+    u32 i;
+    for (i = 0; i < 48; i++)
+    {
+        if (lo[i] != hi[i])
+            return 1;
+    }
+    return 0;
+}
+
 u16 ringSave_detectFallback(void)
 {
     vu8* sram = SRAM_BASE_PTR;
@@ -494,7 +512,10 @@ u16 ringSave_detectFallback(void)
     if (check != (u8)(orig0 ^ 0xA5u))
     {
         /* No SRAM chip (e.g. MSP128 / S29GL256 bootleg cart): probe NOR flash directly. */
-        gRingSaveNorProto = (u8)ringSave_runFromStack((const void*)ringSave_norProbeCore, (const void*)ringSave_norProbeCoreEnd, 0, 0);
+        if (ringSave_norHas16MbSpace())
+            gRingSaveNorProto = (u8)ringSave_runFromStack((const void*)ringSave_norProbeCore, (const void*)ringSave_norProbeCoreEnd, 0, 0);
+        else
+            gRingSaveNorProto = NOR_PROTO_NONE;
         if (gRingSaveNorProto != NOR_PROTO_NONE)
         {
             gRingSaveBackend = RING_SAVE_NOR_DIRECT;
@@ -530,7 +551,10 @@ u16 ringSave_detectFallback(void)
     }
 
     /* Probe cart ROM chip for writable NOR flash (batteryless bootleg cart with SRAM). */
-    gRingSaveNorProto = (u8)ringSave_runFromStack((const void*)ringSave_norProbeCore, (const void*)ringSave_norProbeCoreEnd, 0, 0);
+    if (ringSave_norHas16MbSpace())
+        gRingSaveNorProto = (u8)ringSave_runFromStack((const void*)ringSave_norProbeCore, (const void*)ringSave_norProbeCoreEnd, 0, 0);
+    else
+        gRingSaveNorProto = NOR_PROTO_NONE;
     if (gRingSaveNorProto != NOR_PROTO_NONE)
     {
         u32 sz = ringSave_sramSize();
@@ -698,3 +722,5 @@ u16 ringSave_eraseChip(void)
 
     return 0;
 }
+
+#endif /* MKSC_RING */

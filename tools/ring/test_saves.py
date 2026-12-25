@@ -56,10 +56,11 @@ def main():
     a = p.parse_args()
 
     rom_bytes = a.rom.read_bytes()
-    assert len(rom_bytes) == 16 * 1024 * 1024, f'Expected 16MB ROM, got {len(rom_bytes)}'
-    # 1. Verify reserved 128KB batteryless save slot at 0x08FE0000..0x08FFFFFF is completely empty (0xFF).
-    slot = rom_bytes[0x00FE0000:0x01000000]
-    assert slot == b'\xff' * len(slot), 'Reserved save slot at 0x08FE0000 contains non-0xFF game data!'
+    assert len(rom_bytes) == 8 * 1024 * 1024, f'Expected 8MB unified Definitive ROM, got {len(rom_bytes)}'
+    # 1. Verify ROM fits strictly within 8 MiB (0x08000000..0x087FFFFF), leaving 16 MiB/32 MiB
+    #    batteryless NOR save slots (0x08FC0000..0x08FFFFFF) completely untouched.
+    used_bytes = len(rom_bytes.rstrip(b'\xff'))
+    assert used_bytes < len(rom_bytes), 'ROM has zero spare headroom inside 8 MiB!'
     assert b'FLASH_V124' in rom_bytes, 'FLASH_V124 ID string missing from ROM!'
 
     backend_addr = sym_addr(a.sym, 'gRingSaveBackend')

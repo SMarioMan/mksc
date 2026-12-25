@@ -46144,6 +46144,8 @@ _0804A186:
 	.ifdef MKSC_RING
 	mov r0, sb
 	bl ring_playerMarker
+	cmp r0, #1
+	beq _0804A208
 	cmp r0, #0
 	beq 1f
 	adds r2, r0, #0

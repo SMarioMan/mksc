@@ -2,9 +2,11 @@
 """Verify that consoles running DIFFERENT Options settings over Ring Link:
   1. Never overwrite each other's local RingSettings in EWRAM/save RAM.
   2. Always apply the HOST's (P0) authoritative overrides (Shared Audio, JP BC2,
-     Battle CPU Fill) identically on every peer.
-  3. Keep local-only settings (Audio Quality 21kHz/10.5kHz, Stereo, JP Sunset,
-     Unlock All, TT Splits, Spectator Audio, Sprite Detail) independent per console.
+     Battle CPU Fill, Link Scoring) identically on every peer.
+  3. Keep all 13 local-only settings (Audio Quality, Stereo, JP Sunset, Color
+     Profile, Battle Balloons, Player Markers, Minimap Markers, Ring Link Boot,
+     Unlock All, TT Splits, TT Quick Reset, Spectator Audio, Sprite Detail)
+     independent per console.
   4. Maintain link stability, matching sRing.rounds/sequence, and >=99% commit
      rate across 2P (both host directions), 4P (all unique), and 8P (alternating).
   5. Clear sHostActive cleanly when exiting Ring Link back to the Title menu.
@@ -14,26 +16,31 @@ import csv
 import json
 from pathlib import Path
 import subprocess
-import sys
 import tempfile
 
 A, B, SELECT, START, RIGHT, LEFT, UP, DOWN, R, L = (1 << i for i in range(10))
 
-# Row indices in src/ringOptions.c (with MKSC_RING_JP_BC2 enabled)
-ROW_AUDIO = 0        # default: ENHANCED (1)
-ROW_STEREO = 1       # default: ON (1)
-ROW_SUNSET = 2       # default: JP (1) on --sunset-art japanese
-ROW_BC2 = 3          # default: US (0)
-ROW_BATTLE_CPU = 4   # default: NONE (0); RIGHT->1 (4P), RIGHT->2 (8P)
-ROW_SHARED_AUDIO = 5 # default: OFF (0)
-ROW_UNLOCK_ALL = 6   # default: OFF (0) without --unlock-all
-ROW_TT_DELTAS = 7    # default: ON (1)
-ROW_CON9_AUDIO = 8   # default: OFF (0)
-ROW_SPRITE_LOD = 9   # default: AUTO (0); RIGHT->1 (FORCED), LEFT->2 (OFF)
+# Row indices in src/ringOptions.c (HOST rows 0..3, LOCAL rows 4..16)
+ROW_BC2 = 0              # HOST, default: JP (1)
+ROW_BATTLE_CPU = 1       # HOST, default: NONE (0); RIGHT->1 (4P), RIGHT->2 (8P)
+ROW_SHARED_AUDIO = 2     # HOST, default: OFF (0)
+ROW_LINK_SCORING = 3     # HOST, default: MODERN (1)
+ROW_AUDIO = 4            # LOCAL, default: ENHANCED (1)
+ROW_STEREO = 5           # LOCAL, default: ON (1)
+ROW_SUNSET = 6           # LOCAL, default: JP (1)
+ROW_COLOR = 7            # LOCAL, default: AUTO (0); RIGHT->1(GBA),2(DS),3(GBP)
+ROW_BALLOONS = 8         # LOCAL, default: COLORED (1)
+ROW_PLAYER_MARKERS = 9   # LOCAL, default: ON (1)
+ROW_MINIMAP_MARKERS = 10 # LOCAL, default: COLORED (1)
+ROW_RING_BOOT = 11       # LOCAL, default: OFF (0)
+ROW_UNLOCK_ALL = 12      # LOCAL, default: OFF (0)
+ROW_TT_DELTAS = 13       # LOCAL, default: ON (1)
+ROW_TT_QUICK_RESET = 14  # LOCAL, default: ON (1)
+ROW_CON9_AUDIO = 15      # LOCAL, default: OFF (0)
+ROW_SPRITE_LOD = 16      # LOCAL, default: AUTO (0); RIGHT->1 (FORCED), LEFT->2 (OFF)
 
 SETTINGS_ADDR = 0x02032B80 + 0x8D0
 
-# Default build flags (without --unlock-all, with --music-restoration --sunset-art japanese --jp-bc2)
 OPT_UNLOCK_ALL = 1 << 0
 OPT_SHARED_AUDIO = 1 << 1
 OPT_RESTORED_AUDIO = 1 << 2
@@ -42,10 +49,29 @@ OPT_JP_SUNSET = 1 << 4
 OPT_JP_BC2 = 1 << 5
 OPT_TT_LAP_DELTAS = 1 << 6
 OPT_DIRECTOR_AUDIO = 1 << 7
+OPT_RING_BOOT = 1 << 8
+OPT_BALLOON_COLORS = 1 << 9
+OPT_PLAYER_MARKERS = 1 << 10
+OPT_MINIMAP_COLORS = 1 << 11
+OPT_MODERN_SCORING = 1 << 12
+OPT_TT_QUICK_RESET = 1 << 13
 
-DEFAULT_FLAGS = OPT_RESTORED_AUDIO | OPT_STEREO_PANNING | OPT_JP_SUNSET | OPT_TT_LAP_DELTAS
+# Definitive Edition default flags (--profile definitive)
+DEFAULT_FLAGS = (
+    OPT_RESTORED_AUDIO
+    | OPT_STEREO_PANNING
+    | OPT_JP_SUNSET
+    | OPT_JP_BC2
+    | OPT_TT_LAP_DELTAS
+    | OPT_BALLOON_COLORS
+    | OPT_PLAYER_MARKERS
+    | OPT_MINIMAP_COLORS
+    | OPT_MODERN_SCORING
+    | OPT_TT_QUICK_RESET
+)
 DEFAULT_FILL = 0
 DEFAULT_LOD = 0
+DEFAULT_COLOR = 0
 
 
 def load_sym(elf, name):
@@ -62,10 +88,9 @@ def press(ev, player, frame, keys, dur=6):
     ev.append((frame + dur, player, 0))
 
 
-def configure_player(ev, player, toggles, enter_ring_at=1350):
+def configure_player(ev, player, toggles, enter_ring_at=1480):
     """Navigate Title -> Options, apply {row: num_right_presses} (negative = LEFT),
     exit to Title, then enter the Ring Link lobby at enter_ring_at."""
-    # Title -> Options (row 3)
     press(ev, player, 420, START)
     press(ev, player, 500, START)
     press(ev, player, 570, DOWN)
@@ -102,14 +127,21 @@ def expected_settings(toggles):
     flags = DEFAULT_FLAGS
     fill = DEFAULT_FILL
     lod = DEFAULT_LOD
+    color = DEFAULT_COLOR
     flag_map = {
+        ROW_BC2: OPT_JP_BC2,
+        ROW_SHARED_AUDIO: OPT_SHARED_AUDIO,
+        ROW_LINK_SCORING: OPT_MODERN_SCORING,
         ROW_AUDIO: OPT_RESTORED_AUDIO,
         ROW_STEREO: OPT_STEREO_PANNING,
         ROW_SUNSET: OPT_JP_SUNSET,
-        ROW_BC2: OPT_JP_BC2,
-        ROW_SHARED_AUDIO: OPT_SHARED_AUDIO,
+        ROW_BALLOONS: OPT_BALLOON_COLORS,
+        ROW_PLAYER_MARKERS: OPT_PLAYER_MARKERS,
+        ROW_MINIMAP_MARKERS: OPT_MINIMAP_COLORS,
+        ROW_RING_BOOT: OPT_RING_BOOT,
         ROW_UNLOCK_ALL: OPT_UNLOCK_ALL,
         ROW_TT_DELTAS: OPT_TT_LAP_DELTAS,
+        ROW_TT_QUICK_RESET: OPT_TT_QUICK_RESET,
         ROW_CON9_AUDIO: OPT_DIRECTOR_AUDIO,
     }
     for row, steps in toggles.items():
@@ -118,9 +150,11 @@ def expected_settings(toggles):
                 flags ^= flag_map[row]
         elif row == ROW_BATTLE_CPU:
             fill = (fill + steps) % 3
+        elif row == ROW_COLOR:
+            color = (color + steps) % 4
         elif row == ROW_SPRITE_LOD:
             lod = (lod + steps) % 3
-    return flags, fill, lod
+    return flags, fill, lod, color
 
 
 def run_mgba(runner, rom, bios, players, frames, events, dump_ranges, vid_csv=None, sring_addr=None):
@@ -136,7 +170,6 @@ def run_mgba(runner, rom, bios, players, frames, events, dump_ranges, vid_csv=No
         if vid_csv is not None and sring_addr is not None:
             cmd += ['--video-from', str(max(0, frames - 500)), '--video-log', str(vid_csv),
                     '--barrier-before-input', '--barrier-state', hex(sring_addr)]
-        # mgba-link supports one --dump per invocation; pick widest span covering dump_ranges.
         lo = min(a for a, _ in dump_ranges) & ~3
         hi = max(a + n * 4 for a, n in dump_ranges)
         words = (hi - lo + 3) // 4
@@ -163,37 +196,43 @@ def run_scenario(name, runner, rom, bios, syms, player_toggles, results_dir,
     ev = []
     ready_times = []
     for p, tog in enumerate(player_toggles):
-        ready_times.append(configure_player(ev, p, tog, enter_ring_at=1350))
+        ready_times.append(configure_player(ev, p, tog, enter_ring_at=1480))
     start_frame = max(ready_times) + 40
-    # Host (P0) initiates Ring Link discovery
     press(ev, 0, start_frame, START)
-    # Wait for discovery + unlock sync, then press A/START briefly in menu so we sit in Mode/Char select
     connect_check_frame = start_frame + 180
     total_frames = connect_check_frame + menu_frames
     if check_exit_clear:
-        # Leave Ring Link menu with B on P0 (from Mode Select back to Title)
         press(ev, 0, total_frames - 80, B)
         press(ev, 0, total_frames - 40, B)
 
-    # First dump: local RingSettings (16 bytes at SETTINGS_ADDR)
     s_data, s_base = run_mgba(runner, rom, bios, players, total_frames, ev, [(SETTINGS_ADDR, 4)])
-    # Second dump: host overrides + local runtime flags (sHostActive..gRingSubpixelEnabled)
-    host_addr = syms['sHostActive']
     vid_csv = results_dir / f'{name}-video.csv'
+    h_addrs = [
+        (syms['sHostActive'], 1),
+        (syms['sHostSharedAudio'], 1),
+        (syms['sHostJpBc2'], 1),
+        (syms['sHostBattleCpuFill'], 1),
+        (syms['sHostModernScoring'], 1),
+        (syms['gRingStereoEnabled'], 1),
+        (syms['gRingForceFullResSprites'], 1),
+        (syms['gRingBalloonColors'], 1),
+        (syms['gRingPlayerMarkers'], 1),
+        (syms['gRingMinimapColors'], 1),
+    ]
     h_data, h_base = run_mgba(
-        runner, rom, bios, players, total_frames, ev, [(host_addr, 4)],
+        runner, rom, bios, players, total_frames, ev, h_addrs,
         vid_csv=None if check_exit_clear else vid_csv,
         sring_addr=None if check_exit_clear else syms['sRing'],
     )
 
-    host_exp_flags, host_exp_fill, _ = expected_settings(player_toggles[0])
+    host_exp_flags, host_exp_fill, _, _ = expected_settings(player_toggles[0])
     exp_host_shared = 1 if (host_exp_flags & OPT_SHARED_AUDIO) else 0
     exp_host_bc2 = 1 if (host_exp_flags & OPT_JP_BC2) else 0
     exp_host_fill = host_exp_fill
+    exp_host_scoring = 1 if (host_exp_flags & OPT_MODERN_SCORING) else 0
 
-    # Verify every player's local settings were NOT overwritten
     for p, tog in enumerate(player_toggles):
-        exp_flags, exp_fill, exp_lod = expected_settings(tog)
+        exp_flags, exp_fill, exp_lod, exp_color = expected_settings(tog)
         sd = s_data['nodes'][p]['dump']
         magic = read_u32(sd, s_base, SETTINGS_ADDR)
         word1 = read_u32(sd, s_base, SETTINGS_ADDR + 4)
@@ -201,31 +240,38 @@ def run_scenario(name, runner, rom, bios, syms, player_toggles, results_dir,
         got_fill = (word1 >> 8) & 0xFF
         got_flags = (word1 >> 16) & 0xFFFF
         got_lod = word2 & 0xFF
+        got_color = (word2 >> 8) & 0xFF
         assert magic == 0x54534B4D, f'{name} P{p}: bad magic {hex(magic)}'
         assert got_flags == exp_flags, f'{name} P{p}: local flags {hex(got_flags)} != expected {hex(exp_flags)}'
         assert got_fill == exp_fill, f'{name} P{p}: local fill {got_fill} != expected {exp_fill}'
         assert got_lod == exp_lod, f'{name} P{p}: local lod {got_lod} != expected {exp_lod}'
+        assert got_color == exp_color, f'{name} P{p}: local color {got_color} != expected {exp_color}'
 
         hd = h_data['nodes'][p]['dump']
         h_active = read_u8(hd, h_base, syms['sHostActive'])
         h_shared = read_u8(hd, h_base, syms['sHostSharedAudio'])
         h_bc2 = read_u8(hd, h_base, syms['sHostJpBc2'])
         h_fill = read_u8(hd, h_base, syms['sHostBattleCpuFill'])
+        h_scoring = read_u8(hd, h_base, syms['sHostModernScoring'])
         g_stereo = read_u8(hd, h_base, syms['gRingStereoEnabled'])
         g_full = read_u8(hd, h_base, syms['gRingForceFullResSprites'])
-        exp_stereo = 1 if (exp_flags & OPT_STEREO_PANNING) else 0
-        exp_full = 1 if exp_lod == 1 else 0
+        g_balloons = read_u8(hd, h_base, syms['gRingBalloonColors'])
+        g_markers = read_u8(hd, h_base, syms['gRingPlayerMarkers'])
+        g_minimap = read_u8(hd, h_base, syms['gRingMinimapColors'])
         if check_exit_clear:
             assert h_active == 0, f'{name} P{p}: sHostActive not cleared after exiting ({h_active})'
         else:
-            assert h_active == 1, f'{name} P{p}: sHostActive={h_active} (did not sync host overrides)'
+            assert h_active == 1, f'{name} P{p}: sHostActive={h_active}'
             assert h_shared == exp_host_shared, f'{name} P{p}: sHostSharedAudio={h_shared} != {exp_host_shared}'
             assert h_bc2 == exp_host_bc2, f'{name} P{p}: sHostJpBc2={h_bc2} != {exp_host_bc2}'
             assert h_fill == exp_host_fill, f'{name} P{p}: sHostBattleCpuFill={h_fill} != {exp_host_fill}'
-        assert g_stereo == exp_stereo, f'{name} P{p}: gRingStereoEnabled={g_stereo} != {exp_stereo}'
-        assert g_full == exp_full, f'{name} P{p}: gRingForceFullResSprites={g_full} != {exp_full}'
+            assert h_scoring == exp_host_scoring, f'{name} P{p}: sHostModernScoring={h_scoring} != {exp_host_scoring}'
+        assert g_stereo == (1 if (exp_flags & OPT_STEREO_PANNING) else 0), f'{name} P{p}: stereo mismatch'
+        assert g_full == (1 if exp_lod == 1 else 0), f'{name} P{p}: sprite lod mismatch'
+        assert g_balloons == (1 if (exp_flags & OPT_BALLOON_COLORS) else 0), f'{name} P{p}: balloons mismatch'
+        assert g_markers == (1 if (exp_flags & OPT_PLAYER_MARKERS) else 0), f'{name} P{p}: player markers mismatch'
+        assert g_minimap == (1 if (exp_flags & OPT_MINIMAP_COLORS) else 0), f'{name} P{p}: minimap mismatch'
 
-    # Verify commits progressed consistently on all players (unless testing exit clear)
     rate_info = 'exit-verified'
     if not check_exit_clear:
         first_c, last_c = {}, {}
@@ -238,128 +284,123 @@ def run_scenario(name, runner, rom, bios, syms, player_toggles, results_dir,
                 last_c[p] = c
         assert len(last_c) == players, f'{name}: missing players in video log ({last_c})'
         deltas = [last_c[p] - first_c[p] for p in range(players)]
-        min_d = min(deltas)
-        max_d = max(deltas)
+        min_d, max_d = min(deltas), max(deltas)
         assert min_d >= 490, f'{name}: low commit progress {deltas}'
         assert max_d - min_d <= 2, f'{name}: commit drift across players {deltas}'
         rate_info = f'commits={min_d}..{max_d}/500'
 
-    print(f'PASS {name:28s} {players}P  host=(sh={exp_host_shared},bc2={exp_host_bc2},fill={exp_host_fill})  {rate_info}')
+    print(f'PASS {name:28s} {players}P  host=(sh={exp_host_shared},bc2={exp_host_bc2},fill={exp_host_fill},sc={exp_host_scoring})  {rate_info}')
 
 
 def run_active_scenario(name, runner, rom, bios, syms, player_toggles, results_dir,
                         battle, course_idx, exp_driver_count, drive_frames=1200):
-    """Configure players with different Options via real keys, connect over Ring Link,
-    navigate to Sunset Wilds (VS) or Battle Course 2 (Battle), drive for drive_frames,
-    and verify bit-exact racer/CPU positions, driverCount, host overrides, and local saves."""
     players = len(player_toggles)
     ev = []
     ready_times = []
     for p, tog in enumerate(player_toggles):
-        ready_times.append(configure_player(ev, p, tog, enter_ring_at=1350))
+        ready_times.append(configure_player(ev, p, tog, enter_ring_at=1480))
     t0 = max(ready_times) + 40
-    # Host initiates Ring Link discovery
     press(ev, 0, t0, START, dur=15)
-    # Wait for discovery + unlock sync, enter Mode Select
     t = t0 + 150
     if battle:
-        # Mode Select: move to Battle (DOWN), confirm Mode, confirm Character (all players), select arena, confirm
         press(ev, 0, t, DOWN, dur=15)
         t += 60
-        press(ev, 0, t, A, dur=15)       # Confirm Mode (Battle)
+        press(ev, 0, t, A, dur=15)
         t += 160
         for p in range(players):
-            press(ev, p, t, A, dur=15)   # Confirm Character
+            press(ev, p, t, A, dur=15)
         t += 220
         for _ in range(course_idx):
             press(ev, 0, t, DOWN, dur=15)
             t += 45
         t += 120
-        press(ev, 0, t, A, dur=15)       # Confirm Arena
+        press(ev, 0, t, A, dur=15)
         t += 350
-        press(ev, 0, t, A, dur=15)       # Confirm launch/fade
+        press(ev, 0, t, A, dur=15)
         t += 200
         press(ev, 0, t, A, dur=15)
     else:
-        # Mode Select (defaults to VS) -> confirm Mode -> confirm Engine -> confirm Characters -> Cup -> Track
-        press(ev, 0, t, A, dur=15)       # Confirm VS
+        press(ev, 0, t, A, dur=15)
         t += 150
-        press(ev, 0, t, A, dur=15)       # Confirm Class (50/100/150)
+        press(ev, 0, t, A, dur=15)
         t += 160
         for p in range(players):
-            press(ev, p, t, A, dur=15)   # Confirm Character
+            press(ev, p, t, A, dur=15)
         t += 220
         for _ in range(course_idx // 4):
             press(ev, 0, t, DOWN, dur=15)
             t += 45
         t += 100
-        press(ev, 0, t, A, dur=15)       # Confirm Cup
+        press(ev, 0, t, A, dur=15)
         t += 200
         for _ in range(course_idx % 4):
             press(ev, 0, t, DOWN, dur=15)
             t += 45
         t += 100
-        press(ev, 0, t, A, dur=15)       # Confirm Track
+        press(ev, 0, t, A, dur=15)
         t += 350
-        press(ev, 0, t, A, dur=15)       # Confirm launch
+        press(ev, 0, t, A, dur=15)
         t += 200
         press(ev, 0, t, A, dur=15)
 
     drive_start = t + 350
     total_frames = drive_start + drive_frames
-    # Hold A (throttle) and gentle steering so racers move & turn visibly
     for p in range(players):
         ev.append((drive_start, p, A | (RIGHT if p == 0 else LEFT)))
         ev.append((drive_start + 300, p, A))
         ev.append((drive_start + 600, p, A | (LEFT if p == 0 else RIGHT)))
         ev.append((drive_start + 900, p, A))
 
-    host_addr = syms['sHostActive']
     s_data, s_base = run_mgba(runner, rom, bios, players, total_frames, ev, [(SETTINGS_ADDR, 4)])
-    h_data, h_base = run_mgba(runner, rom, bios, players, total_frames, ev, [(host_addr, 4)])
+    h_addrs = [
+        (syms['sHostActive'], 1),
+        (syms['sHostSharedAudio'], 1),
+        (syms['sHostJpBc2'], 1),
+        (syms['sHostBattleCpuFill'], 1),
+        (syms['sHostModernScoring'], 1),
+    ]
+    h_data, h_base = run_mgba(runner, rom, bios, players, total_frames, ev, h_addrs)
 
-    host_exp_flags, host_exp_fill, _ = expected_settings(player_toggles[0])
+    host_exp_flags, host_exp_fill, _, _ = expected_settings(player_toggles[0])
     exp_host_shared = 1 if (host_exp_flags & OPT_SHARED_AUDIO) else 0
     exp_host_bc2 = 1 if (host_exp_flags & OPT_JP_BC2) else 0
     exp_host_fill = host_exp_fill
+    exp_host_scoring = 1 if (host_exp_flags & OPT_MODERN_SCORING) else 0
 
-    # Verify local settings untouched + host overrides synced identically
     for p, tog in enumerate(player_toggles):
-        exp_flags, exp_fill, exp_lod = expected_settings(tog)
+        exp_flags, exp_fill, exp_lod, exp_color = expected_settings(tog)
         sd = s_data['nodes'][p]['dump']
         word1 = read_u32(sd, s_base, SETTINGS_ADDR + 4)
         word2 = read_u32(sd, s_base, SETTINGS_ADDR + 8)
         assert ((word1 >> 16) & 0xFFFF) == exp_flags, f'{name} P{p}: local flags overwritten'
         assert ((word1 >> 8) & 0xFF) == exp_fill, f'{name} P{p}: local fill overwritten'
         assert (word2 & 0xFF) == exp_lod, f'{name} P{p}: local lod overwritten'
+        assert ((word2 >> 8) & 0xFF) == exp_color, f'{name} P{p}: local color overwritten'
 
         hd = h_data['nodes'][p]['dump']
         assert read_u8(hd, h_base, syms['sHostActive']) == 1, f'{name} P{p}: sHostActive != 1'
         assert read_u8(hd, h_base, syms['sHostSharedAudio']) == exp_host_shared, f'{name} P{p}: shared mismatch'
         assert read_u8(hd, h_base, syms['sHostJpBc2']) == exp_host_bc2, f'{name} P{p}: bc2 mismatch'
         assert read_u8(hd, h_base, syms['sHostBattleCpuFill']) == exp_host_fill, f'{name} P{p}: fill mismatch'
+        assert read_u8(hd, h_base, syms['sHostModernScoring']) == exp_host_scoring, f'{name} P{p}: scoring mismatch'
 
-    # Verify active game state, course, exact driverCount, & bit-exact physics across all consoles!
     dcount_addr = syms['gSceneState'] + 0x24 + 0x7F0
     d_data, d_base = run_mgba(runner, rom, bios, players, total_frames, ev, [(dcount_addr, 1)])
     games = [n['game'] for n in h_data['nodes']]
     for p, g in enumerate(games):
         assert g is not None, f'{name} P{p}: missing game state dump'
-        assert g['sceneMain'] == (syms['race_main'] | 1), (
-            f'{name} P{p}: not in race_main (got {hex(g["sceneMain"])})')
+        assert g['sceneMain'] == (syms['race_main'] | 1), f'{name} P{p}: not in race_main ({hex(g["sceneMain"])})'
         assert g['humanCount'] == players, f'{name} P{p}: humanCount={g["humanCount"]} != {players}'
         got_dc = read_u8(d_data['nodes'][p]['dump'], d_base, dcount_addr)
-        assert got_dc == exp_driver_count, (
-            f'{name} P{p}: driverCount={got_dc} != expected {exp_driver_count}')
+        assert got_dc == exp_driver_count, f'{name} P{p}: driverCount={got_dc} != expected {exp_driver_count}'
     state_lists = [
         [(d['position'], d['yaw'], d['checkpoint'], d['lap'], d['points'], d['balloons'])
          for d in g['drivers'][:exp_driver_count]]
         for g in games
     ]
     assert all(sl == state_lists[0] for sl in state_lists), f'{name}: PHYSICS DIVERGENCE! {state_lists}'
-    # Confirm link had zero collisions
     assert h_data['collisions'] == 0, f'{name}: collisions={h_data["collisions"]}'
-    print(f'PASS {name:28s} {players}P  drivers={exp_driver_count}  host=(sh={exp_host_shared},bc2={exp_host_bc2},fill={exp_host_fill})  state=BIT-EXACT')
+    print(f'PASS {name:28s} {players}P  drivers={exp_driver_count}  host=(sh={exp_host_shared},bc2={exp_host_bc2},fill={exp_host_fill},sc={exp_host_scoring})  state=BIT-EXACT')
 
 
 def main():
@@ -376,21 +417,33 @@ def main():
     syms = {
         k: load_sym(a.elf, k)
         for k in ('sRing', 'sHostActive', 'sHostSharedAudio', 'sHostJpBc2',
-                  'sHostBattleCpuFill', 'gRingStereoEnabled', 'gRingForceFullResSprites',
+                  'sHostBattleCpuFill', 'sHostModernScoring',
+                  'gRingStereoEnabled', 'gRingForceFullResSprites',
+                  'gRingBalloonColors', 'gRingPlayerMarkers', 'gRingMinimapColors',
                   'gSceneState', 'race_main')
     }
 
-    # Toggle maps (from default build: ENHANCED=1, STEREO=1, JP_SUNSET=1, BC2=0, FILL=0, SHARED=0, UNLOCK=0, TT=1, CON9=0, LOD=0)
+    # Toggle maps relative to --profile definitive defaults
+    # (BC2=JP, FILL=0, SHARED=OFF, SCORING=MODERN, AUDIO=ENHANCED, STEREO=ON, SUNSET=JP,
+    #  COLOR=AUTO, BALLOONS=COLORED, MARKERS=ON, MINIMAP=COLORED, BOOT=OFF, UNLOCK=OFF,
+    #  TT=ON, TT_RESET=ON, CON9=OFF, LOD=AUTO)
     ALL_ENHANCED = {
-        ROW_BC2: 1, ROW_BATTLE_CPU: 2, ROW_SHARED_AUDIO: 1,
+        ROW_BATTLE_CPU: 2, ROW_SHARED_AUDIO: 1, ROW_COLOR: 3,
         ROW_UNLOCK_ALL: 1, ROW_CON9_AUDIO: 1, ROW_SPRITE_LOD: 1,
     }
     ALL_MINIMAL = {
-        ROW_AUDIO: 1, ROW_STEREO: 1, ROW_SUNSET: 1,
-        ROW_TT_DELTAS: 1, ROW_SPRITE_LOD: -1,
+        ROW_BC2: 1, ROW_LINK_SCORING: 1, ROW_AUDIO: 1, ROW_STEREO: 1, ROW_SUNSET: 1,
+        ROW_COLOR: 1, ROW_BALLOONS: 1, ROW_PLAYER_MARKERS: 1, ROW_MINIMAP_MARKERS: 1,
+        ROW_TT_DELTAS: 1, ROW_TT_QUICK_RESET: 1, ROW_SPRITE_LOD: -1,
     }
-    MIX_A = { ROW_AUDIO: 1, ROW_SUNSET: 1, ROW_BATTLE_CPU: 1, ROW_SHARED_AUDIO: 1, ROW_SPRITE_LOD: 1 }
-    MIX_B = { ROW_STEREO: 1, ROW_BC2: 1, ROW_UNLOCK_ALL: 1, ROW_CON9_AUDIO: 1, ROW_SPRITE_LOD: -1 }
+    MIX_A = {
+        ROW_BATTLE_CPU: 1, ROW_SHARED_AUDIO: 1, ROW_AUDIO: 1, ROW_SUNSET: 1,
+        ROW_COLOR: 2, ROW_BALLOONS: 1, ROW_SPRITE_LOD: 1,
+    }
+    MIX_B = {
+        ROW_BC2: 1, ROW_LINK_SCORING: 1, ROW_STEREO: 1, ROW_PLAYER_MARKERS: 1,
+        ROW_MINIMAP_MARKERS: 1, ROW_UNLOCK_ALL: 1, ROW_CON9_AUDIO: 1, ROW_SPRITE_LOD: -1,
+    }
 
     if not a.races_only:
         run_scenario('host_enhanced_vs_min_2p', a.runner, a.rom, a.bios, syms,
@@ -404,7 +457,6 @@ def main():
         run_scenario('exit_clears_overrides_2p', a.runner, a.rom, a.bios, syms,
                      [ALL_ENHANCED, ALL_MINIMAL], a.results, check_exit_clear=True)
 
-    # Full active race & battle determinism checks
     run_active_scenario('race_sunset_jp_vs_us_2p', a.runner, a.rom, a.bios, syms,
                         [ALL_ENHANCED, ALL_MINIMAL], a.results,
                         battle=False, course_idx=11, exp_driver_count=2)
@@ -414,7 +466,7 @@ def main():
     run_active_scenario('battle_bc2_none_vs_fill8_2p', a.runner, a.rom, a.bios, syms,
                         [ALL_MINIMAL, ALL_ENHANCED], a.results,
                         battle=True, course_idx=1, exp_driver_count=2)
-    print('PASS all mixed-settings Ring Link isolation, host-sync, and active determinism scenarios!')
+    print('PASS all mixed-settings Ring Link isolation, 4-bit host-sync, and active determinism scenarios!')
 
 
 if __name__ == '__main__':

@@ -323,17 +323,47 @@ static const SoundTestEntry sBgmList[] = {
 };
 #define BGM_LIST_COUNT ((int)(sizeof(sBgmList) / sizeof(sBgmList[0])))
 
+#define OPT_VISIBLE_ROWS 10
+
+static const u16 sOptPalette[16] = {
+    0x0000, /* 0: black */
+    0x48C2, /* 1: MKSC royal blue checker dark */
+    0x5524, /* 2: MKSC royal blue checker light */
+    0x2841, /* 3: deep navy panel fill */
+    0x1000, /* 4: dark outline / shadow */
+    0x6185, /* 5: active row / tab highlight blue */
+    0x7FFF, /* 6: crisp white */
+    0x5294, /* 7: mid grey */
+    0x03DF, /* 8: MKSC gold / yellow accent */
+    0x7F14, /* 9: light sky blue */
+    0x27C8, /* 10: emerald green (ON) */
+    0x56B5, /* 11: muted slate (OFF / inactive) */
+    0x71E8, /* 12: bevel highlight blue */
+    0x001F, /* 13: red */
+    0x7FFF, /* 14: white */
+    0x7FFF, /* 15: white */
+};
+
 enum {
-    OPT_ROW_AUDIO = 0,
+#ifdef MKSC_RING_JP_BC2
+    OPT_ROW_BC2 = 0,
+    OPT_ROW_BATTLE_CPU,
+#else
+    OPT_ROW_BATTLE_CPU = 0,
+#endif
+    OPT_ROW_SHARED_AUDIO,
+    OPT_ROW_LINK_SCORING,
+    OPT_ROW_AUDIO,
     OPT_ROW_STEREO,
     OPT_ROW_SUNSET,
-#ifdef MKSC_RING_JP_BC2
-    OPT_ROW_BC2,
-#endif
-    OPT_ROW_BATTLE_CPU,
-    OPT_ROW_SHARED_AUDIO,
+    OPT_ROW_COLOR,
+    OPT_ROW_BALLOONS,
+    OPT_ROW_PLAYER_MARKERS,
+    OPT_ROW_MINIMAP_MARKERS,
+    OPT_ROW_RING_BOOT,
     OPT_ROW_UNLOCK_ALL,
     OPT_ROW_TT_DELTAS,
+    OPT_ROW_TT_QUICK_RESET,
     OPT_ROW_CON9_AUDIO,
     OPT_ROW_SPRITE_LOD,
     OPT_ROW_COUNT
@@ -347,16 +377,23 @@ typedef struct
 } OptRowMeta;
 
 static const OptRowMeta sOptMeta[OPT_ROW_COUNT] = {
-    { "AUDIO QUALITY",   FALSE, "ORIGINAL OR ENHANCED FIDELITY" },
-    { "STEREO",          FALSE, "MONO OR STEREO SOUND" },
-    { "SUNSET WILDS",    FALSE, "LAUNCH JP OR US COURSE ART" },
 #ifdef MKSC_RING_JP_BC2
     { "BATTLE COURSE 2", TRUE,  "JP OR US TRACK LAYOUT" },
 #endif
     { "BATTLE CPU FILL", TRUE,  "ADD CPUS TO EMPTY SLOTS" },
     { "SHARED AUDIO",    TRUE,  "ONLY P1 PLAYS MUSIC IN LINK" },
+    { "LINK SCORING",    TRUE,  "MODERN POINTS OR 1 PER WIN" },
+    { "AUDIO QUALITY",   FALSE, "ORIGINAL OR ENHANCED FIDELITY" },
+    { "STEREO",          FALSE, "MONO OR STEREO SOUND" },
+    { "SUNSET WILDS",    FALSE, "LAUNCH JP OR US COURSE ART" },
+    { "COLOR PROFILE",   FALSE, "DISPLAY COLOR CORRECTION" },
+    { "BATTLE BALLOONS", FALSE, "COLORED OR RED BALLOONS" },
+    { "PLAYER MARKERS",  FALSE, "P1-P8 TAGS OVER KARTS" },
+    { "MINIMAP MARKERS", FALSE, "COLORED OR ORIGINAL MAP DOTS" },
+    { "RING LINK BOOT",  FALSE, "BOOT DIRECTLY TO RING LINK" },
     { "UNLOCK ALL",      FALSE, "TEMP OPEN ALL, KEEPS SAVES" },
     { "TT SPLITS",       FALSE, "+/- TIME IN TIME TRIAL" },
+    { "TT QUICK RESET",  FALSE, "L+R+SEL RESTARTS TIME TRIAL" },
     { "SPECTATOR AUDIO", FALSE, "SOUND FOR VIEWER CONSOLES" },
     { "SPRITE DETAIL",   FALSE, "USE SHARP SPRITES WHEN BETTER" },
 };
@@ -372,22 +409,6 @@ static void optValueText(int row, char* out, u8* colorOut)
     u8 c = 6; /* default white */
     switch (row)
     {
-    case OPT_ROW_AUDIO:
-#ifdef MKSC_RING_MUSIC_RESTORE
-        if (ringSettings_restoredAudio()) { optCopyStr(out, "ENHANCED"); c = 10; }
-        else { optCopyStr(out, "ORIGINAL"); c = 9; }
-#else
-        optCopyStr(out, "ORIGINAL"); c = 9;
-#endif
-        break;
-    case OPT_ROW_STEREO:
-        if (ringSettings_getFlag(RING_OPT_STEREO_PANNING)) { optCopyStr(out, "ON"); c = 10; }
-        else { optCopyStr(out, "OFF"); c = 11; }
-        break;
-    case OPT_ROW_SUNSET:
-        if (ringSettings_getFlag(RING_OPT_JP_SUNSET)) { optCopyStr(out, "JP"); c = 6; }
-        else { optCopyStr(out, "US"); c = 9; }
-        break;
 #ifdef MKSC_RING_JP_BC2
     case OPT_ROW_BC2:
         if (ringSettings_getFlag(RING_OPT_JP_BC2)) { optCopyStr(out, "JP"); c = 6; }
@@ -406,12 +427,61 @@ static void optValueText(int row, char* out, u8* colorOut)
         if (ringSettings_getFlag(RING_OPT_SHARED_AUDIO)) { optCopyStr(out, "ON"); c = 10; }
         else { optCopyStr(out, "OFF"); c = 11; }
         break;
+    case OPT_ROW_LINK_SCORING:
+        if (ringSettings_getFlag(RING_OPT_MODERN_SCORING)) { optCopyStr(out, "MODERN"); c = 10; }
+        else { optCopyStr(out, "ORIGINAL"); c = 9; }
+        break;
+    case OPT_ROW_AUDIO:
+#ifdef MKSC_RING_MUSIC_RESTORE
+        if (ringSettings_restoredAudio()) { optCopyStr(out, "ENHANCED"); c = 10; }
+        else { optCopyStr(out, "ORIGINAL"); c = 9; }
+#else
+        optCopyStr(out, "ORIGINAL"); c = 9;
+#endif
+        break;
+    case OPT_ROW_STEREO:
+        if (ringSettings_getFlag(RING_OPT_STEREO_PANNING)) { optCopyStr(out, "ON"); c = 10; }
+        else { optCopyStr(out, "OFF"); c = 11; }
+        break;
+    case OPT_ROW_SUNSET:
+        if (ringSettings_getFlag(RING_OPT_JP_SUNSET)) { optCopyStr(out, "JP"); c = 6; }
+        else { optCopyStr(out, "US"); c = 9; }
+        break;
+    case OPT_ROW_COLOR:
+        {
+            u8 cp = ringSettings_getColorProfile();
+            if (cp == RING_COLOR_OPT_GBA) { optCopyStr(out, "GBA"); c = 9; }
+            else if (cp == RING_COLOR_OPT_DS) { optCopyStr(out, "DS"); c = 6; }
+            else if (cp == RING_COLOR_OPT_GBP) { optCopyStr(out, "GBP"); c = 6; }
+            else { optCopyStr(out, "AUTO"); c = 10; }
+        }
+        break;
+    case OPT_ROW_BALLOONS:
+        if (ringSettings_getFlag(RING_OPT_BALLOON_COLORS)) { optCopyStr(out, "COLORED"); c = 10; }
+        else { optCopyStr(out, "ORIGINAL"); c = 9; }
+        break;
+    case OPT_ROW_PLAYER_MARKERS:
+        if (ringSettings_getFlag(RING_OPT_PLAYER_MARKERS)) { optCopyStr(out, "ON"); c = 10; }
+        else { optCopyStr(out, "OFF"); c = 11; }
+        break;
+    case OPT_ROW_MINIMAP_MARKERS:
+        if (ringSettings_getFlag(RING_OPT_MINIMAP_COLORS)) { optCopyStr(out, "COLORED"); c = 10; }
+        else { optCopyStr(out, "ORIGINAL"); c = 9; }
+        break;
+    case OPT_ROW_RING_BOOT:
+        if (ringSettings_getFlag(RING_OPT_RING_BOOT)) { optCopyStr(out, "ON"); c = 10; }
+        else { optCopyStr(out, "OFF"); c = 11; }
+        break;
     case OPT_ROW_UNLOCK_ALL:
         if (ringSettings_getFlag(RING_OPT_UNLOCK_ALL)) { optCopyStr(out, "ON"); c = 10; }
         else { optCopyStr(out, "OFF"); c = 11; }
         break;
     case OPT_ROW_TT_DELTAS:
         if (ringSettings_getFlag(RING_OPT_TT_LAP_DELTAS)) { optCopyStr(out, "ON"); c = 10; }
+        else { optCopyStr(out, "OFF"); c = 11; }
+        break;
+    case OPT_ROW_TT_QUICK_RESET:
+        if (ringSettings_getFlag(RING_OPT_TT_QUICK_RESET)) { optCopyStr(out, "ON"); c = 10; }
         else { optCopyStr(out, "OFF"); c = 11; }
         break;
     case OPT_ROW_CON9_AUDIO:
@@ -455,24 +525,10 @@ static void optFormatNum(char* out, int val)
     out[p] = 0;
 }
 
-static void optToggleRow(int row, int dir)
+static void optToggleRow(int row, int dir, int playingId, bool32 fastTempo)
 {
     switch (row)
     {
-    case OPT_ROW_AUDIO:
-#ifdef MKSC_RING_MUSIC_RESTORE
-        ringSettings_setFlag(RING_OPT_RESTORED_AUDIO, !ringSettings_getFlag(RING_OPT_RESTORED_AUDIO));
-        m4aMPlayAllStop();
-        ringSettings_applyAudioMode();
-        m4aSongNumStart(SONG_MENU);
-#endif
-        break;
-    case OPT_ROW_STEREO:
-        ringSettings_setFlag(RING_OPT_STEREO_PANNING, !ringSettings_getFlag(RING_OPT_STEREO_PANNING));
-        break;
-    case OPT_ROW_SUNSET:
-        ringSettings_setFlag(RING_OPT_JP_SUNSET, !ringSettings_getFlag(RING_OPT_JP_SUNSET));
-        break;
 #ifdef MKSC_RING_JP_BC2
     case OPT_ROW_BC2:
         ringSettings_setFlag(RING_OPT_JP_BC2, !ringSettings_getFlag(RING_OPT_JP_BC2));
@@ -489,11 +545,61 @@ static void optToggleRow(int row, int dir)
     case OPT_ROW_SHARED_AUDIO:
         ringSettings_setFlag(RING_OPT_SHARED_AUDIO, !ringSettings_getFlag(RING_OPT_SHARED_AUDIO));
         break;
+    case OPT_ROW_LINK_SCORING:
+        ringSettings_setFlag(RING_OPT_MODERN_SCORING, !ringSettings_getFlag(RING_OPT_MODERN_SCORING));
+        break;
+    case OPT_ROW_AUDIO:
+#ifdef MKSC_RING_MUSIC_RESTORE
+        ringSettings_setFlag(RING_OPT_RESTORED_AUDIO, !ringSettings_getFlag(RING_OPT_RESTORED_AUDIO));
+        m4aMPlayAllStop();
+        ringSettings_applyAudioMode();
+        if (playingId >= 0)
+        {
+            m4aSongNumStart((u16)playingId);
+            m4aMPlayTempoControl(gMPlayTable[gSongTable[playingId].ms].info, fastTempo ? 320 : 256);
+        }
+#else
+        (void)playingId;
+        (void)fastTempo;
+#endif
+        break;
+    case OPT_ROW_STEREO:
+        /* SoundMainRAM reads gRingStereoEnabled every audio frame; keep playing
+         * Sound Test track running continuously without stopping or restarting. */
+        ringSettings_setFlag(RING_OPT_STEREO_PANNING, !ringSettings_getFlag(RING_OPT_STEREO_PANNING));
+        break;
+    case OPT_ROW_SUNSET:
+        ringSettings_setFlag(RING_OPT_JP_SUNSET, !ringSettings_getFlag(RING_OPT_JP_SUNSET));
+        break;
+    case OPT_ROW_COLOR:
+        {
+            int cur = (int)ringSettings_getColorProfile() + dir;
+            if (cur < 0) cur = RING_COLOR_OPT_GBP;
+            if (cur > RING_COLOR_OPT_GBP) cur = RING_COLOR_OPT_AUTO;
+            ringSettings_setColorProfile((u8)cur);
+            ring_transformPalette(sOptPalette, (u16*)PLTT, 16);
+        }
+        break;
+    case OPT_ROW_BALLOONS:
+        ringSettings_setFlag(RING_OPT_BALLOON_COLORS, !ringSettings_getFlag(RING_OPT_BALLOON_COLORS));
+        break;
+    case OPT_ROW_PLAYER_MARKERS:
+        ringSettings_setFlag(RING_OPT_PLAYER_MARKERS, !ringSettings_getFlag(RING_OPT_PLAYER_MARKERS));
+        break;
+    case OPT_ROW_MINIMAP_MARKERS:
+        ringSettings_setFlag(RING_OPT_MINIMAP_COLORS, !ringSettings_getFlag(RING_OPT_MINIMAP_COLORS));
+        break;
+    case OPT_ROW_RING_BOOT:
+        ringSettings_setFlag(RING_OPT_RING_BOOT, !ringSettings_getFlag(RING_OPT_RING_BOOT));
+        break;
     case OPT_ROW_UNLOCK_ALL:
         ringSettings_setFlag(RING_OPT_UNLOCK_ALL, !ringSettings_getFlag(RING_OPT_UNLOCK_ALL));
         break;
     case OPT_ROW_TT_DELTAS:
         ringSettings_setFlag(RING_OPT_TT_LAP_DELTAS, !ringSettings_getFlag(RING_OPT_TT_LAP_DELTAS));
+        break;
+    case OPT_ROW_TT_QUICK_RESET:
+        ringSettings_setFlag(RING_OPT_TT_QUICK_RESET, !ringSettings_getFlag(RING_OPT_TT_QUICK_RESET));
         break;
     case OPT_ROW_CON9_AUDIO:
         ringSettings_setFlag(RING_OPT_DIRECTOR_AUDIO, !ringSettings_getFlag(RING_OPT_DIRECTOR_AUDIO));
@@ -509,7 +615,7 @@ static void optToggleRow(int row, int dir)
     }
 }
 
-static void optDrawFrame(int tab, int cursor, int scroll, int bgmIdx, int sfxId, int stMode, bool32 fastTempo, int playingId)
+static void optDrawFrame(int tab, int cursor, int optScroll, int scroll, int bgmIdx, int sfxId, int stMode, bool32 fastTempo, int playingId)
 {
     u16* fb = optBackBuf();
     int i;
@@ -526,30 +632,41 @@ static void optDrawFrame(int tab, int cursor, int scroll, int bgmIdx, int sfxId,
 
     if (tab == 0)
     {
-        for (i = 0; i < OPT_ROW_COUNT; i++)
+        int visible = OPT_ROW_COUNT < OPT_VISIBLE_ROWS ? OPT_ROW_COUNT : OPT_VISIBLE_ROWS;
+        for (i = 0; i < visible; i++)
         {
+            int row = optScroll + i;
             int ry = 29 + i * 10;
             char val[16];
             u8 vc = 6;
-            bool32 sel = (i == cursor);
+            bool32 sel = (row == cursor);
             if (sel)
-                optRect(fb, 11, ry - 1, 218, 9, 5);
-            optText(fb, sel ? 20 : 15, ry, sOptMeta[i].name, 6, 4);
+                optRect(fb, 11, ry - 1, 214, 9, 5);
+            optText(fb, sel ? 20 : 15, ry, sOptMeta[row].name, 6, 4);
             if (sel)
                 optText(fb, 12, ry, ">", 8, 4);
-            optValueText(i, val, &vc);
-            optText(fb, 160, ry, val, vc, 4);
+            optValueText(row, val, &vc);
+            optText(fb, 156, ry, val, vc, 4);
             if (sel)
             {
-                optText(fb, 152, ry, "<", 8, 4);
-                optText(fb, 218, ry, ">", 8, 4);
+                optText(fb, 148, ry, "<", 8, 4);
+                optText(fb, 216, ry, ">", 8, 4);
             }
+        }
+        if (OPT_ROW_COUNT > OPT_VISIBLE_ROWS)
+        {
+            int trackH = 98;
+            int thumbH = (trackH * OPT_VISIBLE_ROWS) / OPT_ROW_COUNT;
+            int maxScroll = OPT_ROW_COUNT - OPT_VISIBLE_ROWS;
+            int thumbY = 29 + (optScroll * (trackH - thumbH)) / maxScroll;
+            optRect(fb, 227, 29, 2, trackH, 4);
+            optRect(fb, 227, thumbY, 2, thumbH, 12);
         }
         /* Footer scope tag + plain-English description */
         {
             const char* tag = sOptMeta[cursor].isHost ? "HOST:" : "LOCAL:";
             u8 tagColor = sOptMeta[cursor].isHost ? 8 : 9;
-            int descX = sOptMeta[cursor].isHost ? 50 : 56;
+            int descX = sOptMeta[cursor].isHost ? 48 : 54;
             optFrame(fb, 8, 136, 224, 18, 3, 4, 12);
             optText(fb, 14, 142, tag, tagColor, 4);
             optText(fb, descX, 142, sOptMeta[cursor].desc, 6, 4);
@@ -627,27 +744,10 @@ static bool32 optAnyAudioPlaying(void)
 
 bool32 ringOptions_main(void)
 {
-    static const u16 sOptPalette[16] = {
-        0x0000, /* 0: black */
-        0x48C2, /* 1: MKSC royal blue checker dark */
-        0x5524, /* 2: MKSC royal blue checker light */
-        0x2841, /* 3: deep navy panel fill */
-        0x1000, /* 4: dark outline / shadow */
-        0x6185, /* 5: active row / tab highlight blue */
-        0x7FFF, /* 6: crisp white */
-        0x5294, /* 7: mid grey */
-        0x03DF, /* 8: MKSC gold / yellow accent */
-        0x7F14, /* 9: light sky blue */
-        0x27C8, /* 10: emerald green (ON) */
-        0x56B5, /* 11: muted slate (OFF / inactive) */
-        0x71E8, /* 12: bevel highlight blue */
-        0x001F, /* 13: red */
-        0x7FFF, /* 14: white */
-        0x7FFF, /* 15: white */
-    };
     extern u16 gKeyTriggerBuf[8];
     int tab = 0;
     int cursor = 0;
+    int optScroll = 0;
     int bgmIdx = 2; /* MAIN MENU */
     int sfxId = 141;
     int stMode = 0; /* 0 = BGM, 1 = SFX */
@@ -677,7 +777,7 @@ bool32 ringOptions_main(void)
     REG_DISPCNT = DISPCNT_FORCED_BLANK | DISPCNT_MODE_4 | DISPCNT_BG2_ON;
     /* Render initial frame into back buffer (page 1) while display is still blanked,
      * then wait for VBlank before unblanking onto page 1 so Title VRAM never flashes. */
-    optDrawFrame(tab, cursor, scroll, bgmIdx, sfxId, stMode, fastTempo, playingId);
+    optDrawFrame(tab, cursor, optScroll, scroll, bgmIdx, sfxId, stMode, fastTempo, playingId);
     sOptPageReady = 0;
     VBlankIntrWait();
     REG_DISPCNT = DISPCNT_MODE_4 | DISPCNT_BG2_ON | 0x10;
@@ -689,7 +789,7 @@ bool32 ringOptions_main(void)
         u16 trig;
         if (needsDraw)
         {
-            optDrawFrame(tab, cursor, scroll, bgmIdx, sfxId, stMode, fastTempo, playingId);
+            optDrawFrame(tab, cursor, optScroll, scroll, bgmIdx, sfxId, stMode, fastTempo, playingId);
             needsDraw = FALSE;
         }
         main_frameProc();
@@ -706,19 +806,27 @@ bool32 ringOptions_main(void)
             if (trig & DPAD_UP)
             {
                 cursor = (cursor > 0) ? cursor - 1 : OPT_ROW_COUNT - 1;
+                if (cursor < optScroll)
+                    optScroll = cursor;
+                else if (cursor >= optScroll + OPT_VISIBLE_ROWS)
+                    optScroll = cursor - OPT_VISIBLE_ROWS + 1;
                 needsDraw = TRUE;
                 m4aSongNumStart(SONG_141);
             }
             else if (trig & DPAD_DOWN)
             {
                 cursor = (cursor + 1 < OPT_ROW_COUNT) ? cursor + 1 : 0;
+                if (cursor < optScroll)
+                    optScroll = cursor;
+                else if (cursor >= optScroll + OPT_VISIBLE_ROWS)
+                    optScroll = cursor - OPT_VISIBLE_ROWS + 1;
                 needsDraw = TRUE;
                 m4aSongNumStart(SONG_141);
             }
             else if (trig & (DPAD_LEFT | DPAD_RIGHT | A_BUTTON))
             {
                 int dir = (trig & DPAD_LEFT) ? -1 : 1;
-                optToggleRow(cursor, dir);
+                optToggleRow(cursor, dir, playingId, fastTempo);
                 dirty = TRUE;
                 needsDraw = TRUE;
                 m4aSongNumStart(SONG_142);
@@ -741,7 +849,10 @@ bool32 ringOptions_main(void)
             {
                 fastTempo = !fastTempo;
                 needsDraw = TRUE;
-                m4aMPlayTempoControl(gMPlayTable[0].info, fastTempo ? 320 : 256);
+                if (playingId >= 0)
+                    m4aMPlayTempoControl(gMPlayTable[gSongTable[playingId].ms].info, fastTempo ? 320 : 256);
+                else
+                    m4aMPlayTempoControl(gMPlayTable[0].info, fastTempo ? 320 : 256);
                 m4aSongNumStart(SONG_141);
             }
             else if (stMode == 0)

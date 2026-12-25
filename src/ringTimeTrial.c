@@ -213,7 +213,7 @@ bool32 ringTimeTrial_tick(void* raceState)
         sDebounce--;
 
     /* 1. Instant Quick-Restart shortcut: L + R + SELECT */
-    if (sDebounce == 0 && !(state->raceOptions & 0x40))
+    if (ringSettings_ttQuickReset() && sDebounce == 0 && !(state->raceOptions & 0x40))
     {
         u16 held = gKeyBuf[0];
         u16 trig = gKeyTriggerBuf[0];

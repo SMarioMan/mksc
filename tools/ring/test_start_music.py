@@ -15,6 +15,7 @@ p.add_argument('--host', type=int, default=0)
 p.add_argument('--boot-ring', action='store_true')
 p.add_argument('--reference-rom', type=Path, help='Normal-audio build used as the native countdown timing oracle')
 p.add_argument('--reference-elf', type=Path)
+p.add_argument('--reference-boot-ring', action='store_true')
 a = p.parse_args()
 if bool(a.reference_rom) != bool(a.reference_elf):
     p.error('Supply both native reference files')
@@ -28,11 +29,13 @@ for line in subprocess.check_output(['arm-none-eabi-nm', '-n', str(a.elf)], text
         symbols[fields[2]] = int(fields[0], 16)
 rom = a.rom.read_bytes()
 song = lambda i: struct.unpack_from('<I', rom, symbols['gSongTable'] - 0x08000000 + i * 8)[0]
-for mode in ('vs', 'battle', 'gp'):
+
+
+def write_mode_inputs(path: Path, mode: str, boot_ring: bool):
     rows = []
     for line in (Path(__file__).parent / 'inputs/ring-vs.csv').read_text().splitlines():
         frame, player, key = (int(value, 16 if i == 2 else 10) for i, value in enumerate(line.split(',')))
-        if player or frame >= 3500 or (a.boot_ring and frame < 1500):
+        if player or frame >= 3500 or (boot_ring and frame < 1500):
             continue
         if mode != 'vs' and frame in (2500, 2515):
             continue
@@ -40,8 +43,12 @@ for mode in ('vs', 'battle', 'gp'):
             rows.append((frame, peer if frame < 1500 or frame in (2000, 2015) else a.host, key))
     if mode != 'vs':
         rows += [(1600, a.host, 128 if mode == 'battle' else 64), (1615, a.host, 0)]
+    path.write_text(''.join(f'{f},{i},{k:x}\n' for f, i, k in sorted(rows)))
+
+
+for mode in ('vs', 'battle', 'gp'):
     inputs = a.results / (mode + '-inputs.csv')
-    inputs.write_text(''.join(f'{f},{i},{k:x}\n' for f, i, k in sorted(rows)))
+    write_mode_inputs(inputs, mode, a.boot_ring)
     video = a.results / (mode + '-video.csv')
     command = [str(a.runner), '--ring', '--ring-quantum', '2048', '--rom', str(a.rom), '--bios', str(a.bios),
                            '--players', str(a.players), '--frames', '4600', '--input', str(inputs),
@@ -65,9 +72,12 @@ for mode in ('vs', 'battle', 'gp'):
     if a.reference_rom:
         reference_symbols = {f[2]: int(f[0], 16) for line in subprocess.check_output(
             ['arm-none-eabi-nm', '-n', str(a.reference_elf)], text=True).splitlines() if len(f := line.split()) == 3}
+        reference_inputs = a.results / (mode + '-native-inputs.csv')
+        write_mode_inputs(reference_inputs, mode, a.reference_boot_ring)
         reference_video = a.results / (mode + '-native-video.csv')
         reference_command = command.copy()
         reference_command[reference_command.index('--rom') + 1] = str(a.reference_rom)
+        reference_command[reference_command.index('--input') + 1] = str(reference_inputs)
         reference_command[reference_command.index('--video-log') + 1] = str(reference_video)
         reference_command[reference_command.index('--barrier-state') + 1] = hex(reference_symbols['sRing'])
         reference = subprocess.run(reference_command, capture_output=True, text=True, timeout=300)

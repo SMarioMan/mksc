@@ -28,5 +28,6 @@ bool32 ringMirror_isRaceActive(void);
 u16 ringMirror_swapKeys(u16 keys);
 void ringMirror_setupClassMenu(u32* widgetBlock);
 s32 ringMirror_onSelectClass(s32 selectedValue);
+s32 ringMirror_charConfirmTargetAngle(void);
 
 #endif

@@ -122,11 +122,12 @@ int main(void){
 (a.results/'main.c').write_text(source)
 (a.results/'bios.s').write_text('.include "asm/macros.inc"\n.syntax unified\n.text\nthumb_func_start CpuFastSet\nCpuFastSet:\n swi 12\n bx lr\nthumb_func_start VBlankIntrWait\nVBlankIntrWait:\n swi 5\n bx lr\n')
 lib=subprocess.check_output(["arm-none-eabi-gcc","-print-libgcc-file-name"],text=True).strip().rsplit("/",1)[0]
+(a.results/'link.ld').write_text((root/'tools/ring-poc/link.ld').read_text().replace('*(.text*)', '*(.text*) *(.ring_irq*)'))
 commands=[
  ['arm-none-eabi-as','-mcpu=arm7tdmi','-o',str(a.results/'start.o'),str(root/'tools/ring-poc/start.s')],
  ['arm-none-eabi-as','-mcpu=arm7tdmi','-I',str(root),'-o',str(a.results/'bios.o'),str(a.results/'bios.s')],
  ['arm-none-eabi-gcc','-mcpu=arm7tdmi','-mthumb','-mthumb-interwork','-O3','-std=gnu89','-fwrapv','-fno-strict-aliasing','-ffunction-sections','-fdata-sections','-ffreestanding','-fno-builtin','-DMKSC_RING=1','-I'+str(root/'src'),'-I'+str(root/'include'),'-I'+str(root/'lib'),'-I'+str(root/'build-ring'),'-c',str(a.results/'main.c'),'-o',str(a.results/'main.o')],
- ['arm-none-eabi-ld','--gc-sections','-T',str(root/'tools/ring-poc/link.ld'),'-o',str(a.results/'identity.elf'),*[str(a.results/k) for k in ('start.o','main.o','bios.o')],'-L'+lib,'-lgcc'],
+ ['arm-none-eabi-ld','--gc-sections','-T',str(a.results/'link.ld'),'-o',str(a.results/'identity.elf'),*[str(a.results/k) for k in ('start.o','main.o','bios.o')],'-L'+lib,'-lgcc'],
  ['arm-none-eabi-objcopy','-O','binary',str(a.results/'identity.elf'),str(a.results/'identity.gba')],
  [str(root/'tools/gbafix/gbafix'),str(a.results/'identity.gba'),'-p','-tIDENTITYCHECK','--silent']]
 for command in commands:

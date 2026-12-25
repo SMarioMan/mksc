@@ -71,20 +71,11 @@ SoundMain_4:
 	ldr r5, lt_o_SoundInfo_pcmBuffer
 	adds r5, r0
  .ifdef MKSC_RING
+    @ ring_audioMixCounter returns the target DMA counter (1..pcmDmaPeriod)
+    @ using the active shared/normal queue depth, or 0 outside Ring Link.
     ldr r4, [sp, 0x10]
     cmp r4, 0
-    beq 991f
-    @ Counter tag is counter+1; queue one/two extra segments by audio policy.
-    subs r4, MKSC_RING_AUDIO_AHEAD
-    bgt 992f
-.if MKSC_RING_AUDIO_AHEAD == 2
-    ldrb r4, [r0, o_SoundInfo_pcmDmaPeriod]
-.else
-    ldrb r1, [r0, o_SoundInfo_pcmDmaPeriod]
-    adds r4, r4, r1
-.endif
-    b 992f
-991:
+    bne 992f
 .endif
 	ldrb r4, [r0, o_SoundInfo_pcmDmaCounter]
 .ifdef MKSC_RING
@@ -369,6 +360,39 @@ _0805F458:
 	ldr r2, [r4, o_SoundChannel_ct]
 	ldr r3, [r4, o_SoundChannel_cp]
 .ifdef MKSC_RING
+	ldr r0, [sp, #0x14]
+	cmp r0, #0
+	bge _ring_call_mix_normal
+	ldrb r0, [r4, o_SoundChannel_type]
+	movs r1, #8
+	tst r0, r1
+	bne _ring_call_mix_normal
+	ldrb r0, [r4, o_SoundChannel_el]
+	cmp r0, #0
+	beq _ring_call_mix_hard_r
+	ldrb r1, [r4, o_SoundChannel_er]
+	cmp r1, #0
+	bne _ring_call_mix_normal
+	strb r0, [r4, o_SoundChannel_er]
+	add r5, r11
+	movs r0, #0
+	str r0, [sp, #0x14]
+	ldr r0, =SoundMainRAM_Buffer
+	bl _ring_bx_r0
+	movs r0, #0
+	strb r0, [r4, o_SoundChannel_er]
+	mvns r0, r0
+	str r0, [sp, #0x14]
+	b _0805F600
+_ring_call_mix_hard_r:
+	str r0, [sp, #0x14]
+	ldr r0, =SoundMainRAM_Buffer
+	bl _ring_bx_r0
+	movs r0, #0
+	mvns r0, r0
+	str r0, [sp, #0x14]
+	b _0805F600
+_ring_call_mix_normal:
 	ldr r0, =SoundMainRAM_Buffer
 	bl _ring_bx_r0
 	b _0805F600
@@ -662,17 +686,15 @@ _rmix_mono_reenter:
 	bic r12, r12, #0xFF0000
 _rmix_mono_fast:
 	ldr r6, [r5]
-	mov r9, #4
-1:
+	.rept 4
 	add r6, r12, r6, ror #8
 	adds lr, lr, r4
-	bcc 2f
+	bcc 1f
 	ldrsb r0, [r3, #1]!
 	mul r12, r10, r0
 	bic r12, r12, #0xFF0000
-2:
-	subs r9, r9, #1
-	bne 1b
+1:
+	.endr
 	str r6, [r5], #4
 	subs r7, r7, #4
 	bgt _rmix_mono_fast
@@ -683,7 +705,7 @@ _rmix_mono_fast:
 	mov r4, r4, lsr #9
 	ldr pc, =_rmix_mono_slow
 
-	/* Resampled mono step >= 1.0 (4x unrolled IWRAM fast path for ANY step >= 1.0) */
+	/* Resampled mono step >= 1.0 (compact IWRAM loop) */
 _rmix_mono_ge1:
 	mov r9, r4, lsr #23
 	add r7, r9, #1
@@ -697,14 +719,16 @@ _rmix_mono_ge1:
 	mov r4, r4, lsl #9
 _rmix_mono_fast2:
 	ldr r6, [r5]
-	.rept 4
+	mov r7, #4
+1:
 	mul r12, r10, r0
 	bic r12, r12, #0xFF0000
 	add r6, r12, r6, ror #8
 	adds lr, lr, r4
 	addcs r3, r3, #1
 	ldrsb r0, [r3, r9]!
-	.endr
+	subs r7, r7, #1
+	bne 1b
 	str r6, [r5], #4
 	subs r8, r8, #4
 	ble _rmix_fast2_done
@@ -772,7 +796,7 @@ _rmix_stereo_fast:
 	mov r4, r4, lsr #9
 	ldr pc, =_rmix_stereo_slow
 
-	/* Resampled stereo step >= 1.0 (4x unrolled IWRAM fast path for ANY step >= 1.0) */
+	/* Resampled stereo step >= 1.0 (compact IWRAM loop) */
 _rmix_stereo_ge1:
 	mov r9, r4, lsr #23
 	add r7, r9, #1
@@ -787,7 +811,7 @@ _rmix_stereo_ge1:
 _rmix_stereo_fast2:
 	ldr r6, [r5]
 	ldr r7, [r5, r11]
-	.rept 4
+1:
 	mul r12, r10, r0
 	bic r12, r12, #0xFF0000
 	add r6, r12, r6, ror #8
@@ -797,7 +821,8 @@ _rmix_stereo_fast2:
 	adds lr, lr, r4
 	addcs r3, r3, #1
 	ldrsb r0, [r3, r9]!
-	.endr
+	adds r5, r5, #0x40000000
+	bcc 1b
 	str r7, [r5, r11]
 	str r6, [r5], #4
 	subs r8, r8, #4
@@ -2546,16 +2571,42 @@ ring_SoundReverbARM:
 	addeq r7, r0, #o_SoundInfo_pcmBuffer
 	addne r7, r5, r8
 	mov r4, r8
+	ldr r9, =0x80808080
+	ldr r10, =0x00FF00FF
 1:
-	ldrsb r0, [r5]
-	ldrsb r1, [r7], #1
+	ldr r0, [r5]
+	ldr r1, [r7], #4
+	eor r0, r0, r9
+	eor r1, r1, r9
+	and r2, r0, r10
+	and r6, r1, r10
+	add r2, r2, r6
+	mul r2, r2, r3
+	and r0, r10, r0, lsr #8
+	and r1, r10, r1, lsr #8
 	add r0, r0, r1
-	mul r1, r0, r3
-	mov r0, r1, asr #8
-	tst r0, #0x80
-	addne r0, r0, #1
-	strb r0, [r5], #1
-	subs r4, r4, #1
+	mul r0, r0, r3
+	mov r6, r2, lsl #16
+	mov r6, r6, lsr #24
+	subs r6, r6, r3
+	addlt r6, r6, #1
+	and r12, r6, #0xFF
+	and r6, r0, #0xFF00
+	subs r6, r6, r3, lsl #8
+	addlt r6, r6, #0x100
+	and r6, r6, #0xFF00
+	orr r12, r12, r6
+	mov r6, r2, lsr #24
+	subs r6, r6, r3
+	addlt r6, r6, #1
+	and r6, r6, #0xFF
+	orr r12, r12, r6, lsl #16
+	mov r6, r0, lsr #24
+	subs r6, r6, r3
+	addlt r6, r6, #1
+	orr r12, r12, r6, lsl #24
+	str r12, [r5], #4
+	subs r4, r4, #4
 	bgt 1b
 	ldr r0, =_081DCF36 + 1
 	bx r0

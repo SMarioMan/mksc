@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Verify Mirror Mode CC-select menu, badge art, gRingMirrorMode activation, and mirrored road rendering."""
 import argparse
+import json
 from pathlib import Path
-import re
 import subprocess
 import tempfile
 from PIL import Image
@@ -33,8 +33,7 @@ def run_capture(runner: Path, bios: Path, rom: Path, events, frames: int, dump_a
         res = subprocess.run(cmd, capture_output=True, text=True, timeout=45)
         if res.returncode != 0:
             raise RuntimeError(f'mgba-link failed ({res.returncode}): {res.stderr}\n{res.stdout}')
-        m = re.search(r'"dump"\s*:\s*\[\s*\[\s*([0-9]+)', res.stdout)
-        val = int(m.group(1)) if m else int(re.search(r'dump.*?([0-9a-fA-F]{1,8})', res.stdout).group(1), 16)
+        val = json.loads(res.stdout)['nodes'][0]['dump'][0]
         ppm = Path(f'{screen_prefix}-0.ppm')
         return val, Image.open(ppm).convert('RGB')
 
@@ -150,7 +149,42 @@ def main():
                 sky_flipped += abs(pm[0]-pf[0]) + abs(pm[1]-pf[1]) + abs(pm[2]-pf[2])
         print(f'Sky art diff: vs_unflipped={sky_unflipped}, vs_hflipped={sky_flipped}')
         assert sky_flipped < sky_unflipped // 2, 'Mirror Mode sky background art is not horizontally flipped!'
-        print('PASS Mirror Mode: 4th CC bar, gRingMirrorMode=1, mirrored road, mirrored sky art, and mirrored HUD minimap verified!')
+        # 7. Mirror Mode Character Select Option 1 verification:
+        # Cursor starts on center RANDOM; move LEFT->UP onto Mario and confirm (A, A).
+        # In Mirror Mode Mario spins in reverse while browsing, stops at angle 0x20
+        # (unflipped frame 8 -> mirrored by pa=-scaleX to face RIGHT), and drives FORWARD right.
+        cs_ev = list(menu_ev)
+        press(cs_ev, 1170, 0x001)  # A on MIRROR -> Character Select
+        press(cs_ev, 1300, 0x020)  # LEFT -> Toad
+        press(cs_ev, 1320, 0x040)  # UP -> Mario
+        press(cs_ev, 1345, 0x001)  # A -> OK? on Mario
+        press(cs_ev, 1375, 0x001)  # A -> confirm spin + drive-off right
+        strip_frames = (1330, 1405, 1418, 1426, 1434)
+        strip_imgs = []
+        for f_cap in strip_frames:
+            _, im = run_capture(a.runner, a.bios, a.rom, cs_ev, f_cap, mirror_addr, td_path / f'cs_{f_cap}')
+            strip_imgs.append(im)
+        mir_ang, _ = run_capture(a.runner, a.bios, a.rom, cs_ev, 1426, 0x0300003C, td_path / 'cs_mir_ang')
+        norm_cs_ev = list(base)
+        press(norm_cs_ev, 1040, 0x080)
+        press(norm_cs_ev, 1080, 0x080)
+        press(norm_cs_ev, 1170, 0x001)
+        press(norm_cs_ev, 1300, 0x020)
+        press(norm_cs_ev, 1320, 0x040)
+        press(norm_cs_ev, 1345, 0x001)
+        press(norm_cs_ev, 1375, 0x001)
+        norm_ang, _ = run_capture(a.runner, a.bios, a.rom, norm_cs_ev, 1426, 0x0300003C, td_path / 'cs_norm_ang')
+        assert mir_ang == 0x20, f'Expected Mirror Char Select stop angle 0x20 (facing RIGHT), got {hex(mir_ang)}'
+        assert norm_ang == 0x60, f'Expected Normal 150cc Char Select stop angle 0x60, got {hex(norm_ang)}'
+        print(f'PASS Mirror Char Select Option 1: Mirror stop angle=0x{mir_ang:02X} (faces RIGHT, drives RIGHT), Normal=0x{norm_ang:02X}')
+        if a.out_dir:
+            w, h = strip_imgs[0].size
+            strip = Image.new('RGB', (w * len(strip_imgs), h))
+            for idx, im in enumerate(strip_imgs):
+                strip.paste(im, (idx * w, 0))
+            strip.save(a.out_dir / 'mirror_charselect_strip.png')
+
+        print('PASS Mirror Mode: 4th CC bar, gRingMirrorMode=1, mirrored road, mirrored sky art, mirrored HUD minimap, and Char Select forward drive-off verified!')
 
 
 if __name__ == '__main__':

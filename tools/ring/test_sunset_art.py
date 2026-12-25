@@ -7,15 +7,16 @@ from restore_sunset_assets import FIXTURE,source_assets,course_record
 p=argparse.ArgumentParser(description=__doc__)
 for key in ('runner','rom','elf','bios','results'):p.add_argument('--'+key,required=True,type=Path)
 p.add_argument('--players',nargs='+',type=int,choices=range(2,9),default=[2,8])
-p.add_argument('--sunset-art',choices=('original','japanese'),default='original')
+p.add_argument('--sunset-art',choices=('original','japanese','us','jp'),default='jp')
 a=p.parse_args();a.results.mkdir(parents=True,exist_ok=True)
+is_jp = a.sunset_art in ('japanese','jp')
 root=Path(__file__).resolve().parents[2];clean=(root/'baserom.gba').read_bytes();rom=a.rom.read_bytes()
 symbols={f[2]:int(f[0],16) for line in subprocess.check_output(['arm-none-eabi-nm','-n',str(a.elf)],text=True).splitlines() if len(f:=line.split())==3}
 us_assets=struct.pack('<I',len(course_record(clean)))+source_assets(clean)
 us_size=struct.unpack_from('<I',us_assets)[0];us_course=us_assets[4:4+us_size];us_cover=us_assets[4+us_size:]
 jp_assets=apply_bps(source_assets(clean),FIXTURE.read_bytes())
 jp_size=struct.unpack_from('<I',jp_assets)[0];jp_course=jp_assets[4:4+jp_size];jp_cover=jp_assets[4+jp_size:]
-course,cover=(jp_course,jp_cover) if a.sunset_art=='japanese' else (us_course,us_cover)
+course,cover=(jp_course,jp_cover) if is_jp else (us_course,us_cover)
 size=len(course)
 def word(at):return struct.unpack_from('<I',rom,at)[0]
 data=symbols['courseData_bin']-0x08000000;record=data+word(data+26*4)
@@ -30,7 +31,7 @@ else:
  assert rom[record:record+size]==course,'Selected Sunset Wilds course sprite record was not linked'
  assert rom[cover_address:cover_address+len(cover)]==cover
  assert word(symbols['_080E75C8']-0x08000000)==cover_address+0x08000000
-assert (course!=course_record(clean))==(a.sunset_art=='japanese'),'Artwork option did not select the requested record'
+assert (course!=course_record(clean))==is_jp,'Artwork option did not select the requested record'
 # Decode only the preview's standard BIOS LZ77 stream.
 at=4;tiles=bytearray();length=int.from_bytes(cover[1:4],'little')
 while len(tiles)<length:

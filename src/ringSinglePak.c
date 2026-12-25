@@ -386,10 +386,11 @@ u32 ringSinglePak_probeAndBoot(void)
 
     if (payloadSize < 0x100) return 0;
 
-    /* Mask Serial IRQ so ringLink's Normal-32 ISR does not interfere with Multi-16
-     * while Nintendo's MultiBootMain drives the conventional AGB-005 cable. */
+    /* Mask Serial and Timer 2 IRQs so ringLink's UART ISR does not interfere
+     * with Multi-16 while Nintendo's MultiBootMain drives the AGB-005 cable. */
     savedIe = REG_IE;
-    REG_IE = savedIe & ~0x0080;
+    REG_IE = savedIe & ~(0x0080 | 0x0020);
+    REG_IF = 0x0080 | 0x0020;
 
     CpuFill32(0, &mb, sizeof(mb));
     mb.masterp = payload;

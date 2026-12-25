@@ -47,6 +47,9 @@ typedef struct OamCellListEntry
 
 bool32 oam_renderCell(OamCell* cell);
 void oam_renderCellData(const u16* cellData, Vec2s16* position, int scaleX, int scaleY, int rotation, struc_6* a6);
+#ifdef MKSC_RING
+void oam_emitMinimapDot(int x, int y, u16 attr2);
+#endif
 OamCellListEntry* oam_sortCellsByPriority(OamCellListEntry* listEntry);
 void oam_init(void);
 void oam_update(void);

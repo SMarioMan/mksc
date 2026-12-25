@@ -1,11 +1,13 @@
 #include "common.h"
 #ifdef MKSC_RING
 #include "libunk/irq.h"
+#include "palette.h"
 #include "ringColor.h"
 
 /* Stored in normal EWRAM/BSS via ringColor.o; zero IWRAM cost. */
 u8 ring_colorProfile;
 u8 ring_identityPalettePatched;
+static u8 sDetectedColorProfile;
 
 #include "ringGbpLogo.h"
 
@@ -28,6 +30,7 @@ void ring_detectHardwareColorProfile(void)
     /* Nintendo DS / DS Lite cannot be a Game Boy Player; skip the GBP splash. */
     if (ring_getBiosChecksum() == 0xBAAE1880)
     {
+        sDetectedColorProfile = RING_COLOR_DS;
         ring_colorProfile = RING_COLOR_DS;
         return;
     }
@@ -90,7 +93,8 @@ void ring_detectHardwareColorProfile(void)
     REG_DISPCNT = savedDispcnt;
     REG_IME = savedIme;
 
-    ring_colorProfile = gbp ? RING_COLOR_GBP : RING_COLOR_AGB;
+    sDetectedColorProfile = gbp ? RING_COLOR_GBP : RING_COLOR_AGB;
+    ring_colorProfile = sDetectedColorProfile;
 }
 
 extern const u16 ring_colorLutGBP[32768];
@@ -126,8 +130,27 @@ void ring_transformPalette(const u16* src, u16* dst, u32 count)
 
 extern u32 ring_prevSrcPalette[256];
 static u32 sHwPalette32[256];
+static u32 sDirtyBankMask;
 static bool8 sHwPaletteReady;
 static bool8 sPrevPaletteValid;
+
+void ring_setColorProfile(u8 mode)
+{
+    u8 target;
+    if (mode == 1)
+        target = RING_COLOR_AGB;
+    else if (mode == 2)
+        target = RING_COLOR_DS;
+    else if (mode == 3)
+        target = RING_COLOR_GBP;
+    else
+        target = sDetectedColorProfile;
+    ring_colorProfile = target;
+    sPrevPaletteValid = FALSE;
+    sHwPaletteReady = FALSE;
+    sDirtyBankMask = 0xFFFFFFFFu;
+    pltt_setDirtyFlag(TRUE);
+}
 
 static const u32* ring_scanPaletteDiffARM(const u32* src, const u32* prev, const u32* end)
     __attribute__((section(".ring_irq"), target("arm"), noinline));
@@ -154,7 +177,49 @@ static const u32* ring_scanPaletteDiffARM(const u32* src, const u32* prev, const
     return cur;
 }
 
-static void updateHwPalette(const u16* src, u32 bytes)
+static void updateHwPaletteRange(const u32* src32, const u16* lut, u32 startWord, u32 endWord)
+{
+    const u32* s = src32 + startWord;
+    const u32* end = src32 + (endWord & ~3u);
+    u32 dirty = sDirtyBankMask;
+    u32 i;
+    while (s < end)
+    {
+        u32 idx;
+        u32* p;
+        u32* d;
+        s = ring_scanPaletteDiffARM(s, ring_prevSrcPalette + (u32)(s - src32), end);
+        if (s >= end)
+            break;
+        idx = (u32)(s - src32);
+        p = ring_prevSrcPalette + idx;
+        d = sHwPalette32 + idx;
+        for (i = 0; i < 4; i++)
+        {
+            u32 w = s[i];
+            if (w != p[i])
+            {
+                p[i] = w;
+                d[i] = (u32)lut[w & 0x7FFFu] | ((u32)lut[(w >> 16) & 0x7FFFu] << 16);
+                dirty |= 1u << ((idx + i) >> 3);
+            }
+        }
+        s += 4;
+    }
+    for (i = endWord & ~3u; i < endWord; i++)
+    {
+        u32 w = src32[i];
+        if (w != ring_prevSrcPalette[i])
+        {
+            ring_prevSrcPalette[i] = w;
+            sHwPalette32[i] = (u32)lut[w & 0x7FFFu] | ((u32)lut[(w >> 16) & 0x7FFFu] << 16);
+            dirty |= 1u << (i >> 3);
+        }
+    }
+    sDirtyBankMask = dirty;
+}
+
+static void updateHwPalette(const u16* src, u32 bytes, u8 halfMask)
 {
     const u16* lut = activeLut();
     const u32* src32 = (const u32*)src;
@@ -171,77 +236,77 @@ static void updateHwPalette(const u16* src, u32 bytes)
             sHwPalette32[i] = (u32)lut[w & 0x7FFFu] | ((u32)lut[(w >> 16) & 0x7FFFu] << 16);
         }
         sPrevPaletteValid = TRUE;
+        sDirtyBankMask = 0xFFFFFFFFu;
         return;
     }
+    if (words == 256u)
     {
-        const u32* s = src32;
-        const u32* end = src32 + (words & ~3u);
-        while (s < end)
-        {
-            u32 idx;
-            u32* p;
-            u32* d;
-            s = ring_scanPaletteDiffARM(s, ring_prevSrcPalette + (u32)(s - src32), end);
-            if (s >= end)
-                break;
-            idx = (u32)(s - src32);
-            p = ring_prevSrcPalette + idx;
-            d = sHwPalette32 + idx;
-            for (i = 0; i < 4; i++)
-            {
-                u32 w = s[i];
-                if (w != p[i])
-                {
-                    p[i] = w;
-                    d[i] = (u32)lut[w & 0x7FFFu] | ((u32)lut[(w >> 16) & 0x7FFFu] << 16);
-                }
-            }
-            s += 4;
-        }
-        for (i = words & ~3u; i < words; i++)
-        {
-            u32 w = src32[i];
-            if (w != ring_prevSrcPalette[i])
-            {
-                ring_prevSrcPalette[i] = w;
-                sHwPalette32[i] = (u32)lut[w & 0x7FFFu] | ((u32)lut[(w >> 16) & 0x7FFFu] << 16);
-            }
-        }
+        if (halfMask & 1u)
+            updateHwPaletteRange(src32, lut, 0u, 128u);
+        if (halfMask & 2u)
+            updateHwPaletteRange(src32, lut, 128u, 256u);
+    }
+    else
+    {
+        updateHwPaletteRange(src32, lut, 0u, words);
     }
 }
 
-void ring_preparePaletteHw(const u16* src, u32 bytes)
+void ring_preparePaletteHw(const u16* src, u32 bytes, u8 halfMask)
 {
     if (ring_colorProfile == RING_COLOR_AGB)
     {
         sHwPaletteReady = FALSE;
         return;
     }
-    updateHwPalette(src, bytes);
+    updateHwPalette(src, bytes, halfMask);
     sHwPaletteReady = TRUE;
 }
 
-void ring_copyPaletteToHw(const u16* src, u32 bytes)
+void ring_copyPaletteToHw(const u16* src, u32 bytes, u8 halfMask)
 {
     const u8* s;
     u8* d = (u8*)PLTT;
     u32 offset;
     if (ring_colorProfile == RING_COLOR_AGB)
     {
+        u32 start = 0, end = bytes;
+        if (bytes == 1024u)
+        {
+            if (halfMask == 1u) end = 512u;
+            else if (halfMask == 2u) start = 512u;
+        }
         s = (const u8*)src;
+        for (offset = start; offset < end; offset += 512u)
+        {
+            u32 chunk = end - offset;
+            if (chunk > 512u) chunk = 512u;
+            DmaCopy32(0, s + offset, d + offset, chunk);
+        }
+        return;
     }
-    else
+    if (!sHwPaletteReady)
+        updateHwPalette(src, bytes, halfMask);
+    s = (const u8*)sHwPalette32;
+    sHwPaletteReady = FALSE;
     {
-        if (!sHwPaletteReady)
-            updateHwPalette(src, bytes);
-        s = (const u8*)sHwPalette32;
-        sHwPaletteReady = FALSE;
-    }
-    for (offset = 0; offset < bytes; offset += 256)
-    {
-        u32 chunk = bytes - offset;
-        if (chunk > 256) chunk = 256;
-        DmaCopy32(0, s + offset, d + offset, chunk);
+        u32 mask = sDirtyBankMask;
+        u32 bank = 0;
+        sDirtyBankMask = 0;
+        while (mask)
+        {
+            u32 runStart, runBanks = 0;
+            while (!(mask & 1u)) { mask >>= 1; bank++; }
+            runStart = bank;
+            while ((mask & 1u) && runBanks < 16u) { mask >>= 1; bank++; runBanks++; }
+            offset = runStart << 5;
+            if (offset < bytes)
+            {
+                u32 chunk = runBanks << 5;
+                if (offset + chunk > bytes) chunk = bytes - offset;
+                DmaCopy32(0, s + offset, d + offset, chunk);
+            }
+        }
     }
 }
 #endif

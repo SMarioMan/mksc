@@ -36,13 +36,17 @@ def main():
     rom_bytes = a.rom.read_bytes()
     # gSongTable entry size is 8 bytes: u32 header, u16 ms, u16 me
     song_tbl_off = syms['gSongTable'] - 0x08000000
-    intro_hdr = struct.unpack_from('<I', rom_bytes, song_tbl_off + 36 * 8)[0]
-    loop_hdr = struct.unpack_from('<I', rom_bytes, song_tbl_off + 28 * 8)[0]
+    intro_hdrs = {struct.unpack_from('<I', rom_bytes, song_tbl_off + 36 * 8)[0]}
+    loop_hdrs = {struct.unpack_from('<I', rom_bytes, song_tbl_off + 28 * 8)[0]}
+    if 'ring_restoredSongTable' in syms:
+        rt_off = syms['ring_restoredSongTable'] - 0x08000000
+        intro_hdrs.add(struct.unpack_from('<I', rom_bytes, rt_off + 36 * 8)[0])
+        loop_hdrs.add(struct.unpack_from('<I', rom_bytes, rt_off + 28 * 8)[0])
     # gMPlayTable[0].info points to gMPlayInfo_BGM (first word is songHeader)
     mplay_tbl_off = syms['gMPlayTable'] - 0x08000000
     bgm_info_addr = struct.unpack_from('<I', rom_bytes, mplay_tbl_off)[0]
 
-    # P1 enables Shared Audio + Unlock All in Options, then P1+P2 enter Ring Link VS -> Special Cup -> Rainbow Road!
+    # P1 enables Shared Audio (row 2) + Unlock All (row 12) in Options, then P1+P2 enter Ring Link VS -> Special Cup -> Rainbow Road!
     ev = []
     press(ev, 0, 420, START)
     press(ev, 0, 500, START)
@@ -50,21 +54,27 @@ def main():
     press(ev, 0, 590, DOWN)
     press(ev, 0, 610, DOWN)
     press(ev, 0, 640, A)       # OPTIONS
-    for f in (740, 758, 776, 794, 812):
-        press(ev, 0, f, DOWN)  # Row 5: SHARED AUDIO
-    press(ev, 0, 830, RIGHT)   # Shared Audio -> ON
-    press(ev, 0, 848, DOWN)    # Row 6: UNLOCK ALL
-    press(ev, 0, 866, RIGHT)   # Unlock All -> ON
-    press(ev, 0, 895, B)       # Save & exit to Title
+    f = 740
+    for _ in range(2):
+        press(ev, 0, f, DOWN)  # Row 2: SHARED AUDIO
+        f += 18
+    press(ev, 0, f, RIGHT)     # Shared Audio -> ON
+    f += 20
+    for _ in range(10):
+        press(ev, 0, f, DOWN)  # Row 12: UNLOCK ALL
+        f += 16
+    press(ev, 0, f, RIGHT)     # Unlock All -> ON
+    press(ev, 0, f + 30, B)    # Save & exit to Title
 
-    # P1: Title -> Multi -> Ring Link (60fps cadence matching test_options.py)
-    press(ev, 0, 1120, START)
-    press(ev, 0, 1200, START)
-    press(ev, 0, 1270, DOWN)
-    press(ev, 0, 1295, A)
-    press(ev, 0, 1340, DOWN)
-    press(ev, 0, 1360, DOWN)
-    press(ev, 0, 1385, A)
+    # P1: Title -> Multi -> Ring Link
+    t1 = f + 240
+    press(ev, 0, t1, START)
+    press(ev, 0, t1 + 80, START)
+    press(ev, 0, t1 + 150, DOWN)
+    press(ev, 0, t1 + 175, A)
+    press(ev, 0, t1 + 220, DOWN)
+    press(ev, 0, t1 + 240, DOWN)
+    press(ev, 0, t1 + 265, A)
     # P2: Title -> Multi -> Ring Link
     press(ev, 1, 420, START)
     press(ev, 1, 500, START)
@@ -75,23 +85,24 @@ def main():
     press(ev, 1, 685, A)
 
     # P1 starts Ring Link -> VS (default) -> 50cc -> Char -> Special Cup -> Rainbow Road!
-    press(ev, 0, 1620, START)
-    press(ev, 0, 2100, A)      # Confirm VS
-    press(ev, 0, 2250, A)      # Confirm 50cc
-    press(ev, 1, 2390, RIGHT)  # P2 -> Luigi
-    press(ev, 0, 2430, A)      # P1 char
-    press(ev, 1, 2430, A)      # P2 char
-    press(ev, 0, 2550, A)      # P1 OK
-    press(ev, 1, 2550, A)      # P2 OK
+    s = t1 + 500
+    press(ev, 0, s, START)
+    press(ev, 0, s + 480, A)      # Confirm VS
+    press(ev, 0, s + 630, A)      # Confirm 50cc
+    press(ev, 1, s + 770, RIGHT)  # P2 -> Luigi
+    press(ev, 0, s + 810, A)      # P1 char
+    press(ev, 1, s + 810, A)      # P2 char
+    press(ev, 0, s + 930, A)      # P1 OK
+    press(ev, 1, s + 930, A)      # P2 OK
     # Special Cup = cup 4 (4x DOWN from Mushroom Cup)
-    for idx, f in enumerate((2860, 2890, 2920, 2950)):
-        press(ev, 0, f, DOWN)
-    press(ev, 0, 2990, A)      # Enter Special Cup tracks
+    for idx in range(4):
+        press(ev, 0, s + 1240 + idx * 30, DOWN)
+    press(ev, 0, s + 1370, A)     # Enter Special Cup tracks
     # Rainbow Road = track 3 (3x DOWN)
-    for idx, f in enumerate((3040, 3070, 3100)):
-        press(ev, 0, f, DOWN)
-    press(ev, 0, 3140, A)      # Select Rainbow Road
-    press(ev, 0, 3240, A)      # Confirm -> load Rainbow Road!
+    for idx in range(3):
+        press(ev, 0, s + 1420 + idx * 30, DOWN)
+    press(ev, 0, s + 1520, A)     # Select Rainbow Road
+    press(ev, 0, s + 1620, A)     # Confirm -> load Rainbow Road!
 
     def sample_bgm(frame):
         with tempfile.TemporaryDirectory() as td:
@@ -108,15 +119,15 @@ def main():
             data = json.loads(res.stdout)
             return data['nodes'][0]['dump'][0], data['nodes'][0]['game']['headerIndex']
 
-    # Sample right after countdown fanfare (~4320) when Rainbow Road lead-in intro (song 36) is playing,
-    # then later (~4950) when it transitions to looping Rainbow Road (song 28).
-    hdr_intro, track_idx = sample_bgm(4320)
-    hdr_loop, _ = sample_bgm(4950)
-    assert hdr_intro == intro_hdr, (
-        f'Expected Rainbow Road lead-in intro (song 36, hdr={hex(intro_hdr)}) at frame 4320, '
+    # Sample right after countdown fanfare when Rainbow Road lead-in intro (song 36) is playing,
+    # then later when it transitions to looping Rainbow Road (song 28).
+    hdr_intro, track_idx = sample_bgm(s + 2700)
+    hdr_loop, _ = sample_bgm(s + 3330)
+    assert hdr_intro in intro_hdrs, (
+        f'Expected Rainbow Road lead-in intro (song 36, hdr in {[hex(x) for x in intro_hdrs]}) at frame {s + 2700}, '
         f'got {hex(hdr_intro)} (headerIdx={track_idx})')
-    assert hdr_loop == loop_hdr, (
-        f'Expected Rainbow Road main loop (song 28, hdr={hex(loop_hdr)}) at frame 4950, got {hex(hdr_loop)}')
+    assert hdr_loop in loop_hdrs, (
+        f'Expected Rainbow Road main loop (song 28, hdr in {[hex(x) for x in loop_hdrs]}) at frame {s + 3330}, got {hex(hdr_loop)}')
     print(f'PASS Rainbow Road Lead-In Intro Music (Ring Link Shared Audio): intro={hex(hdr_intro)} (song 36) -> loop={hex(hdr_loop)} (song 28)!')
 
 

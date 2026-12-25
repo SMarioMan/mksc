@@ -35,7 +35,7 @@ void dmaq_process(DmaQueue* queue)
             do
             {
 #ifdef MKSC_RING
-                size = left > 256 ? 256 : left;
+                size = left > 512 ? 512 : left;
 #else
                 size = left > 2048 ? 2048 : left;
 #endif
