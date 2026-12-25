@@ -33,7 +33,7 @@
 #define RING_UART_TX_FULL 0x0010u
 #define RING_UART_RX_EMPTY 0x0020u
 #define RING_UART_ERR 0x0040u
-#define RING_UART_POLL_CYCLES 4096u /* ~244 us periodic flush: keeps 4B RX FIFO drained before DMA bursts */
+#define RING_UART_POLL_CYCLES 8192u /* ~488 us safety drain if a dropped byte shifts 4B FIFO phase */
 #define RING_INVALID 0xFF
 #define RING_IRQ __attribute__((section(".ring_irq")))
 
@@ -505,10 +505,10 @@ bool32 ring_linkAudioBlocked(struct MusicPlayerInfo* player, struct SongHeader* 
 static bool32 connectionError_main(void);
 
 
-/* CRC-11/0x307 (x^11 + x^9 + x^8 + x^2 + x + 1), HD=4 over 21 data bits. */
-static const u16 sCrc11[16] = {
-    0x000, 0x307, 0x60E, 0x509, 0x71B, 0x41C, 0x115, 0x212,
-    0x531, 0x636, 0x33F, 0x038, 0x22A, 0x12D, 0x424, 0x723,
+/* CRC-7/0x45 (x^7 + x^6 + x^2 + 1), proven HD=4 (0 1/2/3-bit escapes) over 21 data bits. */
+static const u8 sCrc7[16] = {
+    0x00, 0x45, 0x4F, 0x0A, 0x5B, 0x1E, 0x14, 0x51,
+    0x73, 0x36, 0x3C, 0x79, 0x28, 0x6D, 0x67, 0x22,
 };
 
 /* Scaled OAM coordinates use small numerators and positive scales. The
@@ -518,24 +518,24 @@ const u16 ring_sSpriteReciprocal[] = {
 #include "ringReciprocal.inc"
 };
 
-static u16 __attribute__((noinline)) RING_IRQ checksum(u32 value)
+static u8 __attribute__((noinline)) RING_IRQ checksum(u32 value)
 {
     u32 data = value >> 11;
-    u32 c = 0x7FFu;
+    u32 c = 0x7Fu;
     int sh;
-    if (((data >> 20) ^ (c >> 10)) & 1u)
-        c = ((c << 1) & 0x7FFu) ^ 0x307u;
+    if (((data >> 20) ^ (c >> 6)) & 1u)
+        c = ((c << 1) & 0x7Fu) ^ 0x45u;
     else
-        c = (c << 1) & 0x7FFu;
+        c = (c << 1) & 0x7Fu;
     for (sh = 16; sh >= 0; sh -= 4)
-        c = ((c << 4) & 0x7FFu) ^ sCrc11[((c >> 7) ^ (data >> sh)) & 0xFu];
-    return (u16)(c ^ 0x5A5u);
+        c = ((c << 4) & 0x7Fu) ^ sCrc7[((c >> 3) ^ (data >> sh)) & 0xFu];
+    return (u8)(c ^ 0x55u);
 }
 
 static u32 packet(u32 type, u32 node, u32 sequence, u32 payload)
 {
     u32 word = (type & 7u) << 29 | (node & 7u) << 26 | (sequence & 3u) << 24 | (payload & 0x1FFFu) << 11;
-    return word | checksum(word);
+    return word | ((u32)checksum(word) << 4);
 }
 
 /* Cold diagnostic snapshot: preserves the first failure and live SIO registers
@@ -596,15 +596,15 @@ static void __attribute__((noinline)) RING_IRQ ring_uartPumpTx(void)
     }
 }
 
-/* Self-synchronizing 5-byte MSB-framed UART packet encoding:
- * Byte 0 has bit 7 = 1 (unambiguous frame start); Bytes 1..4 have bit 7 = 0. */
+/* Self-synchronizing 4-byte MSB-framed UART packet encoding (1:1 with 4B FIFO):
+ * Byte 0 has bit 7 = 1 (unambiguous frame start); Bytes 1..3 have bit 7 = 0. */
 static void RING_IRQ enqueue(u32 word)
 {
     u16 previousIme = REG_IME;
     volatile u8* buf = (volatile u8*)sRing.queue;
     u32 t;
     REG_IME = 0;
-    if (sRing.queued > 59)
+    if (sRing.queued > 60)
     {
         sRing.rejectedWord = word;
         sRing.rejectionReason = 1;
@@ -618,9 +618,8 @@ static void RING_IRQ enqueue(u32 word)
     buf[t] = (u8)((word >> 18) & 0x7Fu);           t = (t + 1) & 63;
     buf[t] = (u8)((word >> 11) & 0x7Fu);           t = (t + 1) & 63;
     buf[t] = (u8)((word >> 4) & 0x7Fu);            t = (t + 1) & 63;
-    buf[t] = (u8)(word & 0x0Fu);                   t = (t + 1) & 63;
     sRing.tail = (u8)t;
-    sRing.queued += 5;
+    sRing.queued += 4;
     ring_diag.lastTx = word;
     ring_uartPumpTx();
     REG_IME = previousIme;
@@ -769,7 +768,7 @@ static void RING_IRQ receive(u32 word)
         return;
     }
     ring_diag.lastRx = word;
-    if ((word & 0x7FFu) != checksum(word))
+    if (((word >> 4) & 0x7Fu) != checksum(word))
     {
         receiveCold(word, 1);
         return;
@@ -882,13 +881,13 @@ static void ring_serviceRetries(void)
 {
     u32 i;
     if (sRing.count && sRing.requested && !sRing.frameStarted && !sRing.ownReturned &&
-        sRing.queued <= 54)
+        sRing.queued <= 56)
     {
         if (sRing.monitor) enqueue(packet(MAP_READY, 0, sRing.sequence, sRing.id));
         else enqueue(packet(READY, sRing.id, sRing.sequence, sRing.staged[sRing.id]));
     }
     if (sRing.owner && sRing.frameStarted && !sRing.complete &&
-        sRing.queued + (sRing.count + 1) * 5 <= 60)
+        sRing.queued + (sRing.count + 1) * 4 <= 60)
     {
         /* Replay the collected vector as well as COMMIT. Peers that already
          * completed this round forward these words without applying them. */
@@ -898,8 +897,8 @@ static void ring_serviceRetries(void)
     }
 }
 
-/* Forward from UART FIFO IRQs (RX FIFO full / TX FIFO empty) and periodic
- * Timer 2 RX-FIFO flush tick (~183 us), including during audio mixing. */
+/* Forward from UART 4-byte FIFO IRQs (fires on every 4-byte packet boundary)
+ * with slow Timer 2 fallback drain for phase recovery after dropped bytes. */
 static void RING_IRQ ring_serialHandler(void)
 {
     u32 budget = 8;
@@ -916,10 +915,9 @@ static void RING_IRQ ring_serialHandler(void)
         }
         else if (sRing.inFlight == 1) { sUartRxWord |= (u32)b << 18; sRing.inFlight = 2; }
         else if (sRing.inFlight == 2) { sUartRxWord |= (u32)b << 11; sRing.inFlight = 3; }
-        else if (sRing.inFlight == 3) { sUartRxWord |= (u32)b << 4;  sRing.inFlight = 4; }
-        else if (sRing.inFlight == 4)
+        else if (sRing.inFlight == 3)
         {
-            u32 word = sUartRxWord | (u32)(b & 0x0Fu);
+            u32 word = sUartRxWord | ((u32)b << 4);
             sRing.inFlight = 0;
             sRing.packets++;
             receive(word);
@@ -3464,13 +3462,13 @@ static bool32 connectionError_main(void)
     p = ring_appendStr(p, " CRC:");
     if (ring_diag.rejectedWord)
     {
-        p = ring_appendHex(p, ring_diag.rejectedWord & 0x7FFu, 3);
+        p = ring_appendHex(p, (ring_diag.rejectedWord >> 4) & 0x7Fu, 2);
         *p++ = '/';
-        p = ring_appendHex(p, checksum(ring_diag.rejectedWord), 3);
+        p = ring_appendHex(p, checksum(ring_diag.rejectedWord), 2);
     }
     else
     {
-        p = ring_appendStr(p, "---/---");
+        p = ring_appendStr(p, "--/--");
     }
     text(12, 104, line, ring_diag.rejectedWord ? 0x03FF : 0x7FFF);
     p = ring_appendStr(line, "SIO:");
