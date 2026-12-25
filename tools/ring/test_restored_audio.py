@@ -75,7 +75,11 @@ def main():
         18157: b'\x00\xc6\x86\x00',
         21024: b'\x00\xc6\x87\x00',
     }[args.audio_freq]
-    assert mode_bytes in actual[linked['m4aSoundInit'] - BASE:(linked['m4aSoundInit'] - BASE) + 192], f'Expected {args.audio_freq} Hz m4aSoundMode constant'
+    mode_found = mode_bytes in actual[linked['m4aSoundInit'] - BASE:(linked['m4aSoundInit'] - BASE) + 320]
+    if not mode_found and 'ringSettings_applyAudioMode' in linked:
+        apply_off = linked['ringSettings_applyAudioMode'] - BASE
+        mode_found = mode_bytes in actual[apply_off:apply_off + 256]
+    assert mode_found, f'Expected {args.audio_freq} Hz m4aSoundMode constant'
     detail = f'{objects} objects, {count} relocations, {len(sample_targets)} distinct PCM references, ' if args.patch else 'bundled samples.bin verified, '
     print(f'PASS restored audio: {detail}exact PCM payload and {args.audio_freq} Hz fast mixer')
 

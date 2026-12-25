@@ -61,14 +61,14 @@ assert __import__('hashlib').sha1(clean).hexdigest()=='9d327c030c3e2d90079905185
 (a.results/'native.s').write_text('.section .oracle_native,"ax"\n.incbin "'+str(a.results/'native.bin')+'"\n')
 with (a.results/'main.c').open('a') as source:
  source.write("\nvolatile unsigned oracleLastSong;\n__attribute__((section(\".oracle_song\"))) void oracleSongStart(unsigned song) { oracleLastSong=song; }\n__attribute__((section(\".oracle_track\"))) unsigned oracleRaceMusic(void* state) { (void)state; return 25; }\n")
-linker=(root/'tools/ring-poc/link.ld').read_text().replace('    .bss (NOLOAD)', '    .oracle_track 0x08032C38 : { *(.oracle_track) } > rom\n    .oracle_native 0x080522A4 : { *(.oracle_native) } > rom\n    .oracle_song 0x0805FF20 : { *(.oracle_song) } > rom\n    .bss (NOLOAD)')
+linker=(root/'tools/ring-poc/link.ld').read_text().replace('    .bss (NOLOAD)', '    .oracle_track 0x08032C38 : { KEEP(*(.oracle_track)) } > rom\n    .oracle_native 0x080522A4 : { KEEP(*(.oracle_native)) } > rom\n    .oracle_song 0x0805FF20 : { KEEP(*(.oracle_song)) } > rom\n    .bss (NOLOAD)')
 (a.results/'oracle.ld').write_text(linker)
 lib=subprocess.check_output(['arm-none-eabi-gcc','-print-libgcc-file-name'],text=True).strip().rsplit('/',1)[0]
 commands=[['arm-none-eabi-as','-mcpu=arm7tdmi','-o',str(a.results/'start.o'),str(root/'tools/ring-poc/start.s')]]
 for source,name in ((a.results/'main.c','main.o'),(root/'src/ringSoundControl.O3.c','sound.o')):
- commands.append(['arm-none-eabi-gcc','-mcpu=arm7tdmi','-mthumb','-mthumb-interwork','-O3','-std=gnu89','-DMKSC_RING=1','-fwrapv','-fno-strict-aliasing','-ffreestanding','-fno-builtin',*[f'-I{root/d}'for d in ('src','include','lib')],'-c',str(source),'-o',str(a.results/name)])
+ commands.append(['arm-none-eabi-gcc','-mcpu=arm7tdmi','-mthumb','-mthumb-interwork','-O3','-std=gnu89','-DMKSC_RING=1','-ffunction-sections','-fwrapv','-fno-strict-aliasing','-ffreestanding','-fno-builtin',*[f'-I{root/d}'for d in ('src','include','lib')],'-c',str(source),'-o',str(a.results/name)])
 commands.append(['arm-none-eabi-as','-mcpu=arm7tdmi','-o',str(a.results/'native.o'),str(a.results/'native.s')])
-commands += [ ['arm-none-eabi-ld','-T',str(a.results/'oracle.ld'),'-o',str(a.results/'themes.elf'),*[str(a.results/f)for f in ('start.o','main.o','sound.o','native.o')],'-L'+lib,'-lgcc'], ['arm-none-eabi-objcopy','-O','binary',str(a.results/'themes.elf'),str(a.results/'themes.gba')], [str(root/'tools/gbafix/gbafix'),str(a.results/'themes.gba'),'-p','-tSHAREDTHEMES','--silent']]
+commands += [ ['arm-none-eabi-ld','--gc-sections','-u','_start','-u','oracleSongStart','-u','oracleRaceMusic','-T',str(a.results/'oracle.ld'),'-o',str(a.results/'themes.elf'),*[str(a.results/f)for f in ('start.o','main.o','sound.o','native.o')],'-L'+lib,'-lgcc'], ['arm-none-eabi-objcopy','-O','binary',str(a.results/'themes.elf'),str(a.results/'themes.gba')], [str(root/'tools/gbafix/gbafix'),str(a.results/'themes.gba'),'-p','-tSHAREDTHEMES','--silent']]
 for command in commands:subprocess.run(command,cwd=root,check=True,capture_output=True)
 proc=subprocess.run([str(a.runner),'--rom',str(a.results/'themes.gba'),'--bios',str(a.bios),'--players','1','--frames','8000','--dump','0x02000000'],capture_output=True,text=True,timeout=180)
 (a.results/'result.json').write_text(proc.stdout);(a.results/'result.stderr').write_text(proc.stderr)

@@ -17,6 +17,10 @@ def map_buffer(rom):
     """
     elf = Path(rom).with_suffix('.elf')
     if not elf.exists():
+        fallback = Path(__file__).resolve().parents[2] / 'mksc-ring.elf'
+        if fallback.exists():
+            elf = fallback
+    if not elf.exists():
         return STOCK_MAP_BUFFER
     for line in subprocess.check_output(['arm-none-eabi-nm', str(elf)], text=True).splitlines():
         fields = line.split()
@@ -35,16 +39,20 @@ def runner_symbol_args(rom):
     return args
 
 
-def symbol(rom, name):
-    elf = Path(rom).with_suffix('.elf')
-    for line in subprocess.check_output(['arm-none-eabi-nm', str(elf)], text=True).splitlines():
+def symbol(rom, name, elf=None):
+    elf_path = Path(elf) if elf is not None else Path(rom).with_suffix('.elf')
+    if not elf_path.exists():
+        fallback = Path(__file__).resolve().parents[2] / 'mksc-ring.elf'
+        if fallback.exists():
+            elf_path = fallback
+    for line in subprocess.check_output(['arm-none-eabi-nm', str(elf_path)], text=True).splitlines():
         fields = line.split()
         if len(fields) == 3 and fields[2] == name:
             return int(fields[0], 16)
     raise KeyError(name)
 
 
-def color_profiles(rom):
+def color_profiles(rom, elf=None):
     """Return {profile: rgb555 -> displayed PRAM value} for the ROM.
 
     mGBA recognises the Game Boy Player logo, so emulated runs normally use
@@ -54,8 +62,8 @@ def color_profiles(rom):
     profiles = {'agb': lambda color: color}
     for profile, name in (('gbp', 'ring_colorLutGBP'), ('ds', 'ring_colorLutDS')):
         try:
-            base = symbol(rom, name) - 0x08000000
-        except KeyError:
+            base = symbol(rom, name, elf=elf) - 0x08000000
+        except (KeyError, FileNotFoundError, subprocess.CalledProcessError):
             continue
         profiles[profile] = (lambda base: lambda color: int.from_bytes(
             image[base + 2 * (color & 0x7FFF):base + 2 * (color & 0x7FFF) + 2], 'little'))(base)

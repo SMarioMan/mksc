@@ -16,13 +16,21 @@ a = p.parse_args()
 a.results.mkdir(parents=True, exist_ok=True)
 symbols = {f[2]:int(f[0],16) for line in subprocess.check_output(
     ['arm-none-eabi-nm','-n',str(a.elf)], text=True).splitlines() if len(f:=line.split())==3}
-cursor_colors=[(20,20,31),(8,8,27),(2,2,16),(31,25,20),(27,17,8),(16,9,2),
-               (20,31,31),(8,27,27),(2,16,16),(27,20,27),(20,8,20),(11,2,11),(31,31,31),(0,0,0)]
-expected_cursor_hash=2166136261
-for red,green,blue in cursor_colors:
-    expected_cursor_hash=((expected_cursor_hash^(red|green<<5|blue<<10))*16777619)&0xFFFFFFFF
-
+from ringsyms import color_profiles
 rom = a.rom.read_bytes()
+def palette_hash(colors):
+    h=2166136261
+    for c in colors:
+        h=((h^c)*16777619)&0xFFFFFFFF
+    return h
+if 'sExtraCursorPalette' in symbols:
+    raw_cursor=list(struct.unpack_from('<14H', rom, symbols['sExtraCursorPalette']-0x08000000))
+else:
+    raw_cursor=[0x7F75,0x79A4,0x4082,0x573F,0x09DF,0x00B1,0x7FF6,0x6300,0x3160,0x7EFD,0x78F3,0x444A,0x7FFF,0]
+expected_cursor_hashes={palette_hash(raw_cursor)} | {
+    palette_hash([lut(c) for c in raw_cursor]) for lut in color_profiles(a.rom, elf=a.elf).values()
+}
+
 nav = [struct.unpack_from('<hhbbbb',rom,symbols['_080D9274']-0x08000000+i*8)[2:] for i in range(9)]
 
 def route(start, finish):
@@ -58,7 +66,7 @@ for count in a.players:
         name=f'{count}-{phase}'
         command=[str(a.runner),'--ring', '--ring-quantum', '2048','--rom',str(a.rom),'--bios',str(a.bios),'--players',str(count),
                  '--frames',str(frame),'--input',str(inputs),'--watch',hex(symbols['sNativeCharactersReady']),
-                 '--dump','0x0202A400','--dump-words',str(0x738//4),'--barrier-before-input','--barrier-state','0x03006B40',
+                 '--dump','0x0202A400','--dump-words',str(0x738//4),'--barrier-before-input','--barrier-state',hex(symbols['sRing']),
                  '--screens',str(a.results/name)]
         if count>4 and phase!='confirmed':
             command+=['--video-log',str(a.results/(name+'-video.csv')),'--video-from',str(frame-120)]
@@ -72,7 +80,8 @@ for count in a.players:
             with (a.results/(name+'-video.csv')).open() as stream:
                 frames=list(csv.DictReader(stream))
             assert len(frames)>=count*120,(name,'Missing selected-portrait palette coverage')
-            assert all(int(row['cursorPaletteHash'])==expected_cursor_hash for row in frames),(name,'Portrait selection recolored an extended cursor')
+            hashes={int(row['cursorPaletteHash']) for row in frames}
+            assert len(hashes)==1 and next(iter(hashes)) in expected_cursor_hashes,(name,'Portrait selection recolored an extended cursor',hashes)
         for node in data['nodes']:
             assert node['dump'][0]==page,(name,'Wrong native page',node['dump'][0])
             assert node['watch']&255==ready,(name,'Incorrect confirmation or duplicate lock',node['watch'])

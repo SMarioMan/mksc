@@ -11,16 +11,25 @@ p.add_argument('--sunset-art',choices=('original','japanese'),default='original'
 a=p.parse_args();a.results.mkdir(parents=True,exist_ok=True)
 root=Path(__file__).resolve().parents[2];clean=(root/'baserom.gba').read_bytes();rom=a.rom.read_bytes()
 symbols={f[2]:int(f[0],16) for line in subprocess.check_output(['arm-none-eabi-nm','-n',str(a.elf)],text=True).splitlines() if len(f:=line.split())==3}
-assets=source_assets(clean)
-if a.sunset_art=='japanese':assets=apply_bps(assets,FIXTURE.read_bytes())
-else:assets=struct.pack('<I',len(course_record(clean)))+assets
-size=struct.unpack_from('<I',assets)[0];course=assets[4:4+size];cover=assets[4+size:]
+us_assets=struct.pack('<I',len(course_record(clean)))+source_assets(clean)
+us_size=struct.unpack_from('<I',us_assets)[0];us_course=us_assets[4:4+us_size];us_cover=us_assets[4+us_size:]
+jp_assets=apply_bps(source_assets(clean),FIXTURE.read_bytes())
+jp_size=struct.unpack_from('<I',jp_assets)[0];jp_course=jp_assets[4:4+jp_size];jp_cover=jp_assets[4+jp_size:]
+course,cover=(jp_course,jp_cover) if a.sunset_art=='japanese' else (us_course,us_cover)
+size=len(course)
 def word(at):return struct.unpack_from('<I',rom,at)[0]
 data=symbols['courseData_bin']-0x08000000;record=data+word(data+26*4)
-assert rom[record:record+size]==course,'Selected Sunset Wilds course sprite record was not linked'
 cover_address=word(symbols['_080E75C8']-0x08000000)-0x08000000
-assert rom[cover_address:cover_address+len(cover)]==cover
-assert word(symbols['_080E75C8']-0x08000000)==cover_address+0x08000000
+if 'ring_sunsetJapaneseCover' in symbols:
+ assert rom[record:record+len(us_course)]==us_course,'US Sunset Wilds course sprite record missing from slot 26'
+ assert rom[cover_address:cover_address+len(us_cover)]==us_cover,'US Sunset Wilds cover missing from _080E75C8'
+ jp_cover_addr=symbols['ring_sunsetJapaneseCover']-0x08000000
+ assert rom[jp_cover_addr:jp_cover_addr+len(jp_cover)]==jp_cover,'Japanese Sunset Wilds cover differs from ring_sunsetJapaneseCover'
+ assert jp_course in rom[data:],'Japanese Sunset Wilds course sprite record missing from courseData_bin'
+else:
+ assert rom[record:record+size]==course,'Selected Sunset Wilds course sprite record was not linked'
+ assert rom[cover_address:cover_address+len(cover)]==cover
+ assert word(symbols['_080E75C8']-0x08000000)==cover_address+0x08000000
 assert (course!=course_record(clean))==(a.sunset_art=='japanese'),'Artwork option did not select the requested record'
 # Decode only the preview's standard BIOS LZ77 stream.
 at=4;tiles=bytearray();length=int.from_bytes(cover[1:4],'little')

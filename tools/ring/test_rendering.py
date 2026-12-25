@@ -102,5 +102,6 @@ for case in ('menu', 'vs', 'battle'):
         print(f'PASS Vs.: all eight karts and seven identity markers in each of {len(rear)} consecutive frames', flush=True)
     else:
         assert all(row[f"kart{row['player']}"] for row in frames), 'A stationary local Battle kart disappeared'
-        assert all(n["game"]["hud"]["balloonSprites"][n["slot"]] == 3 for n in state["nodes"]), 'A local balloon lost its player palette'
-        print(f'PASS Battle: {len(frames)} valid sprite frames with all local karts present', flush=True)
+        assert all(row['balloonForeignPixels'] == 0 for row in frames), 'A restored world balloon had foreign palette pixels'
+        assert all(all(d['balloons'] == 3 for d in n['game']['drivers']) for n in state['nodes']), 'A Battle driver lost initial balloons'
+        print(f'PASS Battle: {len(frames)} valid sprite frames with all local karts and restored balloons present', flush=True)

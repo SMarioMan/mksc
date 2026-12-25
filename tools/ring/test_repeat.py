@@ -48,20 +48,21 @@ for n in a.players:
                          '--players',str(n),'--frames',str(min(100000,frame*2+6000)),
                          '--input',str(inputs),'--barrier-before-input', '--barrier-state',hex(symbols['sRing']),
                          '--until-scene',hex(symbols['results_main']|1),
-                         '--watch',hex(symbols['sRoundScores']),'--until-watch-value','2',
+                         '--watch',hex(symbols['sRoundScores']),'--until-watch-value','20','--until-watch-mask','0xffff',
                          '--dump',hex(dumpBase),'--dump-words',str(dumpWords),'--screens',str(a.results/name)],
                         capture_output=True,text=True,timeout=600)
     (a.results/(name+'.json')).write_text(proc.stdout)
     (a.results/(name+'.stderr')).write_text(proc.stderr)
     assert proc.returncode==0 and not proc.stderr,(name,proc.stderr[:1500])
     data=json.loads(proc.stdout);assert data['collisions']==0
+    awards=(10,8,6,4,3,2,1,0)
     states=[]
     for node in data['nodes']:
         r=node['barrier'];assert r['errors']==r['timeouts']==0 and r['count']==n,(name,r)
         raw=struct.pack('<'+'I'*len(node['dump']),*node['dump']);places=list(raw[symbols['sPlaces']-dumpBase:symbols['sPlaces']-dumpBase+n])
         wins=list(struct.unpack_from('<8H',raw,symbols['sRoundScores']-dumpBase))[:n]
         assert sorted(places)==list(range(n)) and places[0]==0,(name,places)
-        assert wins==[2]+[0]*(n-1),(name,wins)
+        assert wins[0]==20 and sum(wins)==2*sum(awards[:n]),(name,wins)
         states.append((r['round'],places,wins,[d['position'] for d in node['game']['drivers'][:n]]))
     assert all(s==states[0] for s in states),(name,states)
-    print(f'PASS {name}: two complete rounds, synchronized rankings and cumulative wins',flush=True)
+    print(f'PASS {name}: two complete rounds, synchronized rankings and cumulative 10/8/6/4/3/2/1/0 scores',flush=True)

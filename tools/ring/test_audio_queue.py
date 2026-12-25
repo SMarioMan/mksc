@@ -12,6 +12,7 @@ s=(root/'asm/m4a_1.s').read_text();s=s[s.index('\tthumb_func_start SoundMain\n')
 stub=r'''
 .thumb
 .thumb_func
+SoundMainRAM:
 SoundMainRAM_Buffer:
  ldr r0, =chosenBuffer
  str r5, [r0]
@@ -24,6 +25,7 @@ SoundMainRAM_Buffer:
  mov r9,r1
  mov r10,r2
  mov r11,r3
+ add sp, #0x160
  pop {r4-r7}
  pop {r0}
  bx r0
@@ -38,6 +40,7 @@ source=r'''
 static struct SoundInfo info;
 static u32 enabled, override, crossBlank;
 volatile u32 chosenBuffer;
+u8 ring_pcmBufferLeft[2048];
 void SoundMain(void);
 u32 ring_audioMixCounter(struct SoundInfo* p) { return enabled ? (override ? override : p->pcmDmaCounter+1) : 0; }
 static void dummy(void) {}

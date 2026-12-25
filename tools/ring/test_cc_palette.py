@@ -23,7 +23,10 @@ def tab(path):
     return b''.join(pixels[(y*240)*3:(y*240+24)*3] for y in range(88,104))
 
 def capture(name,players,engine,ring):
-    fixture=(root/'tools/ring/inputs/ring-vs.csv') if ring else (root.parent/'mgba/tools/link/inputs/stock-vs.csv')
+    stock_fixture=a.runner.parents[1]/'tools/link/inputs/stock-vs.csv'
+    if not stock_fixture.exists():
+        stock_fixture=root.parent/'mgba/tools/link/inputs/stock-vs.csv'
+    fixture=(root/'tools/ring/inputs/ring-vs.csv') if ring else stock_fixture
     rows=[]
     for line in fixture.read_text().splitlines():
         frame,slot,keys=line.split(',');frame,slot=int(frame),int(slot)
@@ -36,7 +39,7 @@ def capture(name,players,engine,ring):
         rows.extend([(frame,0,128),(frame+15,0,0)])
     inputs=a.results/(name+'.csv')
     inputs.write_text(''.join(f'{f},{i},{k:x}\n' for f,i,k in sorted(rows)))
-    command=[str(a.runner),'--rom',str(a.rom if ring else stock),'--bios',str(a.bios),'--players',str(players),
+    command=[str(a.runner),'--no-gbp','--rom',str(a.rom if ring else stock),'--bios',str(a.bios),'--players',str(players),
              '--frames','2400','--input',str(inputs),'--screens',str(a.results/name),
              '--dump','0x0202A400','--dump-words','9']
     if ring:command+=['--ring','--ring-quantum','2048','--barrier-before-input','--barrier-state','0x03006B40']

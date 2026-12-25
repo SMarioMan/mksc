@@ -5,14 +5,18 @@ import subprocess, tempfile
 
 root = Path(__file__).resolve().parents[2]
 source = (root/'src/ringProjection.O3.c').read_text()
-source = source[source.index('static const u32 sProjectionReciprocal'):source.index('/* Preserve the native')]
+recip_table = source[source.index('const u32 ring_sProjectionReciprocal[]'):source.index('};\n', source.index('const u32 ring_sProjectionReciprocal[]')) + 3]
+helper = source[source.index('static inline s32 projectScreenCoordinateWithRecip'):source.index('static inline s32 projectScreenCoordinateSubpixel')]
 program = r'''
 #include <stdint.h>
 #include <stdio.h>
 typedef int32_t s32;
 typedef uint32_t u32;
-static u32 umul3232H32(u32 a, u32 b) { return (uint64_t)a*b >> 32; }
-''' + source + r'''
+static u32 ring_umul3232H32(u32 a, u32 b) { return (uint64_t)a*b >> 32; }
+''' + recip_table + '\n' + helper + r'''
+static inline s32 projectScreenCoordinate(s32 value, u32 scale) {
+    return projectScreenCoordinateWithRecip(value, scale * 256, ring_sProjectionReciprocal[scale - 32]);
+}
 int main(void) {
     uint64_t checked = 0;
     unsigned scale, quotient;
