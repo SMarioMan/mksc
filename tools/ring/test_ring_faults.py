@@ -78,7 +78,7 @@ def run_case(runner, rom, bios, sring_addr, base_csv, results_dir, name, players
     vid_csv = results_dir / f'{name}-video.csv'
     build_input_csv(base_csv, in_csv, players, frames)
     cmd = [
-        str(runner), '--ring', '--ring-quantum', '2048',
+        str(runner), '--ring', '--ring-quantum', '512',
         '--rom', str(rom), '--bios', str(bios),
         '--players', str(players), '--frames', str(frames),
         '--input', str(in_csv),

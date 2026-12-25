@@ -32,7 +32,7 @@ for f,k in course_keys:
  events.extend(((f,0,k),(f+15,0,0)))
 inputs.write_text(''.join(f'{f},{i},{k:x}\n' for f,i,k in sorted(events)))
 video=a.results/'video.csv'
-cmd=[str(a.runner),'--ring', '--ring-quantum', '2048','--rom',str(a.rom),'--bios',str(a.bios),'--players','8','--frames',str(a.frames),
+cmd=[str(a.runner),'--ring', '--ring-quantum', '512','--rom',str(a.rom),'--bios',str(a.bios),'--players','8','--frames',str(a.frames),
  '--input',str(inputs),'--autodrive-frame','5500','--autofire','--video-from','1500','--video-log',str(video),
  '--audio-prefix',str(a.results/'pcm'),'--audio-state',hex(symbols['ring_audioTiming']),
  '--sound-table',hex(symbols['gMPlayTable']),'--barrier-state',hex(symbols['sRing']),'--barrier-before-input']

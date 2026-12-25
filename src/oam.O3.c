@@ -151,19 +151,21 @@ static bool32 ring_renderSingleScaledCell(OamCell* cell, BalloonOffsetCache* cac
         if (attr1 & 0x2000) { pc = -pc; pd = -pd; cell->affinePc = pc; cell->affinePd = pd; }
         if (((attr2 & 1023) - 0x3E8u) < 8u && (attr2 >> 12) < 8)
         {
-            int previous;
             id = attr2 >> 12;
-            previous = ring_balloonAffineIndex[id];
-            if (previous < affine)
+            if (!cache || (attr1 & 0x3000))
             {
-                const u16* prevAff = &sBuffer[3 + (previous << 4)];
-                if (prevAff[0] == (u16)pa &&
-                    prevAff[4] == (u16)pb &&
-                    prevAff[8] == (u16)pc &&
-                    prevAff[12] == (u16)pd)
+                int previous = ring_balloonAffineIndex[id];
+                if (previous < affine)
                 {
-                    affine = previous;
-                    reused = 1;
+                    const u16* prevAff = &sBuffer[3 + (previous << 4)];
+                    if (prevAff[0] == (u16)pa &&
+                        prevAff[4] == (u16)pb &&
+                        prevAff[8] == (u16)pc &&
+                        prevAff[12] == (u16)pd)
+                    {
+                        affine = previous;
+                        reused = 1;
+                    }
                 }
             }
         }
@@ -182,7 +184,9 @@ static bool32 ring_renderSingleScaledCell(OamCell* cell, BalloonOffsetCache* cac
     }
     sx = cell->scaleX;
     sy = cell->scaleY;
-    flags = (sx < 256 || sy < 256) ? 0x300 : 0x100;
+    flags = 0x100;
+    if (sx < 256 || sy < 256)
+        flags = 0x300;
     if (cache && id >= 0 && cache[id].scaleX == sx && cache[id].scaleY == sy)
     {
         x = cache[id].x; y = cache[id].y;
@@ -1297,12 +1301,12 @@ void oam_dmaCopyToHw(void)
     {
 #ifdef MKSC_RING
         u32 offset;
-        for (offset = 0; offset < sizeof(sBuffer); offset += 512)
-            DmaCopy32(0, (const u8*)sBuffer + offset, (u8*)OAM + offset, 512);
+        for (offset = 0; offset < sizeof(sBuffer); offset += 256)
+            DmaCopy32(0, (const u8*)sBuffer + offset, (u8*)OAM + offset, 256);
         if (gRingSubpixelEnabled)
         {
-            for (offset = 0; offset < sizeof(sSubpixelBuffer); offset += 512)
-                DmaCopy32(0, (const u8*)sSubpixelBuffer + offset, (u8*)0x04FFF800 + offset, 512);
+            for (offset = 0; offset < sizeof(sSubpixelBuffer); offset += 256)
+                DmaCopy32(0, (const u8*)sSubpixelBuffer + offset, (u8*)0x04FFF800 + offset, 256);
             sSubpixelWasActive = 1;
         }
         else if (sSubpixelWasActive)

@@ -46,7 +46,7 @@ for case in ('menu', 'vs', 'battle'):
     inputs.write_text(''.join(f'{f},{s},{k:x}\n' for f, s, k in sorted(rows)))
     video = a.results / (case + '-video.csv')
     first, last = (2100, 2400) if case == 'menu' else (4000, 4700)
-    proc = subprocess.run([str(a.runner), *runner_symbol_args(a.rom),'--ring', '--ring-quantum', '2048', '--rom', str(rom), '--bios', str(a.bios),
+    proc = subprocess.run([str(a.runner), *runner_symbol_args(a.rom),'--ring', '--ring-quantum', '512', '--rom', str(rom), '--bios', str(a.bios),
                            '--players', '8', '--frames', str(last), '--input', str(inputs),
                            '--video-log', str(video), '--video-from', str(first),
                            '--dump', '0x03006B40', '--barrier-before-input', '--barrier-state', '0x03006B40',

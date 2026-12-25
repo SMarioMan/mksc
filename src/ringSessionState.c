@@ -3,7 +3,7 @@
 #include "ringSessionState.h"
 #include "oam.h"
 OamCellListEntry* ring_sOamCells;
-u16 ring_identityBackupMarkers[8][64], ring_identityBackupBalloons[8][128];
+u16 ring_identityBackupMarkers[8][64] __attribute__((aligned(4))), ring_identityBackupBalloons[8][128] __attribute__((aligned(4)));
 u32 ring_identityAllocated, ring_identityOverflows, ring_identityNative8bpp;
 u32 ring_identityPublishLines, ring_identityRestoreLines;
 u32 ring_identityPendingRestore, ring_identityPendingUpload;

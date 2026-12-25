@@ -68,7 +68,7 @@ for n in a.players:
         if a.inputs_only:
             print(f'EXPORTED {inputs}', flush=True)
             continue
-        command = [str(a.runner), '--ring', '--ring-quantum', '2048', '--rom', str(rom),
+        command = [str(a.runner), '--ring', '--ring-quantum', '512', '--rom', str(rom),
                                '--bios', str(a.bios), '--players', str(n),
                                '--frames', '3750', '--input', str(inputs),
                                '--keys-address', '0x03006B00', '--key-slots', '8',

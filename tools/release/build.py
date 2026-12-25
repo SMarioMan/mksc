@@ -58,8 +58,24 @@ def main():
         parser.error('--output must be empty, to avoid mixing old and new releases')
 
     def ignore(directory, names):
-        return [n for n in names if n in ('.git', '__pycache__', 'build', 'build-ring', 'release', 'releases')
-                or n.endswith(('.gba', '.elf', '.map', '.sym', '.sav', '.ips', '.bps', '.pyc'))]
+        cur = Path(directory)
+        in_root = cur == SOURCE
+        in_fixtures = cur.name == 'fixtures'
+        return [
+            n for n in names
+            if n in ('.git', '__pycache__')
+            or (in_root and n in ('build', 'build-ring', 'release', 'releases'))
+            or n.endswith(('.gba', '.elf', '.map', '.sym', '.sav', '.ips', '.pyc'))
+            or (n.endswith('.bps') and not in_fixtures)
+        ]
+
+    build_env = os.environ.copy()
+    try:
+        build_env['RING_BUILD_HASH'] = subprocess.check_output(
+            ['git', 'rev-parse', '--short=7', 'HEAD'], cwd=SOURCE, text=True
+        ).strip()
+    except Exception:
+        pass
 
     with tempfile.TemporaryDirectory(prefix='mksc-release-') as temporary:
         work = Path(temporary) / 'source'
@@ -75,7 +91,7 @@ def main():
             print('BUILD', name, flush=True)
             log = stage / 'logs' / (name + '.log')
             with log.open('w') as stream:
-                result = subprocess.run([str(v) for v in command], cwd=cwd,
+                result = subprocess.run([str(v) for v in command], cwd=cwd, env=build_env,
                                         stdout=stream, stderr=subprocess.STDOUT)
             if result.returncode:
                 print('\n'.join(log.read_text(errors='replace').splitlines()[-50:]), file=sys.stderr)

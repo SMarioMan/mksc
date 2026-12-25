@@ -19,8 +19,8 @@ static int identityIndex(u32 attr2)
     return (int)tag;
 }
 
-u16 ring_identityBackupHud[8][64];
-u16 ring_identityBackupDots[8][32];
+u16 ring_identityBackupHud[8][64] __attribute__((aligned(4)));
+u16 ring_identityBackupDots[8][32] __attribute__((aligned(4)));
 u16 ring_identityTiles[32];
 u16 ring_identityOldTiles[32];
 u32 ring_identityResident[16];
@@ -43,7 +43,7 @@ static void restoreTiles(u32 mask, const u16* offsets)
     unsigned index;
     for (index = 0; mask; index++, mask >>= 1)
         if (mask & 1)
-            CpuFastSet(identityBackupPtr(index), (void*)(OBJ_VRAM0 + offsets[index] * 32), identityTileCount(index) * 8);
+            DmaCopy32(3, identityBackupPtr(index), (void*)(OBJ_VRAM0 + offsets[index] * 32), identityTileCount(index) * 32);
 }
 
 void ring_restoreIdentityTiles(void)
@@ -74,10 +74,10 @@ u32 ring_identityPublicationCost(void)
     u32 mask = ring_identityPendingUpload, cycles = 0;
     unsigned index;
     for (index = 0; mask; index++, mask >>= 1)
-        if (mask & 1) cycles += identityTileCount(index) * 256;
+        if (mask & 1) cycles += identityTileCount(index) * 192;
     mask = ring_identityPendingRestore;
     for (index = 0; mask; index++, mask >>= 1)
-        if (mask & 1) cycles += identityTileCount(index) * 128;
+        if (mask & 1) cycles += identityTileCount(index) * 96;
     return cycles;
 }
 
@@ -480,11 +480,11 @@ void ring_publishIdentityPalette(void)
     for (index = 0; mask; index++, mask >>= 1)
         if (mask & 1)
         {
-            u32 count = identityTileCount(index) * 8;
+            u32 bytes = identityTileCount(index) * 32;
             ring_identityUploads++;
             void* target = (void*)(OBJ_VRAM0 + ring_identityTiles[index] * 32);
-            CpuFastSet(target, identityBackupPtr(index), count);
-            CpuFastSet(sIdentityArt[index], target, count);
+            DmaCopy32(3, target, identityBackupPtr(index), bytes);
+            DmaCopy32(3, sIdentityArt[index], target, bytes);
         }
     ring_identityPendingUpload = 0;
     palette = (vu16*)OBJ_PLTT;

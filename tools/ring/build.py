@@ -10,6 +10,7 @@ selected with --profile {definitive,max-stress}.
 from pathlib import Path
 import argparse
 import hashlib
+import os
 import re
 import shutil
 import subprocess
@@ -339,7 +340,7 @@ def main():
     try:
         build_hash = subprocess.check_output(['git', 'rev-parse', '--short=7', 'HEAD'], cwd=root, text=True).strip()
     except Exception:
-        build_hash = 'UNKNOWN'
+        build_hash = os.environ.get('RING_BUILD_HASH', 'UNKNOWN')
     hash_stamp = out / 'build-hash.txt'
     if not hash_stamp.exists() or hash_stamp.read_text().strip() != build_hash:
         (out / 'src/ringLink.o').unlink(missing_ok=True)

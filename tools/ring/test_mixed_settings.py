@@ -162,7 +162,7 @@ def run_mgba(runner, rom, bios, players, frames, events, dump_ranges, vid_csv=No
         in_csv = Path(td) / 'in.csv'
         in_csv.write_text(''.join(f'{f},{p},{k:x}\n' for f, p, k in sorted(events)))
         cmd = [
-            str(runner), '--ring', '--ring-quantum', '2048',
+            str(runner), '--ring', '--ring-quantum', '512',
             '--rom', str(rom), '--bios', str(bios),
             '--players', str(players), '--frames', str(frames),
             '--input', str(in_csv),

@@ -33,7 +33,8 @@
 #define RING_UART_TX_FULL 0x0010u
 #define RING_UART_RX_EMPTY 0x0020u
 #define RING_UART_ERR 0x0040u
-#define RING_UART_POLL_CYCLES 8192u /* ~488 us safety drain if a dropped byte shifts 4B FIFO phase */
+#define RING_UART_POLL_CYCLES 49152u /* ~2.93 ms safety drain if a dropped byte shifts 4B FIFO phase */
+#define RING_RETRY_CYCLES 140448u /* 0.5 frame (~8.37 ms, ~3x 8P UART round-trip) */
 #define RING_INVALID 0xFF
 #define RING_IRQ __attribute__((section(".ring_irq")))
 
@@ -651,7 +652,7 @@ static void beginCommit(void)
     sRing.commitSent = TRUE;
     sRing.startVideoFrame = gSceneState.field14;
     sRing.frameStarted = TRUE;
-    sRing.commitPacket = gSceneState.field14;
+    sRing.commitPacket = ring_cycles();
     enqueue(packet(COMMIT, 0, sRing.sequence, 0));
     sRing.requested = FALSE;
 }
@@ -949,16 +950,27 @@ static void RING_IRQ ring_timerHandler(void)
     ring_serialHandler();
 }
 
+static u8 sLastPollVCount;
+
 static void poll(void)
 {
     u16 ime = REG_IME;
     REG_IME = 0;
     if (!sRing.enabled || sRing.failed) goto done;
     ring_serialHandler();
-    if (!sRing.failed && gSceneState.field14 - sRing.commitPacket >= 3u)
+    if (!sRing.failed)
     {
-        sRing.commitPacket = gSceneState.field14;
-        ring_serviceRetries();
+        u8 line = (u8)REG_VCOUNT;
+        if (line != sLastPollVCount)
+        {
+            u32 now = ring_cycles();
+            sLastPollVCount = line;
+            if (now - sRing.commitPacket >= RING_RETRY_CYCLES)
+            {
+                sRing.commitPacket = now;
+                ring_serviceRetries();
+            }
+        }
     }
 done:
     REG_IME = ime;
@@ -1164,7 +1176,7 @@ static void start(bool32 owner)
     sRing.owner = owner;
     sRing.id = owner ? 0 : RING_INVALID;
     sRing.startVideoFrame = gSceneState.field14;
-    sRing.commitPacket = gSceneState.field14;
+    sRing.commitPacket = ring_cycles();
     REG_RCNT = 0;
     REG_SIOCNT = RING_UART_CONTROL;
     for (i = 0; i < 8 && !(REG_SIOCNT & RING_UART_RX_EMPTY); i++)
@@ -1242,7 +1254,7 @@ bool32 ring_exchange(void)
     }
     sRing.frameStarted = FALSE;
     sRing.startVideoFrame = gSceneState.field14;
-    sRing.commitPacket = gSceneState.field14;
+    sRing.commitPacket = ring_cycles();
     if (sRing.count)
     {
         if (sRing.monitor) enqueue(packet(MAP_READY, 0, sRing.sequence, sRing.id));
@@ -1307,7 +1319,7 @@ static bool32 ring_exchangeWord(u16 localWord, u16* outWords)
     }
     sRing.frameStarted = FALSE;
     sRing.startVideoFrame = gSceneState.field14;
-    sRing.commitPacket = gSceneState.field14;
+    sRing.commitPacket = ring_cycles();
     if (sRing.count)
     {
         if (sRing.monitor) enqueue(packet(MAP_READY, 0, sRing.sequence, sRing.id));

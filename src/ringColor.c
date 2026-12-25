@@ -152,61 +152,71 @@ void ring_setColorProfile(u8 mode)
     pltt_setDirtyFlag(TRUE);
 }
 
-static const u32* ring_scanPaletteDiffARM(const u32* src, const u32* prev, const u32* end)
-    __attribute__((section(".ring_irq"), target("arm"), noinline));
-static const u32* ring_scanPaletteDiffARM(const u32* src, const u32* prev, const u32* end)
+/* All-in-one zero-waitstate ARM palette diff + LUT updater (128 B).
+ * Scans count4Minus1+1 four-word blocks backwards from (srcEnd, prevEnd, dstEnd)
+ * and returns the relative dirty-bank bitmask (bit b = 8-word bank b).
+ * Preconditions: startWord % 8 == 0, end4 > startWord, end4 % 4 == 0.
+ * Uses pop + bx lr for strict ARMv4T Thumb interworking. */
+static u32 ring_updateHwPaletteARM(
+    const u32* srcEnd, u32* prevEnd, u32* dstEnd, const u16* lut, u32 count4Minus1)
+    __attribute__((section(".ring_irq"), target("arm"), naked, noinline));
+static u32 ring_updateHwPaletteARM(
+    const u32* srcEnd, u32* prevEnd, u32* dstEnd, const u16* lut, u32 count4Minus1)
 {
-    const u32* cur = src;
     asm volatile(
+        "push {r4-r11, lr}\n"
+        "ldr lr, [sp, #36]\n"
+        "mov r11, #0\n"
         "1:\n"
-        "ldmia %0!, {r4-r7}\n"
-        "ldmia %1!, {r8-r11}\n"
-        "eors r12, r4, r8\n"
-        "eoreqs r12, r5, r9\n"
-        "eoreqs r12, r6, r10\n"
-        "eoreqs r12, r7, r11\n"
-        "subne %0, %0, #16\n"
-        "bne 2f\n"
-        "cmp %0, %2\n"
-        "blo 1b\n"
+        "ldmdb r0!, {r4-r7}\n"
+        "ldmdb r1!, {r8-r10, r12}\n"
+        "sub r2, r2, #16\n"
+        "cmp r4, r8\n"
+        "cmpeq r5, r9\n"
+        "cmpeq r6, r10\n"
+        "cmpeq r7, r12\n"
+        "bne 3f\n"
         "2:\n"
-        : "+r"(cur), "+r"(prev)
-        : "r"(end)
-        : "r4", "r5", "r6", "r7", "r8", "r9", "r10", "r11", "r12", "cc", "memory"
+        "subs lr, lr, #1\n"
+        "bpl 1b\n"
+        "mov r0, r11\n"
+        "pop {r4-r11, lr}\n"
+        "bx lr\n"
+        "3:\n"
+        "mov r5, lr, lsr #1\n"
+        "mov r6, #1\n"
+        "orr r11, r11, r6, lsl r5\n"
+        "mov r12, #14\n"
+        "4:\n"
+        "ldrh r4, [r0, r12]\n"
+        "ldrh r5, [r1, r12]\n"
+        "cmp r4, r5\n"
+        "beq 5f\n"
+        "strh r4, [r1, r12]\n"
+        "mov r4, r4, lsl #17\n"
+        "mov r4, r4, lsr #16\n"
+        "ldrh r6, [r3, r4]\n"
+        "strh r6, [r2, r12]\n"
+        "5:\n"
+        "subs r12, r12, #2\n"
+        "bpl 4b\n"
+        "b 2b\n"
     );
-    return cur;
 }
 
 static void updateHwPaletteRange(const u32* src32, const u16* lut, u32 startWord, u32 endWord)
 {
-    const u32* s = src32 + startWord;
-    const u32* end = src32 + (endWord & ~3u);
+    u32 end4 = endWord & ~3u;
     u32 dirty = sDirtyBankMask;
     u32 i;
-    while (s < end)
+    if (startWord < end4)
     {
-        u32 idx;
-        u32* p;
-        u32* d;
-        s = ring_scanPaletteDiffARM(s, ring_prevSrcPalette + (u32)(s - src32), end);
-        if (s >= end)
-            break;
-        idx = (u32)(s - src32);
-        p = ring_prevSrcPalette + idx;
-        d = sHwPalette32 + idx;
-        for (i = 0; i < 4; i++)
-        {
-            u32 w = s[i];
-            if (w != p[i])
-            {
-                p[i] = w;
-                d[i] = (u32)lut[w & 0x7FFFu] | ((u32)lut[(w >> 16) & 0x7FFFu] << 16);
-                dirty |= 1u << ((idx + i) >> 3);
-            }
-        }
-        s += 4;
+        u32 count4 = (end4 - startWord) >> 2;
+        dirty |= ring_updateHwPaletteARM(
+            src32 + end4, ring_prevSrcPalette + end4,
+            sHwPalette32 + end4, lut, count4 - 1u) << (startWord >> 3);
     }
-    for (i = endWord & ~3u; i < endWord; i++)
+    for (i = end4; i < endWord; i++)
     {
         u32 w = src32[i];
         if (w != ring_prevSrcPalette[i])
@@ -277,10 +287,10 @@ void ring_copyPaletteToHw(const u16* src, u32 bytes, u8 halfMask)
             else if (halfMask == 2u) start = 512u;
         }
         s = (const u8*)src;
-        for (offset = start; offset < end; offset += 512u)
+        for (offset = start; offset < end; offset += 256u)
         {
             u32 chunk = end - offset;
-            if (chunk > 512u) chunk = 512u;
+            if (chunk > 256u) chunk = 256u;
             DmaCopy32(0, s + offset, d + offset, chunk);
         }
         return;
@@ -298,7 +308,7 @@ void ring_copyPaletteToHw(const u16* src, u32 bytes, u8 halfMask)
             u32 runStart, runBanks = 0;
             while (!(mask & 1u)) { mask >>= 1; bank++; }
             runStart = bank;
-            while ((mask & 1u) && runBanks < 16u) { mask >>= 1; bank++; runBanks++; }
+            while ((mask & 1u) && runBanks < 8u) { mask >>= 1; bank++; runBanks++; }
             offset = runStart << 5;
             if (offset < bytes)
             {

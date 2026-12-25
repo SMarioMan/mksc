@@ -31,7 +31,7 @@ def run_link(runner, bios, rom, players, frames, events, dump_ranges, screens=No
         hi = max(a + n * 4 for a, n in dump_ranges)
         words = (hi - lo + 3) // 4
         cmd = [
-            str(runner), '--ring', '--ring-quantum', '2048',
+            str(runner), '--ring', '--ring-quantum', '512',
             '--rom', str(rom), '--bios', str(bios),
             '--players', str(players), '--frames', str(frames),
             '--input', str(csv_path),

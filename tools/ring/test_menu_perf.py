@@ -116,7 +116,7 @@ def main():
     ring_vid = a.results / 'ring-menus-video.csv'
     ring_csv.write_text(''.join(f'{f},{pl},{k:x}\n' for f, pl, k in sorted(ring_ev)))
     proc = subprocess.run([
-        str(a.runner), '--ring', '--ring-quantum', '2048',
+        str(a.runner), '--ring', '--ring-quantum', '512',
         '--rom', str(a.rom), '--bios', str(a.bios),
         '--players', '8', '--frames', '3500', '--input', str(ring_csv),
         '--video-from', '800', '--video-log', str(ring_vid),

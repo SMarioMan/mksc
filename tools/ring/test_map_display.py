@@ -56,7 +56,7 @@ def run(count, mode):
     inputs = a.results/(name+'.csv')
     inputs.write_text(''.join(f'{frame},{slot},{keys:x}\n' for frame, slot, keys in sorted(rows)))
     video = a.results/(name+'-video.csv')
-    command = [str(a.runner), '--ring', '--ring-quantum', '2048', '--players', str(count),
+    command = [str(a.runner), '--ring', '--ring-quantum', '512', '--players', str(count),
                '--rom', str(rom), '--bios', str(a.bios),
                '--frames', str(a.frames), '--input', str(inputs), '--video-from', '4500',
                '--video-log', str(video), '--audio-state', hex(s['ring_audioTiming']),

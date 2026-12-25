@@ -149,7 +149,7 @@ static bool32 main_ringPublicationFits(u32 line)
         u32 bytes;
         if (!count) return FALSE;
         bytes = count << ((entry->config & (DMA_32BIT << 16)) ? 2 : 1);
-        cycles += bytes * 2 + ((bytes + 2047) >> 11) * 160;
+        cycles += bytes * 2 + ((bytes + 255) >> 8) * 64;
         entry = (DmaQueueEntry*)entry->link.next;
     }
     line = REG_VCOUNT;
