@@ -21915,6 +21915,7 @@ sub_800C9AC: @ 0x0800C9AC
 	ldr r5, _0800CA7C @ =0x0200EC00
 	adds r1, r5, #0
 	bl LZ77UnCompWram
+.ifndef MKSC_RING
 	ldr r0, [r4, #0x24]
 	cmp r0, #0
 	beq _0800C9EE
@@ -21941,6 +21942,7 @@ _0800C9DC:
 	cmp r2, #0x1f
 	ble _0800C9CE
 _0800C9EE:
+.endif
 	bl dmaq_getVBlankDmaQueue
 	ldr r4, _0800CA7C @ =0x0200EC00
 	adds r1, r4, #0

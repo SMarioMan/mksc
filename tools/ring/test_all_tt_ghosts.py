@@ -326,13 +326,21 @@ def main():
         raw_gd = b''.join(struct.pack('<I', w) for w in d_gd['nodes'][0]['dump'])
         personal_cnt = raw_gd[0x11BC - 0x1194]
         assert personal_cnt == 40, f'Ghost Data personalCount={personal_cnt} != 40'
+        d_gd_bg = run_emu(a.runner, a.bios, a.rom, 1500, ev_gd,
+                          dump_addr=0x0200EC00, dump_words=512, save_file=sav)
         print(f'PASS Cold-Reboot Ghost Data GBA Tab: personalCount={personal_cnt}/40', flush=True)
 
         # Switch to Extra Tracks tab via R, capture Extra tab list, open Retro detail card, launch Replay!
         ev_extra = list(ev_gd)
         press(ev_extra, 0, 1500, R, 8)      # Switch Ghost Data -> Extra Tracks tab
         snap_ext = (a.screenshots_dir / 'gd_extra_40') if a.screenshots_dir else None
-        run_emu(a.runner, a.bios, a.rom, 1660, ev_extra, save_file=sav, screens=snap_ext)
+        d_ext_bg = run_emu(a.runner, a.bios, a.rom, 1660, ev_extra,
+                           dump_addr=0x0200EC00, dump_words=512,
+                           save_file=sav, screens=snap_ext)
+        assert d_ext_bg['nodes'][0]['dump'] == d_gd_bg['nodes'][0]['dump'], (
+            'Extra Tracks Records BG tilemap (0x0200EC00) does not preserve ghost squares identically to Super Circuit tab!'
+        )
+        print('PASS Extra Tracks Records UI preserves ghost squares BG tilemap', flush=True)
 
         # Press A on SNES Mario Circuit 1 (Extra idx 0, tid=retro_tids[0]) to open detail card
         ev_det = list(ev_extra)
