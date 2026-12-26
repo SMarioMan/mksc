@@ -44562,6 +44562,9 @@ _08049510:
 	movs r0, #7
 	ands r0, r2
 	strb r0, [r1, #8]
+.ifdef MKSC_RING
+	strb r6, [r3, #1]
+.endif
 	ldr r2, _08049598 @ =0x000007DD
 	adds r0, r5, r2
 	ldrb r0, [r0]

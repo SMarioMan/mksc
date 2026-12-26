@@ -102,10 +102,50 @@ s32 ringGhost_hookFindFreeSlot(void);
 bool32 ringGhost_hookLoadBySlot(u8 slot, u8* dst);
 bool32 ringGhost_hookLoadSlot(u16 recordId, u8* dst);
 
+/* Unused stock ghost header byte 1 (sectorBuf[0x09], inside both the 30-byte
+ * sub_805CAC0 header checksum and the 4 KiB sector checksum). Stock cartridges
+ * leave this byte 0x00 and never read or modify it. */
+#define RING_GHOST_HDR_FLAGS_OFF        1u
+#define RING_GHOST_HDR_FLAG_PROBLEMATIC 0x01u /* broke tile or hit mutable/RNG actor */
+#define RING_GHOST_HDR_FLAG_RETRO       0x02u /* Extra/SNES track (trackId >= 32) */
+
+/* Nondestructive Ghost Exchange lobby capability signature carried in
+ * sendBuf[1..2] (words ignored by unmodified stock sub_8017248). */
+#define RING_GHOST_XCHG_MAGIC_W1        0x4B4Du /* "MK" */
+#define RING_GHOST_XCHG_MAGIC_W2        0xDE01u /* Definitive Edition Ghost Exchange v1 */
+
+/* Stock-safety classification from a 32-byte ghost header or saved slot. */
+bool32 ringGhost_isStockSafeHeader(const u8* hdr32);
+bool32 ringGhost_isStockSafeSlot(u8 slot);
+
+/* Unified 0..39 cup-ordered track index mapping (0..19 GBA, 20..39 Extra). */
+u32 ringGhost_trackIdToMenuIdx(u8 trackId);
+u8 ringGhost_menuIdxToTrackId(u32 idx40);
+
 /* Retro Time Trial ghost menu helpers (Course Select & Ghost Data Extra tab). */
 void ringGhost_scanRetroMenu(u8* menuBase);
 u32 ringGhost_hasRetroGhost(u32 idx);
+u32 ringGhost_hasRetroFriendGhost(const u8* menuBase, u32 retroIdx);
+u32 ringGhost_retroGhostMaskForTrack(const u8* menuBase, u32 retroIdx);
 void ringGhost_setDetailExtra(u32 isExtra);
 u32 ringGhost_resolveDetailTrack(u32 idx);
 
+/* Ghost Exchange nondestructive peer detection, filtering, and 40-track UI helpers. */
+void ringGhost_xchgReset(void);
+void ringGhost_xchgPrepLobbySend(u16* sendBuf4);
+void ringGhost_xchgClearExtraSend(u16* sendBuf4);
+void ringGhost_xchgInspectLobbyRecv(u32 connectedCount, u32 localId, u32 sioStatus, const u16* recvBuf);
+u32 ringGhost_xchgPeerIsDefinitive(void);
+u32 ringGhost_xchgTrackCount(void);
+u32 ringGhost_xchgListCount(void);
+u32 ringGhost_xchgMaxScroll(void);
+void ringGhost_xchgRefreshCatalog(u8* scene);
+u32 ringGhost_xchgCanSend(u32 idx40);
+u32 ringGhost_xchgIsBlockedForStock(u32 idx40);
+const void* ringGhost_xchgGetListPrompt(u32 idx40);
+void ringGhost_xchgQueueRowBanners(const u8* scene, u32 scroll);
+void ringGhost_xchgQueueSingleBanner(u32 idx40, u32 vramDest, u32 slot01);
+void ringGhost_xchgPrepareCountTiles(u8* tilesBuf, u32 personalCount, u32 friendCount);
+
 #endif /* MKSC_RING_GHOST_ARCHIVE_H */
+

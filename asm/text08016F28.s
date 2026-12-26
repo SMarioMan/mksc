@@ -131,6 +131,10 @@ _0801727C:
 	ldr r0, _080172F8 @ =0x0000B7E7
 _0801727E:
 	strh r0, [r7, #4]
+.ifdef MKSC_RING
+	adds r0, r7, #4
+	bl ringGhost_xchgPrepLobbySend
+.endif
 	adds r0, r7, #4
 	adds r4, r7, #0
 	adds r4, #0xc
@@ -245,6 +249,14 @@ _08017354:
 	lsls r0, r0, #0x1a
 	lsrs r0, r0, #0x1e
 	str r0, [r5, #4]
+.ifdef MKSC_RING
+	adds r1, r0, #0
+	adds r0, r6, #0
+	mov r2, r8
+	adds r3, r7, #0
+	adds r3, #0xc
+	bl ringGhost_xchgInspectLobbyRecv
+.endif
 	cmp r6, #2
 	bne _0801736C
 	movs r0, #1
@@ -1466,8 +1478,13 @@ sub_8017C30: @ 0x08017C30
 	adds r3, r5, #0
 	bl dmaq_enqueue
 	bl main_frameProc
+.ifdef MKSC_RING
+	adds r0, r6, #0
+	bl ringGhost_xchgRefreshCatalog
+.else
 	bl sub_801AF80
 	bl main_frameProc
+.endif
 	ldr r0, [r7]
 	bl sub_801CFD4
 	bl main_frameProc
@@ -6083,6 +6100,18 @@ _0801A4F6:
 	adds r0, r6, r0
 	adds r0, #0x35
 	ldrb r4, [r0]
+.ifdef MKSC_RING
+	adds r0, r4, #0
+	ldr r1, _0801A684 @ =0x0600F000
+	movs r2, #0
+	bl ringGhost_xchgQueueSingleBanner
+	adds r0, r6, #0
+	adds r0, #0x29
+	ldrb r0, [r0]
+	ldr r1, _0801A68C @ =0x0600F300
+	movs r2, #1
+	bl ringGhost_xchgQueueSingleBanner
+.else
 	bl dmaq_getVBlankDmaQueue
 	adds r4, #1
 	lsls r1, r4, #1
@@ -6105,6 +6134,7 @@ _0801A4F6:
 	ldr r2, _0801A68C @ =0x0600F300
 	ldr r3, _0801A688 @ =0x80000180
 	bl dmaq_enqueue
+.endif
 	movs r0, #0
 	movs r1, #3
 	movs r2, #3
@@ -6503,6 +6533,18 @@ _0801A86E:
 	adds r0, r6, #0
 	adds r0, #0x35
 	ldrb r4, [r0]
+.ifdef MKSC_RING
+	adds r0, r4, #0
+	ldr r1, _0801A9E8 @ =0x0600F000
+	movs r2, #0
+	bl ringGhost_xchgQueueSingleBanner
+	adds r0, r6, #0
+	adds r0, #0x41
+	ldrb r0, [r0]
+	ldr r1, _0801A9F0 @ =0x0600F300
+	movs r2, #1
+	bl ringGhost_xchgQueueSingleBanner
+.else
 	bl dmaq_getVBlankDmaQueue
 	adds r4, #1
 	lsls r1, r4, #1
@@ -6525,6 +6567,7 @@ _0801A86E:
 	ldr r2, _0801A9F0 @ =0x0600F300
 	ldr r3, _0801A9EC @ =0x80000180
 	bl dmaq_enqueue
+.endif
 	movs r0, #0
 	movs r1, #3
 	movs r2, #3
@@ -6959,6 +7002,12 @@ _0801AC2E:
 	adds r0, r6, #0
 	adds r0, #0x29
 	ldrb r4, [r0]
+.ifdef MKSC_RING
+	adds r0, r4, #0
+	ldr r1, _0801ACF4 @ =0x0600F000
+	movs r2, #0
+	bl ringGhost_xchgQueueSingleBanner
+.else
 	bl dmaq_getVBlankDmaQueue
 	adds r4, #1
 	lsls r1, r4, #1
@@ -6969,6 +7018,7 @@ _0801AC2E:
 	ldr r2, _0801ACF4 @ =0x0600F000
 	ldr r3, _0801ACF8 @ =0x80000180
 	bl dmaq_enqueue
+.endif
 	ldr r1, _0801ACFC @ =_080DAC24
 	movs r0, #3
 	bl sub_80142CC
@@ -7597,7 +7647,16 @@ _0801B134:
 	blt _0801B146
 	ldr r0, [sp, #4]
 	adds r0, r5, r0
+.ifdef MKSC_RING
+	mov r2, ip
+	push {r0, r2}
+	bl ringGhost_xchgTrackCount
+	pop {r1, r2}
+	mov ip, r2
+	cmp r1, r0
+.else
 	cmp r0, #0x14
+.endif
 	ble _0801B196
 _0801B146:
 	movs r0, #0x19
@@ -7720,6 +7779,15 @@ _0801B21C:
 	str r1, [sp, #0x18]
 	cmp r0, #0
 	blt _0801B2E6
+.ifdef MKSC_RING
+	bl ringGhost_xchgTrackCount
+	cmp sb, r0
+	bge _0801B2E6
+	mov r0, sb
+	bl ringGhost_xchgCanSend
+	cmp r0, #0
+	beq _0801B27E
+.else
 	cmp r0, #0x13
 	bgt _0801B2E6
 	lsls r0, r0, #2
@@ -7728,6 +7796,7 @@ _0801B21C:
 	ldr r0, [r0]
 	cmp r0, #0
 	beq _0801B27E
+.endif
 	mov r0, r8
 	lsls r1, r0, #0x14
 	movs r0, #0xc0
@@ -7858,6 +7927,14 @@ _0801B322:
 	adds r0, r1, #2
 _0801B330:
 	asrs r0, r0, #2
+.ifdef MKSC_RING
+	cmp r0, #5
+	blt 1f
+	cmp r0, #9
+	bgt 1f
+	subs r0, #5
+1:
+.endif
 	cmp r0, #4
 	bhi _0801B390
 	lsls r0, r0, #2
@@ -8084,6 +8161,16 @@ sub_801B4BC: @ 0x0801B4BC
 _0801B4F2:
 	asrs r0, r0, #2
 	str r0, [sp, #0x10]
+.ifdef MKSC_RING
+	bl ringGhost_xchgListCount
+	adds r3, r0, #0
+	ldr r0, [sp, #8]
+	movs r2, #0xa1
+	lsls r2, r2, #3
+	adds r1, r0, r2
+	mov r0, r8
+	adds r2, r6, #0
+.else
 	ldr r0, [sp, #8]
 	movs r2, #0xa1
 	lsls r2, r2, #3
@@ -8091,6 +8178,7 @@ _0801B4F2:
 	mov r0, r8
 	adds r2, r6, #0
 	movs r3, #0x16
+.endif
 	bl sub_800E4D0
 	mov r1, r8
 	ldr r0, [r1]
@@ -8105,6 +8193,12 @@ _0801B518:
 	bl m4aSongNumStart
 	movs r0, #0
 	bl map_clearBuffer
+.ifdef MKSC_RING
+	ldr r0, [sp, #8]
+	mov r1, r8
+	ldr r1, [r1]
+	bl ringGhost_xchgQueueRowBanners
+.else
 	mov r2, r8
 	ldr r1, [r2]
 	ldr r6, _0801B588 @ =0x06005800
@@ -8126,6 +8220,7 @@ _0801B532:
 	subs r5, #1
 	cmp r5, #0
 	bge _0801B532
+.endif
 	mov r1, r8
 	ldr r1, [r1]
 	mov sl, r1
@@ -8196,10 +8291,21 @@ _0801B5AC:
 	ldr r0, [r0, #4]
 	adds r0, r1, r0
 	subs r0, #1
+.ifdef MKSC_RING
+	adds r4, r0, #0
+	bl ringGhost_xchgGetListPrompt
+	adds r6, r0, #0
+	bl ringGhost_xchgTrackCount
+	cmp r4, r0
+	bhs _0801B668
+	adds r0, r4, #0
+	bl ringGhost_menuIdxToTrackId
+.else
 	ldr r6, _0801B65C @ =_080DA76C
 	cmp r0, #0x13
 	bhi _0801B668
 	bl track_getMKSCTrack
+.endif
 	lsls r0, r0, #0x18
 	lsrs r0, r0, #0x18
 	bl sub_805CE3C
@@ -8295,6 +8401,14 @@ _0801B6B2:
 	cmp r1, r0
 	beq _0801B734
 	movs r2, #0
+.ifdef MKSC_RING
+	cmp r0, #5
+	blt 1f
+	cmp r0, #9
+	bgt 1f
+	subs r0, #5
+1:
+.endif
 	cmp r0, #4
 	bhi _0801B71A
 	lsls r0, r0, #2
@@ -8407,7 +8521,13 @@ _0801B780:
 	.align 2, 0
 _0801B7AC: .4byte 0x03000190
 _0801B7B0:
+.ifdef MKSC_RING
+	bl ringGhost_xchgListCount
+	subs r0, #1
+	cmp r4, r0
+.else
 	cmp r4, #0x15
+.endif
 	bne _0801B7D8
 	movs r0, #0x8e
 	bl m4aSongNumStart
@@ -8425,6 +8545,10 @@ _0801B7B0:
 	.align 2, 0
 _0801B7D4: .4byte 0x03000190
 _0801B7D8:
+.ifdef MKSC_RING
+	subs r0, r4, #1
+	bl ringGhost_xchgCanSend
+.else
 	subs r1, r4, #1
 	cmp r1, #0x13
 	bhi _0801B7F0
@@ -8440,6 +8564,7 @@ _0801B7EC: .4byte 0x03000190
 _0801B7F0:
 	movs r0, #0
 _0801B7F2:
+.endif
 	cmp r0, #0
 	beq _0801B8C0
 	movs r0, #0x8e
@@ -8452,9 +8577,18 @@ _0801B7F2:
 	adds r0, r1, r0
 	subs r0, #1
 	ldr r6, _0801B888 @ =_080DA7F8
+.ifdef MKSC_RING
+	adds r4, r0, #0
+	bl ringGhost_xchgTrackCount
+	cmp r4, r0
+	bhs _0801B894
+	adds r0, r4, #0
+	bl ringGhost_menuIdxToTrackId
+.else
 	cmp r0, #0x13
 	bhi _0801B894
 	bl track_getMKSCTrack
+.endif
 	lsls r0, r0, #0x18
 	lsrs r0, r0, #0x18
 	bl sub_805CE3C
@@ -8661,11 +8795,22 @@ _0801B9B0:
 	ldr r0, [r7, #4]
 	adds r0, r1, r0
 	subs r0, #1
+.ifdef MKSC_RING
+	adds r4, r0, #0
+	bl ringGhost_xchgGetListPrompt
+	mov r8, r0
+	bl ringGhost_xchgTrackCount
+	cmp r4, r0
+	bhs _0801BA6C
+	adds r0, r4, #0
+	bl ringGhost_menuIdxToTrackId
+.else
 	ldr r1, _0801BA60 @ =_080DA76C
 	mov r8, r1
 	cmp r0, #0x13
 	bhi _0801BA6C
 	bl track_getMKSCTrack
+.endif
 	lsls r0, r0, #0x18
 	lsrs r0, r0, #0x18
 	bl sub_805CE3C
@@ -8823,10 +8968,18 @@ _0801BB0E:
 	ldr r1, [r7, #4]
 	adds r0, r0, r1
 	subs r4, r0, #1
+.ifdef MKSC_RING
+	bl ringGhost_xchgTrackCount
+	cmp r4, r0
+	bhs _0801BB74
+	adds r0, r4, #0
+	bl ringGhost_menuIdxToTrackId
+.else
 	cmp r4, #0x13
 	bhi _0801BB74
 	adds r0, r4, #0
 	bl track_getMKSCTrack
+.endif
 	lsls r0, r0, #0x18
 	lsrs r0, r0, #0x18
 	bl sub_805CE3C
@@ -8856,6 +9009,9 @@ _0801BB0E:
 	.align 2, 0
 _0801BB70: .4byte 0x03000190
 _0801BB74:
+.ifdef MKSC_RING
+	movs r3, #0
+.endif
 	strb r3, [r6, #0x1c]
 	b _0801BBA4
 _0801BB78:
@@ -8904,10 +9060,17 @@ _0801BBA4:
 	bl pltt_setDirtyFlag
 	adds r0, r7, #0
 	bl sub_801B304
+.ifdef MKSC_RING
+	bl ringGhost_xchgMaxScroll
+	str r0, [sp]
+	ldr r0, [r6, #8]
+	ldr r3, [r7]
+.else
 	ldr r0, [r6, #8]
 	ldr r3, [r7]
 	movs r1, #0xf
 	str r1, [sp]
+.endif
 	movs r1, #0xee
 	movs r2, #0x60
 	bl sub_801B3B4
@@ -8915,6 +9078,14 @@ _0801BBA4:
 	ldr r0, [r7, #4]
 	adds r1, r1, r0
 	subs r1, #1
+.ifdef MKSC_RING
+	adds r0, r1, #0
+	bl ringGhost_xchgCanSend
+	b _0801BC06
+	.align 2, 0
+_0801BBFC: .4byte 0x03000190
+_0801BC00: .4byte _080B23B0
+.else
 	cmp r1, #0x13
 	bhi _0801BC04
 	ldr r0, _0801BBFC @ =0x03000190
@@ -8929,6 +9100,7 @@ _0801BBFC: .4byte 0x03000190
 _0801BC00: .4byte _080B23B0
 _0801BC04:
 	movs r0, #0
+.endif
 _0801BC06:
 	cmp r0, #0
 	beq _0801BC1E
@@ -10943,6 +11115,15 @@ _0801CB60:
 	adds r1, r7, r1
 	adds r0, r4, #0
 	bl sub_805DEE0
+.ifdef MKSC_RING
+	adds r0, r5, r6
+	ldrb r0, [r0]
+	bl ringGhost_trackIdToMenuIdx
+	adds r2, r7, #0
+	adds r2, #0x94
+	adds r1, r2, r6
+	strb r0, [r1]
+.else
 	movs r4, #0
 	adds r2, r7, #0
 	adds r2, #0x94
@@ -10963,6 +11144,7 @@ _0801CBDE:
 _0801CBF4:
 	adds r0, r2, r6
 	strb r4, [r0]
+.endif
 _0801CBF8:
 	mov r6, sb
 	cmp r6, #1
@@ -11122,6 +11304,9 @@ _0801CD1A:
 	lsls r1, r1, #3
 	adds r0, r6, r1
 	bl sub_80174A8
+.ifdef MKSC_RING
+	bl ringGhost_xchgReset
+.endif
 	add sp, #4
 	pop {r4, r5, r6, r7}
 	pop {r0}
@@ -11414,6 +11599,17 @@ _0801CFCA:
 
 	thumb_func_start sub_801CFD4
 sub_801CFD4: @ 0x0801CFD4
+.ifdef MKSC_RING
+	push {lr}
+	adds r1, r0, #0
+	ldr r0, _0801D004_ring
+	ldr r0, [r0]
+	bl ringGhost_xchgQueueRowBanners
+	pop {r0}
+	bx r0
+	.align 2, 0
+_0801D004_ring: .4byte 0x03000190
+.else
 	push {r4, r5, r6, lr}
 	ldr r6, _0801D004 @ =0x06005800
 	lsls r1, r0, #1
@@ -11441,15 +11637,25 @@ _0801CFE0:
 _0801D004: .4byte 0x06005800
 _0801D008: .4byte 0x02025400
 _0801D00C: .4byte 0x80000180
+.endif
 
 	thumb_func_start sub_801D010
 sub_801D010: @ 0x0801D010
 	push {r4, r5, r6, lr}
 	sub sp, #8
 	adds r6, r1, #0
+.ifdef MKSC_RING
+	adds r4, r0, #0
+	bl ringGhost_xchgTrackCount
+	cmp r4, r0
+	bhs _0801D098
+	adds r0, r4, #0
+	bl ringGhost_menuIdxToTrackId
+.else
 	cmp r0, #0x13
 	bhi _0801D098
 	bl track_getMKSCTrack
+.endif
 	lsls r0, r0, #0x18
 	lsrs r0, r0, #0x18
 	bl sub_805CE3C
@@ -11615,6 +11821,14 @@ sub_801D160: @ 0x0801D160
 	push {lr}
 	adds r1, r0, #0
 	movs r0, #0
+.ifdef MKSC_RING
+	cmp r1, #5
+	blt 1f
+	cmp r1, #9
+	bgt 1f
+	subs r1, #5
+1:
+.endif
 	cmp r1, #4
 	bhi _0801D1AE
 	lsls r0, r1, #2
@@ -11678,7 +11892,7 @@ sub_801D1C4: @ 0x0801D1C4
 	ldr r1, [r4]
 	ldr r2, [r4, #4]
 	adds r0, r5, #0
-	bl ringGhost_prepareCountTiles
+	bl ringGhost_xchgPrepareCountTiles
 	bl dmaq_getVBlankDmaQueue
 	ldr r7, _0801D230 @ =0x06017400
 	ldr r3, _0801D234 @ =0x80000060
@@ -20881,6 +21095,8 @@ _08021B92:
 	str r6, [r4, #4]
 .ifdef MKSC_RING
 1:
+	adds r0, r5, #0
+	bl ringGhostWorld_stampHeader
 .endif
 	ldr r2, _08021BE8 @ =0xFFFFC000
 	adds r1, r5, r2

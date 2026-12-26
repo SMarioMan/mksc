@@ -253,8 +253,25 @@ int main(int argc, char** argv) {
         }
     }
 
+    /* 8. Verify ringGhost_isStockSafeHeader flags & trackId classification */
+    u8 hdrBuf[32];
+    memset(hdrBuf, 0, sizeof(hdrBuf));
+    assert(!ringGhost_isStockSafeHeader(NULL));
+    hdrBuf[9] = 4;  hdrBuf[RING_GHOST_HDR_FLAGS_OFF] = 0x00;
+    assert(ringGhost_isStockSafeHeader(hdrBuf));
+    hdrBuf[9] = 17; hdrBuf[RING_GHOST_HDR_FLAGS_OFF] = RING_GHOST_HDR_FLAG_PROBLEMATIC;
+    assert(!ringGhost_isStockSafeHeader(hdrBuf));
+    hdrBuf[9] = 32; hdrBuf[RING_GHOST_HDR_FLAGS_OFF] = 0x00;
+    assert(!ringGhost_isStockSafeHeader(hdrBuf));
+    hdrBuf[9] = 44; hdrBuf[RING_GHOST_HDR_FLAGS_OFF] = RING_GHOST_HDR_FLAG_PROBLEMATIC | RING_GHOST_HDR_FLAG_RETRO;
+    assert(!ringGhost_isStockSafeHeader(hdrBuf));
+    hdrBuf[9] = 23; hdrBuf[RING_GHOST_HDR_FLAGS_OFF] = 0x00;
+    assert(ringGhost_isStockSafeHeader(hdrBuf));
+    hdrBuf[9] = 3;  hdrBuf[RING_GHOST_HDR_FLAGS_OFF] = 0x00;
+    assert(!ringGhost_isStockSafeHeader(hdrBuf));
+
     const RingGhostPackHeader* hdr = (const RingGhostPackHeader*)(sector + RING_GHOST_LOG_HDR_SIZE);
-    printf("PASS Multi-Ghost Archive Unit: 2-GBA/sector spread, 4x4088B in %u/4096B (%.1fx), prefix32, upsert, remove, 0/20..20/20 badge OK!\n",
+    printf("PASS Multi-Ghost Archive Unit: 2-GBA/sector spread, 4x4088B in %u/4096B (%.1fx), prefix32, upsert, remove, 0/20..20/20 badge, stock-safe flags OK!\n",
            hdr->dataEnd, 16352.0 / (double)hdr->dataEnd);
     return 0;
 }

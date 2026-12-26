@@ -46,4 +46,14 @@ void ringGhostWorld_collideGhosts(RaceState* state);
  * invoked immediately after sub_8053D9C. */
 void ringGhostWorld_stepActors(RaceState* state);
 
+/* Record that the player driver triggered a destructible tile, mutable course
+ * actor, or RNG-phase hazard during Time Trial recording so the saved ghost
+ * header can be marked Definitive-only (unsafe to transfer to stock MKSC). */
+void ringGhostWorld_markProblematic(const Driver* driver);
+
+/* Stamp stock-safety / Retro header flags into recBuf[0x09] (hdr[1]) before
+ * copying a completed Time Trial recording from 0x02024400 to 0x02020400. */
+void ringGhostWorld_stampHeader(u8* recBuf);
+
 #endif /* MKSC_RING_GHOST_WORLD_H */
+

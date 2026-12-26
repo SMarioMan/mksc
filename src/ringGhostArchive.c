@@ -887,24 +887,58 @@ void ringGhost_prepareCountTiles40(u8* tilesBuf, u32 personalCount, u32 friendCo
     ringGhost_prepareCountTilesEx(tilesBuf, personalCount, 40u, friendCount);
 }
 
+bool32 ringGhost_isStockSafeHeader(const u8* hdr32)
+{
+    u8 trackId;
+    if (!hdr32)
+        return FALSE;
+    trackId = hdr32[9];
+    if (trackId < 4u || trackId > 23u)
+        return FALSE;
+    if (hdr32[RING_GHOST_HDR_FLAGS_OFF] &
+        (RING_GHOST_HDR_FLAG_PROBLEMATIC | RING_GHOST_HDR_FLAG_RETRO))
+        return FALSE;
+    return TRUE;
+}
+
 #ifndef HOST_GHOST_TEST
 extern bool32 sub_805EB04(u16 recordId, u8* buf);
 extern bool32 sub_805EF10(u16 recordId, u8* buf);
 extern bool32 sub_805EF88(u16 recordId, u8* buf);
+extern s32 sub_805C680(u8* dst32, u8 slot);
+extern s32 sub_805CE3C(u8 trackId);
+extern u32 sub_805DE38(u8 cup, u8 cc);
 extern void ReadFlash(u16 sectorNum, u32 offset, u8* dest, u32 size);
 extern u32 track_getMKSCTrack(int header_idx);
 extern u32 track_getRetroTrack(int header_idx);
+extern void* dmaq_getVBlankDmaQueue(void);
+extern void dmaq_enqueue(void* q, const void* src, void* dst, u32 control);
+
+extern const void* const gTrackDefTable[];
+extern const u8 _080BE200[];
+extern const u8 _080BE344[];
+extern const u8 _080A28C8[];
+extern const u8 _080A4A68[];
+extern const u32 _080DA76C[];
 
 /* Unused stock ghost RAM slots 2 and 3 (0x02022400 and 0x02023400).
  * Slot 0 = active TT ghost, slot 1 = friend/exchange RX, slot 4 = Ghost Data preview. */
 #define RING_GHOST_CACHE_BUF ((u8*)0x02023400)
 #define RING_GHOST_TEMP_BUF  ((u8*)0x02022400)
+#define RING_GHOST_BANNER_BUF ((u8*)0x02025400)
 
 static u8 sCacheValid;
 static u16 sCacheRecId;
 static s8 sCachePhysSector;
 static u32 sRetroGhostMask;
 static u8 sDetailExtraTab;
+
+/* Ghost Exchange session state (nondestructive Definitive Edition peer detection). */
+static u8 sGhostXchgPeerDefinitive;
+static u32 sGhostXchgSendMaskLo;    /* bits 0..31: sendable tracks 0..31 */
+static u32 sGhostXchgSendMaskHi;    /* bits 0..7:  sendable tracks 32..39 */
+static u32 sGhostXchgBlockedMaskLo; /* bits 0..19: GBA ghosts blocked for stock peer */
+static u32 sGhostXchgSendCount;
 
 static bool32 readSectorAny(u16 recordId, u8* dst)
 {
@@ -1293,6 +1327,30 @@ u32 ringGhost_hasRetroGhost(u32 idx)
     return (sRetroGhostMask >> idx) & 1u;
 }
 
+u32 ringGhost_hasRetroFriendGhost(const u8* menuBase, u32 retroIdx)
+{
+    u32 slot;
+    if (!menuBase || retroIdx >= 20u)
+        return 0u;
+    for (slot = 0; slot < 2u; slot++)
+    {
+        u32 present = *(const u32*)(menuBase + 0x11C0u + slot * 4u);
+        if (present != 0u && menuBase[0x11C8u + slot] == (u8)(20u + retroIdx))
+            return 1u;
+    }
+    return 0u;
+}
+
+u32 ringGhost_retroGhostMaskForTrack(const u8* menuBase, u32 retroIdx)
+{
+    u32 mask = 0u;
+    if (ringGhost_hasRetroGhost(retroIdx))
+        mask |= 1u;
+    if (ringGhost_hasRetroFriendGhost(menuBase, retroIdx))
+        mask |= 2u;
+    return mask;
+}
+
 void ringGhost_setDetailExtra(u32 isExtra)
 {
     sDetailExtraTab = (u8)(isExtra != 0u);
@@ -1304,5 +1362,302 @@ u32 ringGhost_resolveDetailTrack(u32 idx)
         return track_getRetroTrack((int)idx);
     return track_getMKSCTrack((int)idx);
 }
+
+bool32 ringGhost_isStockSafeSlot(u8 slot)
+{
+    u8 hdr[32];
+    if (sub_805C680(hdr, slot) != 0)
+        return FALSE;
+    return ringGhost_isStockSafeHeader(hdr);
+}
+
+u32 ringGhost_trackIdToMenuIdx(u8 trackId)
+{
+    u32 i;
+    for (i = 0; i < 20u; i++)
+    {
+        if ((u8)track_getMKSCTrack((int)i) == trackId)
+            return i;
+    }
+    for (i = 0; i < 20u; i++)
+    {
+        if ((u8)track_getRetroTrack((int)i) == trackId)
+            return 20u + i;
+    }
+    return 0xFFu;
+}
+
+u8 ringGhost_menuIdxToTrackId(u32 idx40)
+{
+    if (idx40 < 20u)
+        return (u8)track_getMKSCTrack((int)idx40);
+    if (idx40 < 40u)
+        return (u8)track_getRetroTrack((int)(idx40 - 20u));
+    return 0xFFu;
+}
+
+void ringGhost_xchgReset(void)
+{
+    sGhostXchgPeerDefinitive = 0u;
+    sGhostXchgSendMaskLo = 0u;
+    sGhostXchgSendMaskHi = 0u;
+    sGhostXchgBlockedMaskLo = 0u;
+    sGhostXchgSendCount = 0u;
+}
+
+void ringGhost_xchgPrepLobbySend(u16* sendBuf4)
+{
+    if (!sendBuf4)
+        return;
+    /* sendBuf4[0] carries stock 0x37E7 / 0xB7E7; stock ignores [1..3]. */
+    sendBuf4[1] = RING_GHOST_XCHG_MAGIC_W1;
+    sendBuf4[2] = RING_GHOST_XCHG_MAGIC_W2;
+    sendBuf4[3] = 0u;
+}
+
+void ringGhost_xchgClearExtraSend(u16* sendBuf4)
+{
+    if (!sendBuf4)
+        return;
+    sendBuf4[1] = 0u;
+    sendBuf4[2] = 0u;
+    sendBuf4[3] = 0u;
+}
+
+void ringGhost_xchgInspectLobbyRecv(u32 connectedCount, u32 localId, u32 sioStatus, const u16* recvBuf)
+{
+    u32 peerId;
+    const u16* peer;
+
+    if (connectedCount != 2u || localId > 1u || !recvBuf)
+    {
+        sGhostXchgPeerDefinitive = 0u;
+        return;
+    }
+    peerId = 1u - localId;
+    if ((sioStatus & (1u << peerId)) == 0u)
+        return;
+    peer = recvBuf + peerId * 4u;
+    sGhostXchgPeerDefinitive =
+        (peer[1] == RING_GHOST_XCHG_MAGIC_W1 &&
+         peer[2] == RING_GHOST_XCHG_MAGIC_W2) ? 1u : 0u;
+}
+
+u32 ringGhost_xchgPeerIsDefinitive(void)
+{
+    return (u32)sGhostXchgPeerDefinitive;
+}
+
+u32 ringGhost_xchgTrackCount(void)
+{
+    return sGhostXchgPeerDefinitive ? 40u : 20u;
+}
+
+u32 ringGhost_xchgListCount(void)
+{
+    return sGhostXchgPeerDefinitive ? 42u : 22u;
+}
+
+u32 ringGhost_xchgMaxScroll(void)
+{
+    return sGhostXchgPeerDefinitive ? 35u : 15u;
+}
+
+void ringGhost_xchgRefreshCatalog(u8* scene)
+{
+    u32 maxTracks = ringGhost_xchgTrackCount();
+    u32 sendLo = 0u;
+    u32 sendHi = 0u;
+    u32 blockedLo = 0u;
+    u32 count = 0u;
+    u32 i;
+
+    if (scene)
+        ringGhost_xchgClearExtraSend((u16*)(scene + 0x6A4u));
+
+    for (i = 0; i < maxTracks; i++)
+    {
+        u8 tid = ringGhost_menuIdxToTrackId(i);
+        s32 slot = sub_805CE3C(tid);
+        u32 canSend = 0u;
+        if (slot >= 0)
+        {
+            if (sGhostXchgPeerDefinitive || ringGhost_isStockSafeSlot((u8)slot))
+            {
+                canSend = 1u;
+                count++;
+                if (i < 32u)
+                    sendLo |= (1u << i);
+                else
+                    sendHi |= (1u << (i - 32u));
+            }
+            else if (i < 20u)
+            {
+                blockedLo |= (1u << i);
+            }
+        }
+        if (scene && i < 20u)
+            *(u32*)(scene + 0x4Cu + i * 4u) = canSend;
+    }
+
+    sGhostXchgSendMaskLo = sendLo;
+    sGhostXchgSendMaskHi = sendHi;
+    sGhostXchgBlockedMaskLo = blockedLo;
+    sGhostXchgSendCount = count;
+
+    if (scene)
+        *(u32*)(scene + 0x4Cu + 0xB0u) = count;
+}
+
+u32 ringGhost_xchgCanSend(u32 idx40)
+{
+    if (idx40 >= ringGhost_xchgTrackCount())
+        return 0u;
+    if (idx40 < 32u)
+        return (sGhostXchgSendMaskLo >> idx40) & 1u;
+    return (sGhostXchgSendMaskHi >> (idx40 - 32u)) & 1u;
+}
+
+u32 ringGhost_xchgIsBlockedForStock(u32 idx40)
+{
+    if (sGhostXchgPeerDefinitive || idx40 >= 20u)
+        return 0u;
+    return (sGhostXchgBlockedMaskLo >> idx40) & 1u;
+}
+
+/* Shift-JIS little-endian 16-bit glyph helpers matching _080DA76C dialog tables. */
+#define SJ_CH(c) ((u16)(((0x60u + (u32)((c) - 'A')) << 8) | 0x82u))
+#define SJ_SP    ((u16)0x4081u)
+#define SJ_DOT   ((u16)0x4481u)
+
+typedef struct
+{
+    u32 x;
+    u32 y;
+    const u16* text;
+    u32 pal;
+    u32 width;
+} RingGhostDlgEntry;
+
+static const u16 sStockUnsafeLine0[] = {
+    SJ_CH('C'), SJ_CH('A'), SJ_CH('N'), SJ_CH('N'), SJ_CH('O'), SJ_CH('T'), 0u
+};
+static const u16 sStockUnsafeLine1[] = {
+    SJ_CH('S'), SJ_CH('E'), SJ_CH('N'), SJ_CH('D'), SJ_SP, SJ_CH('T'), SJ_CH('O'), 0u
+};
+static const u16 sStockUnsafeLine2[] = {
+    SJ_CH('S'), SJ_CH('T'), SJ_CH('O'), SJ_CH('C'), SJ_CH('K'),
+    SJ_SP, SJ_CH('G'), SJ_CH('B'), SJ_CH('A'), SJ_DOT, 0u
+};
+
+static const RingGhostDlgEntry sStockUnsafePrompt[] = {
+    { 1u, 10u, sStockUnsafeLine0, 15u, 12u },
+    { 1u, 12u, sStockUnsafeLine1, 15u, 12u },
+    { 1u, 14u, sStockUnsafeLine2, 15u, 12u },
+    { 0xFFFFu, 0u, NULL, 0u, 0u }
+};
+
+const void* ringGhost_xchgGetListPrompt(u32 idx40)
+{
+    if (ringGhost_xchgIsBlockedForStock(idx40))
+        return sStockUnsafePrompt;
+    return _080DA76C;
+}
+
+static bool32 xchgHasFriendTrack(const u8* scene, u32 idx40)
+{
+    u32 s;
+    if (!scene)
+        return FALSE;
+    for (s = 0; s < 2u; s++)
+    {
+        if (*(const u32*)(scene + 0xD8u + s * 4u) != 0u &&
+            scene[0xE0u + s] == (u8)idx40)
+            return TRUE;
+    }
+    return FALSE;
+}
+
+static const void* xchgBannerSrcForTrack(const u8* scene, u32 idx40, bool32 respectLocks)
+{
+    u8 tid;
+    const u8* trackDef;
+
+    if (idx40 < 20u)
+    {
+        if (respectLocks && scene &&
+            *(const u32*)(scene + 0x104u + (idx40 >> 2) * 4u) != 0u &&
+            !ringGhost_xchgCanSend(idx40) &&
+            !ringGhost_xchgIsBlockedForStock(idx40) &&
+            !xchgHasFriendTrack(scene, idx40))
+        {
+            return _080A28C8;
+        }
+        tid = (u8)track_getMKSCTrack((int)idx40);
+    }
+    else if (idx40 < 40u)
+    {
+        u32 rIdx = idx40 - 20u;
+        u8 cup = (u8)(rIdx >> 2);
+        if (respectLocks &&
+            sub_805DE38(cup, 0u) != 0u &&
+            sub_805DE38(cup, 1u) != 0u &&
+            sub_805DE38(cup, 2u) != 0u &&
+            !ringGhost_xchgCanSend(idx40) &&
+            !xchgHasFriendTrack(scene, idx40))
+        {
+            return _080A4A68;
+        }
+        tid = (u8)track_getRetroTrack((int)rIdx);
+    }
+    else
+    {
+        return _080A28C8;
+    }
+
+    trackDef = (const u8*)gTrackDefTable[tid];
+    return *(const void* const*)(trackDef + 0x30u);
+}
+
+void ringGhost_xchgQueueRowBanners(const u8* scene, u32 scroll)
+{
+    u32 listCount = ringGhost_xchgListCount();
+    u32 row;
+
+    for (row = 0; row < 8u; row++)
+    {
+        u32 item = scroll + row;
+        const void* src;
+        u8* dst = RING_GHOST_BANNER_BUF + row * 0x300u;
+
+        if (item == 0u)
+            src = _080BE200;
+        else if (item >= listCount - 1u)
+            src = _080BE344;
+        else
+            src = xchgBannerSrcForTrack(scene, item - 1u, TRUE);
+
+        LZ77UnCompWram((const u32*)src, dst);
+        dmaq_enqueue(dmaq_getVBlankDmaQueue(), dst,
+                     (void*)(0x06005800u + row * 0x300u), 0x80000180u);
+    }
+}
+
+void ringGhost_xchgQueueSingleBanner(u32 idx40, u32 vramDest, u32 slot01)
+{
+    u8* dst = RING_GHOST_BANNER_BUF + (slot01 & 1u) * 0x300u;
+    const void* src = xchgBannerSrcForTrack(NULL, idx40, FALSE);
+    LZ77UnCompWram((const u32*)src, dst);
+    dmaq_enqueue(dmaq_getVBlankDmaQueue(), dst, (void*)vramDest, 0x80000180u);
+}
+
+void ringGhost_xchgPrepareCountTiles(u8* tilesBuf, u32 personalCount, u32 friendCount)
+{
+    if (sGhostXchgPeerDefinitive)
+        ringGhost_prepareCountTiles40(tilesBuf, personalCount, friendCount);
+    else
+        ringGhost_prepareCountTiles(tilesBuf, personalCount, friendCount);
+}
 #endif /* !HOST_GHOST_TEST */
 #endif
+

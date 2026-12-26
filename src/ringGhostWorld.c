@@ -2,6 +2,7 @@
 #ifdef MKSC_RING
 #include "main.h"
 #include "scene.h"
+#include "ringGhostArchive.h"
 #include "ringGhostWorld.h"
 
 extern void sub_8032798(RaceState* state, s32 x, s32 y, u8 tile);
@@ -50,10 +51,11 @@ struct GhostWorldState
     GhostWorldActor actors[GHOST_WORLD_MAX_ACTORS];
 };
 
-/* Permanent .bss footprint: 8 bytes total. */
+/* Permanent .bss footprint: 9 bytes total. */
 GhostWorldState* sGhostWorld;
 u16 sGhostWorldBrokenCount;
 u8 sGhostWorldCurDriver;
+static u8 sGhostRunProblematic;
 
 static inline bool32 isMutableCourseActor(u16 typeFlags)
 {
@@ -95,6 +97,25 @@ void ringGhostWorld_reset(void)
     sGhostWorld = NULL;
     sGhostWorldBrokenCount = 0;
     sGhostWorldCurDriver = 0;
+    sGhostRunProblematic = 0;
+}
+
+void ringGhostWorld_markProblematic(const Driver* driver)
+{
+    if (driver != NULL && driver == gSceneState.raceState.playerDriver)
+        sGhostRunProblematic = 1;
+}
+
+void ringGhostWorld_stampHeader(u8* recBuf)
+{
+    u8 flags = 0;
+    if (!recBuf)
+        return;
+    if (sGhostRunProblematic)
+        flags |= RING_GHOST_HDR_FLAG_PROBLEMATIC;
+    if (recBuf[0x11] >= 32u)
+        flags |= RING_GHOST_HDR_FLAG_RETRO;
+    recBuf[0x08 + RING_GHOST_HDR_FLAGS_OFF] = flags;
 }
 
 void ringGhostWorld_seedRng(const RaceState* state)
@@ -182,6 +203,8 @@ void ringGhostWorld_onBreakTile(RaceState* state, Driver* driver, s32 x, s32 y)
     GhostWorldState* gw = sGhostWorld;
     u8 replaceTile = (track_getRaceMaterial(state) == 8) ? 8 : 0;
     u32 dIdx = 0;
+
+    ringGhostWorld_markProblematic(driver);
 
     if (gw != NULL)
     {

@@ -1138,6 +1138,14 @@ _08002414: .4byte 0x000011D2
 _08002418:
 	adds r4, #1
 _0800241A:
+.ifdef MKSC_RING
+	ldr r2, _08002490 @ =0x000011D0
+	adds r1, r6, r2
+	adds r1, r1, r5
+	ldrb r0, [r1]
+	bl ringGhost_trackIdToMenuIdx
+	adds r4, r0, #0
+.else
 	cmp r4, #0x13
 	bgt _08002430
 	adds r0, r4, #0
@@ -1148,6 +1156,7 @@ _0800241A:
 	ldrb r1, [r1]
 	cmp r0, r1
 	bne _08002418
+.endif
 _08002430:
 	ldr r3, _08002494 @ =0x000011C8
 	adds r0, r6, r3
@@ -16658,7 +16667,9 @@ _08009ED4:
 _08009F0C:
 .ifdef MKSC_RING
 	cmp r4, #0
-	bne 3f
+	beq 3f
+	adds r6, #20
+3:
 .endif
 	movs r4, #0
 	movs r5, #0
@@ -16691,9 +16702,6 @@ _08009F42:
 	adds r4, #1
 	cmp r4, #1
 	ble _08009F10
-.ifdef MKSC_RING
-3:
-.endif
 	ldr r0, _08009FA8 @ =_080C8FC4
 	ldr r1, _08009F98 @ =_080D95F0
 	movs r3, #0xa1
@@ -23520,7 +23528,10 @@ _0800D6C2:
 .ifdef MKSC_RING
 	ldr r0, [r4, #0x24]
 	cmp r0, #0
-	bne 3f
+	beq 3f
+	movs r0, #20
+	add sl, r0
+3:
 .endif
 	add r6, sp, #8
 	lsls r0, r7, #4
@@ -23576,9 +23587,6 @@ _0800D72E:
 	adds r5, #1
 	cmp r5, #1
 	ble _0800D6D0
-.ifdef MKSC_RING
-3:
-.endif
 	ldr r7, [sp, #0x10]
 	cmp r7, #7
 	bgt _0800D73C
@@ -24228,10 +24236,11 @@ _0800DC5C:
 	cmp r0, #0
 .ifdef MKSC_RING
 	beq 1f
-	ldr r0, [r3, #4]
-	ldr r1, [r3]
-	adds r0, r0, r1
-	bl ringGhost_hasRetroGhost
+	ldr r1, [r3, #4]
+	ldr r0, [r3]
+	adds r1, r1, r0
+	mov r0, sl
+	bl ringGhost_retroGhostMaskForTrack
 	adds r5, r0, #0
 	b _0800DCC2
 1:
@@ -25026,10 +25035,11 @@ _0800E2A8:
 	cmp r0, #0
 .ifdef MKSC_RING
 	beq 1f
-	ldr r0, [r3, #4]
-	ldr r1, [r3]
-	adds r0, r0, r1
-	bl ringGhost_hasRetroGhost
+	ldr r1, [r3, #4]
+	ldr r0, [r3]
+	adds r1, r1, r0
+	mov r0, sl
+	bl ringGhost_retroGhostMaskForTrack
 	adds r5, r0, #0
 	b _0800E31A
 1:
@@ -25834,10 +25844,11 @@ sub_0800E8B8: @ 0x0800E8B8
 	cmp r0, #0
 .ifdef MKSC_RING
 	beq 1f
-	ldr r0, [r3, #4]
-	ldr r1, [r3]
-	adds r0, r0, r1
-	bl ringGhost_hasRetroGhost
+	ldr r1, [r3, #4]
+	ldr r0, [r3]
+	adds r1, r1, r0
+	adds r0, r4, #0
+	bl ringGhost_retroGhostMaskForTrack
 	adds r6, r0, #0
 	b _0800E91C
 1:
@@ -32324,6 +32335,21 @@ sub_8011DF0: @ 0x08011DF0
 	strh r0, [r2]
 	movs r0, #1
 	strh r0, [r3]
+.ifdef MKSC_RING
+	adds r1, r2, #0
+	subs r1, #0xf2
+	strh r4, [r1]
+	adds r1, #0x1a
+	movs r3, #0x10
+	lsls r3, r3, #8
+1:
+	ldrh r0, [r1]
+	lsls r0, r0, #0x18
+	bpl 2f
+	subs r3, #1
+	bne 1b
+2:
+.endif
 	ldr r0, _08011ED0 @ =0x04000134
 	strh r4, [r0]
 	subs r2, #0xd8
@@ -32402,6 +32428,10 @@ _08011E72:
 	ldr r3, _08011EC4 @ =0x04000208
 	strh r0, [r3]
 	ldr r2, _08011EC8 @ =0x04000200
+.ifdef MKSC_RING
+	movs r1, #0xc0
+	strh r1, [r2, #2]
+.endif
 	ldrh r0, [r2]
 	movs r1, #0x80
 	orrs r0, r1

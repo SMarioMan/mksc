@@ -9970,7 +9970,12 @@ sub_8057228: @ 0x08057228
 	ldrsh r0, [r0, r1]
 	cmp r0, #0
 	bne _08057296
-.ifndef MKSC_RING
+.ifdef MKSC_RING
+	push {r3}
+	adds r0, r3, #0
+	bl ringGhostWorld_markProblematic
+	pop {r3}
+.else
 	ldr r0, _08057274 @ =0x00000C12
 	adds r2, r2, r0
 	ldrh r1, [r2]
@@ -11810,7 +11815,14 @@ sub_8058098: @ 0x08058098
 	ldrsh r0, [r0, r1]
 	cmp r0, #0
 	bne _080580E8
-.ifndef MKSC_RING
+.ifdef MKSC_RING
+	push {r2, r3, lr}
+	adds r0, r2, #0
+	bl ringGhostWorld_markProblematic
+	pop {r2, r3}
+	pop {r0}
+	mov lr, r0
+.else
 	ldr r1, _080580D8 @ =0x03002E20
 	ldr r0, _080580DC @ =0x00000C12
 	adds r1, r1, r0
@@ -12156,6 +12168,14 @@ sub_80583D4: @ 0x080583D4
 	ldrsh r0, [r0, r1]
 	cmp r0, #0
 	bne _08058404
+.ifdef MKSC_RING
+	push {r2, r3, lr}
+	adds r0, r2, #0
+	bl ringGhostWorld_markProblematic
+	pop {r2, r3}
+	pop {r0}
+	mov lr, r0
+.endif
 	adds r0, r2, #0
 	adds r0, #0x6a
 	movs r1, #0
@@ -13133,7 +13153,12 @@ sub_8058B4C: @ 0x08058B4C
 	ldrsh r0, [r0, r1]
 	cmp r0, #0
 	bne _08058B9A
-.ifndef MKSC_RING
+.ifdef MKSC_RING
+	push {r3}
+	adds r0, r3, #0
+	bl ringGhostWorld_markProblematic
+	pop {r3}
+.else
 	ldr r0, _08058BA4 @ =0x00000C12
 	adds r2, r2, r0
 	ldrh r1, [r2]
@@ -15792,7 +15817,12 @@ sub_8059FAC: @ 0x08059FAC
 	.align 2, 0
 _08059FE4: .4byte 0x03002E20
 _08059FE8:
-.ifndef MKSC_RING
+.ifdef MKSC_RING
+	push {r3}
+	adds r0, r3, #0
+	bl ringGhostWorld_markProblematic
+	pop {r3}
+.else
 	ldr r0, _0805A014 @ =0x00000C12
 	adds r2, r2, r0
 	ldrh r1, [r2]
