@@ -1,6 +1,8 @@
 title_sDriversBgMapBuf = 0x2004400;
 byte_2010400 = 0x02010400;
 gTempBuffer = 0x2025400;
+gFlashSectorBuf = 0x02029400;
+gFlashStorage = 0x02032B50;
 unk_203EBE0 = 0x0203EBE0;;
 dword_203EC20 = 0x0203EC20;
 

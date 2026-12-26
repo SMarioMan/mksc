@@ -902,9 +902,7 @@ bool32 ringGhost_isStockSafeHeader(const u8* hdr32)
 }
 
 #ifndef HOST_GHOST_TEST
-extern bool32 sub_805EB04(u16 recordId, u8* buf);
-extern bool32 sub_805EF10(u16 recordId, u8* buf);
-extern bool32 sub_805EF88(u16 recordId, u8* buf);
+#include "flashStorage.h"
 extern s32 sub_805C680(u8* dst32, u8 slot);
 extern s32 sub_805CE3C(u8 trackId);
 extern u32 sub_805DE38(u8 cup, u8 cc);
@@ -942,9 +940,9 @@ static u32 sGhostXchgSendCount;
 
 static bool32 readSectorAny(u16 recordId, u8* dst)
 {
-    if (sub_805EF10(recordId, dst))
+    if (flashStorage_readRecord(recordId, dst))
         return TRUE;
-    return sub_805EF88(recordId, dst);
+    return flashStorage_readFallbackRecord(recordId, dst);
 }
 
 static bool32 flashReady(void)
@@ -1046,19 +1044,19 @@ bool32 ringGhost_hookWrite(u16 recordId, u8* buf)
     sCacheValid = 0;
 
     if (recordId < 0x20u || recordId > 0x29u || !buf)
-        return sub_805EB04(recordId, buf);
+        return flashStorage_writeRecord(recordId, buf);
 
     totalFrames = (u32)buf[0x0A] | ((u32)buf[0x0B] << 8);
     if (totalFrames == 0u)
     {
         /* Erase-slot / Erase-all write: pass through unmodified. */
-        return sub_805EB04(recordId, buf);
+        return flashStorage_writeRecord(recordId, buf);
     }
 
     trackId = buf[0x11];
     dense = ringGhost_trackToDense(trackId);
     if (dense < 0)
-        return sub_805EB04(recordId, buf);
+        return flashStorage_writeRecord(recordId, buf);
 
     charFlags = buf[0x08];
     bucket = ringGhost_denseToBucket((u8)dense);
@@ -1107,7 +1105,7 @@ bool32 ringGhost_hookWrite(u16 recordId, u8* buf)
                         ringGhost_initSector(scratch, oldRec);
                     }
                     if (ringGhost_upsert(scratch, oldTrack, oldChar, oldFrames, temp + 8, 4088u))
-                        sub_805EB04(oldRec, scratch);
+                        flashStorage_writeRecord(oldRec, scratch);
                     ringGhost_initSector(scratch, archiveRec);
                     scratch[4] = archGenLo;
                     scratch[5] = archGenHi;
@@ -1133,7 +1131,7 @@ bool32 ringGhost_hookWrite(u16 recordId, u8* buf)
     }
 
     if (ringGhost_upsert(scratch, trackId, charFlags, totalFrames, buf + 8, 4088u))
-        return sub_805EB04(archiveRec, scratch);
+        return flashStorage_writeRecord(archiveRec, scratch);
 
     /* Never clobber an existing MKGA bucket with an uncompressed fallback. */
     return FALSE;

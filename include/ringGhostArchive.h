@@ -48,7 +48,7 @@ typedef struct
     u8 entryCount;    /* 0x0D: 0..RING_GHOST_MAX_PER_SECTOR */
     u16 dataEnd;      /* 0x0E..0x0F: next free byte offset from start of sector */
     u16 reserved;     /* 0x10..0x11: 0 */
-    u16 mkscGhostVer; /* 0x12..0x13: MUST be 9 (sub_805ED18 stamps 9 before checksum!) */
+    u16 mkscGhostVer; /* 0x12..0x13: MUST be 9 (flashStorage_registerSector stamps 9 before checksum!) */
     RingGhostEntry entries[RING_GHOST_MAX_PER_SECTOR];
 } RingGhostPackHeader; /* 60 bytes at offset 8..67 */
 

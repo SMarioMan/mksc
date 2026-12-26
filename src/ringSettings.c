@@ -12,7 +12,6 @@ extern const u8 _08091718[];
 extern const u8 ring_sunsetJapaneseCover[];
 extern void sub_805DA68(void);
 extern int sub_805C9A4(void);
-extern int sub_805EB04(u32 recordId, const void* src);
 extern void m4aSoundMode(u32 mode);
 extern void stopAllSongs(void);
 

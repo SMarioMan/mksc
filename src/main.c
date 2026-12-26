@@ -5,6 +5,7 @@
 #include "title.h"
 #include "sio2.h"
 #include "main.h"
+#include "flashStorage.h"
 #include "ringLink.h"
 
 #ifdef MKSC_RING
@@ -85,7 +86,7 @@ void AgbMain(void)
     sceneState->sceneMainFunc = title_main;
 #endif
     sceneState->byte_3002E28 = 1;
-    save_805EEF4();
+    flashStorage_init();
     save_805C8A4();
 #ifdef MKSC_RING
     ringSettings_ensureInit();

@@ -29474,7 +29474,7 @@ _08025DD0:
 	ldr r4, _08025E24 @ =0x02029400
 	movs r0, #0x80
 	adds r1, r4, #0
-	bl sub_805EF10
+	bl flashStorage_readRecord
 	cmp r0, #0
 	beq _08025E0A
 	adds r1, r4, #0
