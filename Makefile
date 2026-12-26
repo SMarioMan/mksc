@@ -85,6 +85,10 @@ ifneq ($(RING_DEFAULTS),)
 CPPFLAGS += $(RING_DEFAULTS)
 endif
 ASFLAGS += --defsym MKSC_RING=1
+ifeq ($(RING_SINGLEPAK_BOOT),1)
+CPPFLAGS += -DMKSC_RING_SINGLEPAK_BOOT=1
+ASFLAGS += --defsym MKSC_RING_SINGLEPAK_BOOT=1
+endif
 LD_SCRIPT := build-ring/ld_script.ld
 SYMBOL_FILE := build-ring/symbols.txt
 endif
@@ -177,7 +181,7 @@ $(C_BUILDDIR)/ringLink.o: RING_FAST_OPT := -O2
 $(C_BUILDDIR)/mp2000/m4a.o : $(C_SUBDIR)/mp2000/m4a.c Makefile
 	@$(CPP) -MMD -MT $@ $(CPPFLAGS) $< -o $(OBJ_DIR)/src/mp2000/m4a.i
 	$(BIN_DIR)/./$(PREFIX)gcc -mcpu=arm7tdmi $(RING_FAST_MODE) -mthumb-interwork $(RING_FAST_OPT) -fwrapv -fno-toplevel-reorder -fno-strict-aliasing -ffreestanding -std=gnu89 -Wa,--defsym,MKSC_RING=1 -x cpp-output -c $(OBJ_DIR)/src/mp2000/m4a.i -o $@
-$(C_BUILDDIR)/ringLink.o $(C_BUILDDIR)/ringColor.o $(C_BUILDDIR)/ringSave.o $(C_BUILDDIR)/ringSettings.o $(C_BUILDDIR)/ringOptions.o $(C_BUILDDIR)/ringTimeTrial.o $(C_BUILDDIR)/ringBattleAi.o $(C_BUILDDIR)/ringGhostArchive.o $(C_BUILDDIR)/ringMirror.o $(C_BUILDDIR)/ringSinglePak.o $(C_BUILDDIR)/ringTarget.O3.o $(C_BUILDDIR)/ringProjection.O3.o $(C_BUILDDIR)/ringSoundControl.O3.o $(C_BUILDDIR)/ringIdentity.O3.o $(C_BUILDDIR)/ringMap.O3.o $(C_BUILDDIR)/soundQueries.o $(C_BUILDDIR)/collision.o $(C_BUILDDIR)/oam.O3.o $(C_BUILDDIR)/dmaQueue.o $(C_BUILDDIR)/actorList.O3.o $(C_BUILDDIR)/list.o $(C_BUILDDIR)/script.o $(C_BUILDDIR)/map.o $(C_BUILDDIR)/palette.o $(C_BUILDDIR)/frameHeap.o $(C_BUILDDIR)/track.o $(C_BUILDDIR)/main.o $(C_BUILDDIR)/camera.o : $(C_BUILDDIR)/%.o : $(C_SUBDIR)/%.c Makefile
+$(C_BUILDDIR)/ringLink.o $(C_BUILDDIR)/ringColor.o $(C_BUILDDIR)/ringSave.o $(C_BUILDDIR)/ringSettings.o $(C_BUILDDIR)/ringOptions.o $(C_BUILDDIR)/ringTimeTrial.o $(C_BUILDDIR)/ringBattleAi.o $(C_BUILDDIR)/ringAutoDrive.o $(C_BUILDDIR)/ringGhostArchive.o $(C_BUILDDIR)/ringGhostWorld.o $(C_BUILDDIR)/ringMirror.o $(C_BUILDDIR)/ringSinglePak.o $(C_BUILDDIR)/ringTarget.O3.o $(C_BUILDDIR)/ringProjection.O3.o $(C_BUILDDIR)/ringSoundControl.O3.o $(C_BUILDDIR)/ringIdentity.O3.o $(C_BUILDDIR)/ringMap.O3.o $(C_BUILDDIR)/soundQueries.o $(C_BUILDDIR)/collision.o $(C_BUILDDIR)/actor.o $(C_BUILDDIR)/ghostInput.o $(C_BUILDDIR)/scriptActor.o $(C_BUILDDIR)/battleBalloons.o $(C_BUILDDIR)/oam.O3.o $(C_BUILDDIR)/dmaQueue.o $(C_BUILDDIR)/actorList.O3.o $(C_BUILDDIR)/list.o $(C_BUILDDIR)/script.o $(C_BUILDDIR)/map.o $(C_BUILDDIR)/palette.o $(C_BUILDDIR)/frameHeap.o $(C_BUILDDIR)/track.o $(C_BUILDDIR)/main.o $(C_BUILDDIR)/camera.o : $(C_BUILDDIR)/%.o : $(C_SUBDIR)/%.c Makefile
 	@$(CPP) -MMD -MT $@ $(CPPFLAGS) $< -o $(C_BUILDDIR)/$*.i
 	$(BIN_DIR)/./$(PREFIX)gcc -mcpu=arm7tdmi $(RING_FAST_MODE) -mthumb-interwork $(RING_FAST_OPT) -fwrapv -fno-toplevel-reorder -fno-strict-aliasing -ffreestanding -std=gnu89 -Wa,--defsym,MKSC_RING=1 -x cpp-output -c $(C_BUILDDIR)/$*.i -o $@
 endif
@@ -231,7 +235,7 @@ $(OBJ_DIR)/singlepakChildStats.bin: tools/ring/singlepak_child/stats.c tools/rin
 	$(BIN_DIR)/./$(PREFIX)ld -T tools/ring/singlepak_child/stats.ld -o $(OBJ_DIR)/singlepakChildStats.elf $(OBJ_DIR)/singlepak_child_stats.o
 	$(OBJCOPY) -O binary $(OBJ_DIR)/singlepakChildStats.elf $@
 
-$(OBJ_DIR)/asm/ringBootloaderData.o: $(OBJ_DIR)/ringBootloader.mb $(OBJ_DIR)/singlepak-chars.inc $(OBJ_DIR)/singlepakChildPatch.bin $(OBJ_DIR)/singlepakChildStats.bin $(OBJ_DIR)/ringColorLutGBP.bin $(OBJ_DIR)/ringColorLutDS.bin
+$(OBJ_DIR)/asm/ringBootloaderData.o: $(if $(filter 1,$(RING_SINGLEPAK_BOOT)),$(OBJ_DIR)/ringBootloader.mb) $(OBJ_DIR)/singlepak-chars.inc $(OBJ_DIR)/singlepakChildPatch.bin $(OBJ_DIR)/singlepakChildStats.bin $(OBJ_DIR)/ringColorLutGBP.bin $(OBJ_DIR)/ringColorLutDS.bin
 
 $(OBJ_DIR)/retro-battle.stamp: baserom.gba tools/ring/restore_battle_assets.py tools/ring/fixtures/snes-battle-restoration.bps tools/ring/restore_sunset_assets.py tools/ring/fixtures/japanese-sunset-art.bps tools/ring/restore_jp_bc2.py tools/ring/fixtures/japanese-bc2-layout.bps
 	python3 tools/ring/restore_battle_assets.py --rom baserom.gba --output $(OBJ_DIR) $(if $(filter japanese,$(RING_SUNSET_ART)),--japanese-sunset) $(if $(filter 1,$(RING_JP_BC2)),--jp-bc2)

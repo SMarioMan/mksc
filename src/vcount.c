@@ -2,6 +2,9 @@
 #include "list.h"
 #include "frameHeap.h"
 #include "vcount.h"
+#ifdef MKSC_RING
+#include "ringLink.h"
+#endif
 
 VCountState gVCountState;
 
@@ -87,4 +90,7 @@ void vcount_irqHandler(void)
     gVCountState.curEntry = entry;
     dispstat->vcountCmp = entry->vcount;
     dispstat->vcountIrq = TRUE;
+#ifdef MKSC_RING
+    ring_vcountPrefetch();
+#endif
 }

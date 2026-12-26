@@ -13,24 +13,25 @@ from PIL import Image
 
 A, B, SELECT, START, RIGHT, LEFT, UP, DOWN, R, L = (1 << i for i in range(10))
 
-# Row indices in src/ringOptions.c (HOST rows 0..3, LOCAL rows 4..16)
+# Row indices in src/ringOptions.c (HOST rows 0..4, LOCAL rows 5..17)
 ROW_BC2 = 0
 ROW_BATTLE_CPU = 1
 ROW_SHARED_AUDIO = 2
 ROW_LINK_SCORING = 3
-ROW_AUDIO = 4
-ROW_STEREO = 5
-ROW_SUNSET = 6
-ROW_COLOR = 7
-ROW_BALLOONS = 8
-ROW_PLAYER_MARKERS = 9
-ROW_MINIMAP_MARKERS = 10
-ROW_RING_BOOT = 11
-ROW_UNLOCK_ALL = 12
-ROW_TT_DELTAS = 13
-ROW_TT_QUICK_RESET = 14
-ROW_CON9_AUDIO = 15
-ROW_SPRITE_LOD = 16
+ROW_AUTO_DRIVE = 4
+ROW_AUDIO = 5
+ROW_STEREO = 6
+ROW_SUNSET = 7
+ROW_COLOR = 8
+ROW_BALLOONS = 9
+ROW_PLAYER_MARKERS = 10
+ROW_MINIMAP_MARKERS = 11
+ROW_RING_BOOT = 12
+ROW_UNLOCK_ALL = 13
+ROW_TT_DELTAS = 14
+ROW_TT_QUICK_RESET = 15
+ROW_CON9_AUDIO = 16
+ROW_SPRITE_LOD = 17
 
 OPT_UNLOCK_ALL = 1 << 0
 OPT_SHARED_AUDIO = 1 << 1
@@ -258,6 +259,7 @@ def main():
             ROW_BATTLE_CPU: 2,       # NONE -> FILL TO 8 (2)
             ROW_SHARED_AUDIO: 1,     # OFF -> ON (1)
             ROW_LINK_SCORING: 1,     # MODERN -> ORIGINAL (0)
+            ROW_AUTO_DRIVE: 2,       # OFF -> ALL -> P2-P8 (2)
             ROW_COLOR: 2,            # AUTO -> GBA -> DS (2)
             ROW_BALLOONS: 1,         # COLORED -> ORIGINAL (0)
             ROW_PLAYER_MARKERS: 1,   # ON -> OFF (0)
@@ -287,6 +289,7 @@ def main():
         got_fill = (w1 >> 8) & 0xFF
         got_flags = (w1 >> 16) & 0xFFFF
         got_color = (w2 >> 8) & 0xFF
+        got_auto_drive = (w2 >> 16) & 0xFF
         exp_flags = (
             EXPECTED_DEFAULT_FLAGS
             ^ OPT_JP_BC2 ^ OPT_SHARED_AUDIO ^ OPT_MODERN_SCORING
@@ -296,7 +299,8 @@ def main():
         assert got_fill == 2, f'Expected fill==2, got {got_fill}'
         assert got_flags == exp_flags, f'Saved flags {hex(got_flags)} != expected {hex(exp_flags)}'
         assert got_color == 2, f'Expected saved colorProfile==2 (DS), got {got_color}'
-        print(f'PASS All new Options toggled & saved: flags={hex(got_flags)}, fill={got_fill}, colorProfile={got_color} (DS)')
+        assert got_auto_drive == 2, f'Expected saved autoDrive==2 (P2-P8), got {got_auto_drive}'
+        print(f'PASS All new Options toggled & saved: flags={hex(got_flags)}, fill={got_fill}, colorProfile={got_color} (DS), autoDrive={got_auto_drive}')
 
         # 4. Reboot with RING LINK BOOT: ON saved in Flash!
         #    (a) Normal boot -> must enter ring_main!

@@ -165,6 +165,144 @@ static inline bool32 isClear(RaceState* state, s32 x, s32 y)
     return (sub_8032990(state, x, y, 0) & 0x80) == 0;
 }
 
+static void computeBattleAction(RaceState* state, u32 i, u32 count, u32 step, u16* heldOut, u16* trigOut)
+{
+    Driver* d;
+    u16 held = A_BUTTON;
+    u16 trig = 0;
+    s32 px, py, yaw;
+    s32 tx = 512, ty = 512;
+    s32 bestDist = 0x7FFFFFFF;
+    s32 targetYaw, dYaw;
+    u32 j;
+    bool32 frontBlocked;
+    bool32 closeBlocked;
+
+    d = state->drivers[i];
+    if (!d || d->balloonsRemaining == 0)
+    {
+        *heldOut = 0;
+        *trigOut = 0;
+        return;
+    }
+
+    px = d->actor.posX >> 16;
+    py = d->actor.posY >> 16;
+    yaw = (s32)d->headingYaw;
+
+    /* Check near (24px) and mid (52px) probes straight ahead for walls/hazards. */
+    closeBlocked = !isClear(state, px + ((math_sin(yaw) * 24) >> 15),
+                                   py - ((math_cos(yaw) * 24) >> 15));
+    frontBlocked = closeBlocked || !isClear(state, px + ((math_sin(yaw) * 52) >> 15),
+                                                   py - ((math_cos(yaw) * 52) >> 15));
+
+    /* Find nearest alive opponent (preferring ones with clear line-of-sight). */
+    for (j = 0; j < count; j++)
+    {
+        Driver* opp;
+        s32 ox, oy, dx, dy, dist, score;
+        if (j == i)
+            continue;
+        opp = state->drivers[j];
+        if (!opp || opp->balloonsRemaining == 0)
+            continue;
+        ox = opp->actor.posX >> 16;
+        oy = opp->actor.posY >> 16;
+        dx = ox - px;
+        dy = oy - py;
+        dist = dx * dx + dy * dy;
+        /* Penalize targets behind an immediate wall so AI navigates around or picks open prey. */
+        score = dist;
+        if (!isClear(state, px + (dx >> 2), py + (dy >> 2)))
+            score += 180 * 180;
+        if (score < bestDist)
+        {
+            bestDist = score;
+            tx = ox;
+            ty = oy;
+        }
+    }
+
+    targetYaw = ArcTan2(-(ty - py), tx - px);
+    dYaw = (s16)(targetYaw - yaw);
+
+    if (frontBlocked)
+    {
+        /* Multi-whisker probe: test +/-40 deg, then +/-85 deg, pick the open side
+         * closest to our desired target direction. */
+        static const s16 offsets[4] = { 0x1C00, -0x1C00, 0x3C00, -0x3C00 };
+        int preferRight = (dYaw >= 0) ? 0 : 1;
+        int chosen = -1;
+        int k;
+        for (k = 0; k < 4; k++)
+        {
+            int idx = (k ^ preferRight);
+            s32 probeYaw = (yaw + offsets[idx]) & 0xFFFF;
+            if (isClear(state, px + ((math_sin(probeYaw) * 48) >> 15),
+                               py - ((math_cos(probeYaw) * 48) >> 15)))
+            {
+                chosen = idx;
+                break;
+            }
+        }
+        if (chosen >= 0)
+        {
+            dYaw = offsets[chosen];
+        }
+        else
+        {
+            /* Boxed into a corner: brake/reverse and spin out. */
+            *heldOut = B_BUTTON | ((i & 1) ? DPAD_LEFT : DPAD_RIGHT);
+            *trigOut = 0;
+            return;
+        }
+    }
+
+    if (dYaw > 0x0500)
+        held |= DPAD_RIGHT;
+    else if (dYaw < -0x0500)
+        held |= DPAD_LEFT;
+
+    /* Brake + hop on very sharp turns so the AI pivots crisply instead of wide arcs. */
+    if (dYaw > 0x2400 || dYaw < -0x2400)
+    {
+        if (closeBlocked)
+            held = (held & ~A_BUTTON) | B_BUTTON;
+        else if (((step + i * 5) & 7) == 0)
+        {
+            held |= R_BUTTON;
+            trig |= R_BUTTON;
+        }
+    }
+
+    /* Fire held items when aligned with an opponent at effective range (or periodically). */
+    if ((!frontBlocked && dYaw > -0x1200 && dYaw < 0x1200 && bestDist < 260 * 260 &&
+         ((step + i * 3) & 15) == 0) ||
+        ((step + i * 7) & 63) == 0)
+    {
+        held |= L_BUTTON;
+        trig |= L_BUTTON;
+    }
+
+    *heldOut = held;
+    *trigOut = trig;
+}
+
+u16 ringBattleAi_computeRawKeys(RaceState* state, u32 slot, u32 step)
+{
+    u32 count;
+    u16 held = 0, trig = 0;
+    if (!state)
+        return 0;
+    count = state->driverCount;
+    if (count > 8)
+        count = 8;
+    if (slot >= count)
+        return 0;
+    computeBattleAction(state, slot, count, step, &held, &trig);
+    return (u16)(held | trig);
+}
+
 void ringBattleAi_fillInputs(RaceState* state)
 {
     u32 i, count;
@@ -181,124 +319,10 @@ void ringBattleAi_fillInputs(RaceState* state)
 
     for (i = 0; i < count; i++)
     {
-        Driver* d;
-        u16 held = A_BUTTON;
-        u16 trig = 0;
-        s32 px, py, yaw;
-        s32 tx = 512, ty = 512;
-        s32 bestDist = 0x7FFFFFFF;
-        s32 targetYaw, dYaw;
-        u32 j;
-        bool32 frontBlocked;
-        bool32 closeBlocked;
-
+        u16 held = 0, trig = 0;
         if (!(gRingBattleCpuMask & (1u << i)))
             continue;
-        d = state->drivers[i];
-        if (!d || d->balloonsRemaining == 0)
-        {
-            ring_sDriverInputs[i] = 0;
-            continue;
-        }
-
-        px = d->actor.posX >> 16;
-        py = d->actor.posY >> 16;
-        yaw = (s32)d->headingYaw;
-
-        /* Check near (24px) and mid (52px) probes straight ahead for walls/hazards. */
-        closeBlocked = !isClear(state, px + ((math_sin(yaw) * 24) >> 15),
-                                       py - ((math_cos(yaw) * 24) >> 15));
-        frontBlocked = closeBlocked || !isClear(state, px + ((math_sin(yaw) * 52) >> 15),
-                                                       py - ((math_cos(yaw) * 52) >> 15));
-
-        /* Find nearest alive opponent (preferring ones with clear line-of-sight). */
-        for (j = 0; j < count; j++)
-        {
-            Driver* opp;
-            s32 ox, oy, dx, dy, dist, score;
-            if (j == i)
-                continue;
-            opp = state->drivers[j];
-            if (!opp || opp->balloonsRemaining == 0)
-                continue;
-            ox = opp->actor.posX >> 16;
-            oy = opp->actor.posY >> 16;
-            dx = ox - px;
-            dy = oy - py;
-            dist = dx * dx + dy * dy;
-            /* Penalize targets behind an immediate wall so AI navigates around or picks open prey. */
-            score = dist;
-            if (!isClear(state, px + (dx >> 2), py + (dy >> 2)))
-                score += 180 * 180;
-            if (score < bestDist)
-            {
-                bestDist = score;
-                tx = ox;
-                ty = oy;
-            }
-        }
-
-        targetYaw = ArcTan2(-(ty - py), tx - px);
-        dYaw = (s16)(targetYaw - yaw);
-
-        if (frontBlocked)
-        {
-            /* Multi-whisker probe: test +/-40 deg, then +/-85 deg, pick the open side
-             * closest to our desired target direction. */
-            static const s16 offsets[4] = { 0x1C00, -0x1C00, 0x3C00, -0x3C00 };
-            int preferRight = (dYaw >= 0) ? 0 : 1;
-            int chosen = -1;
-            int k;
-            for (k = 0; k < 4; k++)
-            {
-                int idx = (k ^ preferRight);
-                s32 probeYaw = (yaw + offsets[idx]) & 0xFFFF;
-                if (isClear(state, px + ((math_sin(probeYaw) * 48) >> 15),
-                                   py - ((math_cos(probeYaw) * 48) >> 15)))
-                {
-                    chosen = idx;
-                    break;
-                }
-            }
-            if (chosen >= 0)
-            {
-                dYaw = offsets[chosen];
-            }
-            else
-            {
-                /* Boxed into a corner: brake/reverse and spin out. */
-                held = B_BUTTON | ((i & 1) ? DPAD_LEFT : DPAD_RIGHT);
-                ring_sDriverInputs[i] = translateBattleInput(held, 0);
-                continue;
-            }
-        }
-
-        if (dYaw > 0x0500)
-            held |= DPAD_RIGHT;
-        else if (dYaw < -0x0500)
-            held |= DPAD_LEFT;
-
-        /* Brake + hop on very sharp turns so the AI pivots crisply instead of wide arcs. */
-        if (dYaw > 0x2400 || dYaw < -0x2400)
-        {
-            if (closeBlocked)
-                held = (held & ~A_BUTTON) | B_BUTTON;
-            else if (((sBattleAiStep + i * 5) & 7) == 0)
-            {
-                held |= R_BUTTON;
-                trig |= R_BUTTON;
-            }
-        }
-
-        /* Fire held items when aligned with an opponent at effective range (or periodically). */
-        if ((!frontBlocked && dYaw > -0x1200 && dYaw < 0x1200 && bestDist < 260 * 260 &&
-             ((sBattleAiStep + i * 3) & 15) == 0) ||
-            ((sBattleAiStep + i * 7) & 63) == 0)
-        {
-            held |= L_BUTTON;
-            trig |= L_BUTTON;
-        }
-
+        computeBattleAction(state, i, count, sBattleAiStep, &held, &trig);
         ring_sDriverInputs[i] = translateBattleInput(held, trig);
     }
 }

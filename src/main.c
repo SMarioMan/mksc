@@ -11,6 +11,7 @@
 #include "dmaQueue.h"
 #include "ringColor.h"
 #include "ringSettings.h"
+#include "ringAutoDrive.h"
 #define KEY_SLOTS 8
 #else
 #define KEY_SLOTS 4
@@ -296,6 +297,14 @@ static void updateKeys(void)
         {
             extern bool32 ringMirror_isRaceActive(void);
             extern u16 ringMirror_swapKeys(u16);
+            if (!ring_active())
+            {
+                int localId = sio2_sMPlayerId.mPlayerId;
+                if (localId == -1)
+                    localId = 0;
+                if (i == localId)
+                    keys = ringAutoDrive_sampleKeys(keys, FALSE, (u32)i);
+            }
             if (ringMirror_isRaceActive())
                 keys = ringMirror_swapKeys(keys);
         }

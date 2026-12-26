@@ -32,4 +32,8 @@ void ringBattleAi_setupRingBattle(RaceState* state, u32 humanCount, u8* characte
 void ringBattleAi_fillInputs(RaceState* state);
 void ringBattleAi_stepInputs(void);
 
+/* Compute raw GBA keypad bits (A/B/LEFT/RIGHT/L/R) for a single battle driver.
+ * Shared between lockstep Battle CPUs and in-ROM Auto-Drive. */
+u16 ringBattleAi_computeRawKeys(RaceState* state, u32 slot, u32 step);
+
 #endif /* MKSC_RING_BATTLE_AI_H */

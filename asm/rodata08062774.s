@@ -17568,7 +17568,8 @@ _080DDF34:
 	.incbin "baserom.gba", 0x000DDF34, 0x00000004
 
 	.global _080DDF38
-_080DDF38: .4byte _080A050A
+_080DDF38:
+	.byte 10, 5, 10, 8 @ x=10, y=5, w=10, h=8 (0x080A050A; pause menu box geometry, not a ROM pointer)
 
 	.global _080DDF3C
 _080DDF3C:

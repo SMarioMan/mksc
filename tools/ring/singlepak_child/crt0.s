@@ -9,6 +9,15 @@ mb_patch_header:
     .4byte mb_pickerPreSync
     .4byte mb_pickerPostSync
     .4byte mb_initDriverWeight
+    .4byte mb_courseSelectCupTick
+
+    .thumb_func
+    .global mb_courseSelectCupTick
+mb_courseSelectCupTick:
+    adds r0, r6, #0
+    ldr r1, .LhostCupTick
+    ldr r1, [r1]
+    bx r1
 
     .thumb_func
     .global mb_pickerPreSync
@@ -41,5 +50,7 @@ mb_initDriverWeight:
     bx lr
 
     .align 2
+.LhostCupTick:
+    .4byte 0x02037850
 .LgMbCharStatsWeight:
     .4byte 0x02000400 + 80

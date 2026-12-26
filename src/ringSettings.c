@@ -121,12 +121,17 @@ extern const u32 gRestoredBankRemapCount;
 #define MKSC_RING_DEFAULT_COLOR_PROFILE RING_COLOR_OPT_AUTO
 #endif
 
+#ifndef MKSC_RING_DEFAULT_AUTO_DRIVE
+#define MKSC_RING_DEFAULT_AUTO_DRIVE RING_AUTO_DRIVE_OFF
+#endif
+
 /* Active multiplayer host-authoritative overrides (RAM only; never saved). */
 static u8 sHostActive;
 static u8 sHostSharedAudio;
 static u8 sHostJpBc2;
 static u8 sHostBattleCpuFill;
 static u8 sHostModernScoring;
+static u8 sHostAutoDrive;
 static RingSettings* sCachedSettings;
 u8 gRingStereoEnabled;
 u8 gRingForceFullResSprites;
@@ -213,7 +218,8 @@ void ringSettings_ensureInit(void)
     s->flags = defaultFlags();
     s->spriteLod = (u8)MKSC_RING_DEFAULT_SPRITE_LOD;
     s->colorProfile = (u8)MKSC_RING_DEFAULT_COLOR_PROFILE;
-    for (i = 0; i < 6; i++)
+    s->autoDrive = (u8)MKSC_RING_DEFAULT_AUTO_DRIVE;
+    for (i = 0; i < 5; i++)
         s->reserved[i] = 0;
     syncRuntimeMirrors(s->flags);
 }
@@ -261,6 +267,22 @@ void ringSettings_setBattleCpuFill(u8 mode)
     if (mode > RING_BATTLE_CPU_8P)
         mode = RING_BATTLE_CPU_OFF;
     settingsPtr()->battleCpuFill = mode;
+}
+
+u8 ringSettings_getAutoDrive(void)
+{
+    u8 mode;
+    ringSettings_ensureInit();
+    mode = settingsPtr()->autoDrive;
+    return mode <= RING_AUTO_DRIVE_PEERS ? mode : RING_AUTO_DRIVE_OFF;
+}
+
+void ringSettings_setAutoDrive(u8 mode)
+{
+    ringSettings_ensureInit();
+    if (mode > RING_AUTO_DRIVE_PEERS)
+        mode = RING_AUTO_DRIVE_OFF;
+    settingsPtr()->autoDrive = mode;
 }
 
 u8 ringSettings_getSpriteLod(void)
@@ -412,7 +434,14 @@ u8 ringSettings_activeBattleCpuFill(void)
     return ringSettings_getBattleCpuFill();
 }
 
-/* Host-authoritative multiplayer sync (5 bits packed into ring_syncUnlocks) */
+u8 ringSettings_activeAutoDrive(void)
+{
+    if (sHostActive)
+        return sHostAutoDrive;
+    return ringSettings_getAutoDrive();
+}
+
+/* Host-authoritative multiplayer sync (7 bits packed into ring_syncUnlocks) */
 
 u16 ringSettings_packHostWord(void)
 {
@@ -427,18 +456,23 @@ u16 ringSettings_packHostWord(void)
     bits |= (u16)((ringSettings_getBattleCpuFill() & 3u) << 2);
     if (ringSettings_getFlag(RING_OPT_MODERN_SCORING))
         bits |= 1u << 4;
+    bits |= (u16)((ringSettings_getAutoDrive() & 3u) << 5);
     return bits;
 }
 
 void ringSettings_applyHostWord(u16 hostBits)
 {
     u8 fill = (u8)((hostBits >> 2) & 3u);
+    u8 autoDrive = (u8)((hostBits >> 5) & 3u);
     if (fill > RING_BATTLE_CPU_8P)
         fill = RING_BATTLE_CPU_OFF;
+    if (autoDrive > RING_AUTO_DRIVE_PEERS)
+        autoDrive = RING_AUTO_DRIVE_OFF;
     sHostSharedAudio = (u8)(hostBits & 1u);
     sHostJpBc2 = (u8)((hostBits >> 1) & 1u);
     sHostBattleCpuFill = fill;
     sHostModernScoring = (u8)((hostBits >> 4) & 1u);
+    sHostAutoDrive = autoDrive;
     sHostActive = 1;
 }
 

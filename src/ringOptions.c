@@ -353,6 +353,7 @@ enum {
 #endif
     OPT_ROW_SHARED_AUDIO,
     OPT_ROW_LINK_SCORING,
+    OPT_ROW_AUTO_DRIVE,
     OPT_ROW_AUDIO,
     OPT_ROW_STEREO,
     OPT_ROW_SUNSET,
@@ -383,6 +384,7 @@ static const OptRowMeta sOptMeta[OPT_ROW_COUNT] = {
     { "BATTLE CPU FILL", TRUE,  "ADD CPUS TO EMPTY SLOTS" },
     { "SHARED AUDIO",    TRUE,  "ONLY P1 PLAYS MUSIC IN LINK" },
     { "LINK SCORING",    TRUE,  "MODERN POINTS OR 1 PER WIN" },
+    { "AUTO-DRIVE",      TRUE,  "AUTOPILOT FOR ENDURANCE TEST" },
     { "AUDIO QUALITY",   FALSE, "ORIGINAL OR ENHANCED FIDELITY" },
     { "STEREO",          FALSE, "MONO OR STEREO SOUND" },
     { "SUNSET WILDS",    FALSE, "LAUNCH JP OR US COURSE ART" },
@@ -430,6 +432,14 @@ static void optValueText(int row, char* out, u8* colorOut)
     case OPT_ROW_LINK_SCORING:
         if (ringSettings_getFlag(RING_OPT_MODERN_SCORING)) { optCopyStr(out, "MODERN"); c = 10; }
         else { optCopyStr(out, "ORIGINAL"); c = 9; }
+        break;
+    case OPT_ROW_AUTO_DRIVE:
+        {
+            u8 ad = ringSettings_getAutoDrive();
+            if (ad == RING_AUTO_DRIVE_ALL) { optCopyStr(out, "ALL"); c = 10; }
+            else if (ad == RING_AUTO_DRIVE_PEERS) { optCopyStr(out, "P2-P8"); c = 9; }
+            else { optCopyStr(out, "OFF"); c = 11; }
+        }
         break;
     case OPT_ROW_AUDIO:
 #ifdef MKSC_RING_MUSIC_RESTORE
@@ -547,6 +557,14 @@ static void optToggleRow(int row, int dir, int playingId, bool32 fastTempo)
         break;
     case OPT_ROW_LINK_SCORING:
         ringSettings_setFlag(RING_OPT_MODERN_SCORING, !ringSettings_getFlag(RING_OPT_MODERN_SCORING));
+        break;
+    case OPT_ROW_AUTO_DRIVE:
+        {
+            int cur = (int)ringSettings_getAutoDrive() + dir;
+            if (cur < 0) cur = (int)RING_AUTO_DRIVE_PEERS;
+            if (cur > (int)RING_AUTO_DRIVE_PEERS) cur = (int)RING_AUTO_DRIVE_OFF;
+            ringSettings_setAutoDrive((u8)cur);
+        }
         break;
     case OPT_ROW_AUDIO:
 #ifdef MKSC_RING_MUSIC_RESTORE

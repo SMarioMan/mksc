@@ -901,7 +901,7 @@ _08031CB0:
 	ldr r1, _08031CC0 @ =_080F128C
 	movs r0, #0
 	movs r2, #0
-	bl sub_8030224
+	bl script_spawnActor
 	ldr r1, _08031CC4 @ =_080F136C
 	b _08031DD8
 	.align 2, 0
@@ -911,7 +911,7 @@ _08031CC8:
 	ldr r1, _08031CD8 @ =_080F144C
 	movs r0, #0
 	movs r2, #0
-	bl sub_8030224
+	bl script_spawnActor
 	ldr r1, _08031CDC @ =_080F152C
 	b _08031DD8
 	.align 2, 0
@@ -926,7 +926,7 @@ _08031CE8:
 	ldr r1, _08031CF8 @ =_080F171C
 	movs r0, #0
 	movs r2, #0
-	bl sub_8030224
+	bl script_spawnActor
 	ldr r1, _08031CFC @ =_080F176C
 	b _08031DD8
 	.align 2, 0
@@ -936,15 +936,15 @@ _08031D00:
 	ldr r1, _08031D24 @ =_080F17D4
 	movs r0, #0
 	movs r2, #0
-	bl sub_8030224
+	bl script_spawnActor
 	ldr r1, _08031D28 @ =_080F188C
 	movs r0, #0
 	movs r2, #0
-	bl sub_8030224
+	bl script_spawnActor
 	ldr r1, _08031D2C @ =_080F1984
 	movs r0, #0
 	movs r2, #0
-	bl sub_8030224
+	bl script_spawnActor
 	ldr r1, _08031D30 @ =_080F1A34
 	b _08031DD8
 	.align 2, 0
@@ -961,11 +961,11 @@ _08031D3C:
 	ldr r1, _08031D54 @ =_080F21D0
 	movs r0, #0
 	movs r2, #0
-	bl sub_8030224
+	bl script_spawnActor
 	ldr r1, _08031D58 @ =_080F2230
 	movs r0, #0
 	movs r2, #0
-	bl sub_8030224
+	bl script_spawnActor
 	ldr r1, _08031D5C @ =_080F2298
 	b _08031DD8
 	.align 2, 0
@@ -981,11 +981,11 @@ _08031D68:
 	ldr r1, _08031D80 @ =_080F256C
 	movs r0, #0
 	movs r2, #0
-	bl sub_8030224
+	bl script_spawnActor
 	ldr r1, _08031D84 @ =_080F2664
 	movs r0, #0
 	movs r2, #0
-	bl sub_8030224
+	bl script_spawnActor
 	ldr r1, _08031D88 @ =_080F26FC
 	b _08031DD8
 	.align 2, 0
@@ -996,7 +996,7 @@ _08031D8C:
 	ldr r1, _08031D9C @ =_080F27B4
 	movs r0, #0
 	movs r2, #0
-	bl sub_8030224
+	bl script_spawnActor
 	ldr r1, _08031DA0 @ =_080F28A0
 	b _08031DD8
 	.align 2, 0
@@ -1011,7 +1011,7 @@ _08031DAC:
 	ldr r1, _08031DBC @ =_080F2664
 	movs r0, #0
 	movs r2, #0
-	bl sub_8030224
+	bl script_spawnActor
 	ldr r1, _08031DC0 @ =_080F26FC
 	b _08031DD8
 	.align 2, 0
@@ -1026,12 +1026,12 @@ _08031DCC:
 	ldr r1, _08031DE4 @ =_080F2308
 	movs r0, #0
 	movs r2, #0
-	bl sub_8030224
+	bl script_spawnActor
 	ldr r1, _08031DE8 @ =_080F23E8
 _08031DD8:
 	movs r0, #0
 	movs r2, #0
-	bl sub_8030224
+	bl script_spawnActor
 	b _08031DF6
 	.align 2, 0
 _08031DE4: .4byte _080F2308
@@ -1040,12 +1040,12 @@ _08031DEC:
 	ldr r1, _08031E0C @ =_080F24EC
 	movs r0, #0
 	movs r2, #0
-	bl sub_8030224
+	bl script_spawnActor
 _08031DF6:
 	ldr r1, _08031E10 @ =_080F1B38
 	movs r0, #0
 	movs r2, #0
-	bl sub_8030224
+	bl script_spawnActor
 	pop {r3}
 	mov r8, r3
 	pop {r4, r5, r6, r7}
@@ -3086,14 +3086,36 @@ _08032CB2:
 	ldr r1, [r1, #0x2c]
 	muls r0, r1, r0
 	ldr r1, _08032CCC @ =0x02010400
+.ifdef MKSC_RING
+	adds r0, r3, r0
+	ldrb r1, [r1, r0]
+	ldr r2, .LringGhostCurDriver_32CA0
+	ldrb r2, [r2]
+	cmp r2, #0
+	beq .LringTileFastRet_32CA0
+	ldr r3, .LringGhostBrokenCnt_32CA0
+	ldrh r3, [r3]
+	cmp r3, #0
+	beq .LringTileFastRet_32CA0
+	bl ringGhostWorld_lookupTile
+	b .LringTileDone_32CA0
+.LringTileFastRet_32CA0:
+	adds r0, r1, #0
+.LringTileDone_32CA0:
+.else
 	adds r0, r0, r1
 	adds r0, r3, r0
 	ldrb r0, [r0]
+.endif
 	pop {r4}
 	pop {r1}
 	bx r1
 	.align 2, 0
 _08032CCC: .4byte 0x02010400
+.ifdef MKSC_RING
+.LringGhostCurDriver_32CA0: .4byte sGhostWorldCurDriver
+.LringGhostBrokenCnt_32CA0: .4byte sGhostWorldBrokenCount
+.endif
 
 	thumb_func_start sub_8032CD0
 sub_8032CD0: @ 0x08032CD0

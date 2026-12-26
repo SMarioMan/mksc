@@ -207,9 +207,9 @@ def save_options_mode(runner, bios, rom, sav_path, toggle_audio, toggle_stereo):
     press(ev, 0, 590, DOWN)
     press(ev, 0, 610, DOWN)
     press(ev, 0, 640, A)
-    # Row 4: AUDIO QUALITY, Row 5: STEREO
+    # Row 5: AUDIO QUALITY, Row 6: STEREO
     f = 730
-    for _ in range(4):
+    for _ in range(5):
         press(ev, 0, f, DOWN)
         f += 18
     if toggle_audio:

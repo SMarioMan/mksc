@@ -1084,6 +1084,7 @@ _08051EFC:
 	strb r1, [r0, #0x08]
 _08051F0A:
 	.ifdef MKSC_RING
+	bl ringGhostWorld_reset
 	bl ring_preserveRaceDisplay
 	cmp r0, #0
 	bne .LringKeepRaceDisplay

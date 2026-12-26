@@ -12,7 +12,6 @@ native=extract('asm/text08033f14.s','\tthumb_func_start ring_stockTargetResponse
 native=native.replace('\t.else\n\tthumb_func_start race_updateNearbyTargets\nrace_updateNearbyTargets: @ 0x0803D00C\n\t.endif\n','')
 native+=extract('asm/text08033f14.s','\tthumb_func_start sub_803CA78','\tthumb_func_start sub_803CBE4')
 native+=extract('asm/text08033f14.s','\tthumb_func_start sub_803D908','\tthumb_func_start sub_803D938')
-native+=extract('asm/text0802F5C0.s','\tthumb_func_start sub_802F5F4','\tthumb_func_start sub_802F638')
 native+=extract('asm/text08031468.s','\tthumb_func_start sub_8032C74','\tthumb_func_start sub_8032CA0')
 (a.results/'native.s').write_text('.include "asm/macros.inc"\n.syntax unified\n.text\n'+native)
 # Exercise the actual native animation writer behind its 8/9 dispatcher.
@@ -33,6 +32,8 @@ void ring_stockLookAsideAnimation(Driver*,int);
 bool32 ring_active(void) { return 1; }
 void ring_serviceAudio(void) {}
 void ring_serviceRenderAudio(void) {}
+void sub_804AF10(RaceState* s, Actor* a, Vec2s16* d, s16* sc) { (void)s;(void)a;(void)d;(void)sc; }
+void sub_804AF24(RaceState* s, Vec2s16* d, Vec2s16* p, s32 z, s32 sc) { (void)s;(void)d;(void)p;(void)z;(void)sc; }
 
 void sub_803D214(Driver* p, int event) {
  if(((u8*)p)[0x4c]&8)return;
@@ -83,8 +84,8 @@ int main(void) {
 for cmd in [
  ['arm-none-eabi-as','-mcpu=arm7tdmi','-o',str(a.results/'start.o'),str(root/'tools/ring-poc/start.s')],
  ['arm-none-eabi-as','-mcpu=arm7tdmi','-I',str(root),'-I',str(root/'include'),'-o',str(a.results/'native.o'),str(a.results/'native.s')],
- *[['arm-none-eabi-gcc','-mcpu=arm7tdmi','-marm' if name=='target.o' else '-mthumb','-mthumb-interwork','-O3','-fwrapv','-ffreestanding','-fno-builtin','-DMKSC_RING=1','-I',str(root/'src'),'-I',str(root/'include'),'-I',str(root/'lib'),'-c',str(src),'-o',str(a.results/name)] for src,name in [(a.results/'main.c','main.o'),(root/'src/ringTarget.O3.c','target.o')]],
- ['arm-none-eabi-ld','-T',str(a.results/'link.ld'),'-o',str(a.results/'target.elf'),*[str(a.results/k) for k in ('start.o','native.o','main.o','target.o')],'-L'+subprocess.check_output(['arm-none-eabi-gcc','-print-libgcc-file-name'],text=True).strip().rsplit('/',1)[0],'-lgcc'],
+ *[['arm-none-eabi-gcc','-mcpu=arm7tdmi','-marm' if name=='target.o' else '-mthumb','-mthumb-interwork','-O3','-fwrapv','-ffreestanding','-fno-builtin','-DMKSC_RING=1','-I',str(root/'src'),'-I',str(root/'include'),'-I',str(root/'lib'),'-c',str(src),'-o',str(a.results/name)] for src,name in [(a.results/'main.c','main.o'),(root/'src/actor.c','actor.o'),(root/'src/ringTarget.O3.c','target.o')]],
+ ['arm-none-eabi-ld','-T',str(a.results/'link.ld'),'-o',str(a.results/'target.elf'),*[str(a.results/k) for k in ('start.o','native.o','main.o','actor.o','target.o')],'-L'+subprocess.check_output(['arm-none-eabi-gcc','-print-libgcc-file-name'],text=True).strip().rsplit('/',1)[0],'-lgcc'],
  ['arm-none-eabi-objcopy','-O','binary',str(a.results/'target.elf'),str(a.results/'target.gba')],
  [str(root/'tools/gbafix/gbafix'),str(a.results/'target.gba'),'-p','-tTARGETTEST','-cTARG','--silent']]:subprocess.run(cmd,cwd=root,check=True)
 proc=subprocess.run([str(a.runner),'--rom',str(a.results/'target.gba'),'--bios',str(a.bios),'--players','1','--frames','40000','--dump','0x02000000'],capture_output=True,text=True,timeout=900)

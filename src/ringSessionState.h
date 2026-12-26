@@ -103,3 +103,15 @@ typedef struct
 } RingDiag;
 
 extern volatile RingDiag ring_diag;
+
+typedef struct
+{
+    u16 inputs[4][8];
+    u32 netRounds;
+    u32 committedRounds;
+    u32 lastPrefetchFrame;
+    u32 lastPublishVideoTick;
+    u16 autoKeys;
+    u8 active;
+} RingPipe;
+extern volatile RingPipe ring_pipe;

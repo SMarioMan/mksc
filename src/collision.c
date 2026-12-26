@@ -3,6 +3,7 @@
 #include "collision.h"
 #ifdef MKSC_RING
 #include <stddef.h>
+#include "ringGhostWorld.h"
 #endif
 
 extern u8 col_sCpoiStartIndicesActive[128];
@@ -162,6 +163,8 @@ bool32 __attribute__((noinline, used)) collideAfterX(Actor* actorA, Actor* actor
 
     if (somethingField38(actorA, actorB))
     {
+        if (sGhostWorld && ringGhostWorld_shouldSkipNativeCollision(actorA, actorB))
+            return FALSE;
         if (actorA->collideFunc)
             actorA->collideFunc(actorA, actorB);
         if (actorB->collideFunc)
@@ -569,6 +572,8 @@ void col_collide(CollisionList* colList)
         sortByCheckpoint(colList->passiveList, colList->passiveCount, col_sCpoiStartIndicesPassive, nrCheckpoints);
 #ifdef MKSC_RING
         ring_collideFastIwram(colList, nrCheckpoints);
+        if (sGhostWorld)
+            ringGhostWorld_collideGhosts(&gSceneState.raceState);
 #else
         collideActiveActiveFast(colList, col_sCpoiStartIndicesActive, nrCheckpoints);
         collideActivePassiveFast(colList, col_sCpoiStartIndicesPassive, nrCheckpoints);

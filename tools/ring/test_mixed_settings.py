@@ -20,24 +20,25 @@ import tempfile
 
 A, B, SELECT, START, RIGHT, LEFT, UP, DOWN, R, L = (1 << i for i in range(10))
 
-# Row indices in src/ringOptions.c (HOST rows 0..3, LOCAL rows 4..16)
+# Row indices in src/ringOptions.c (HOST rows 0..4, LOCAL rows 5..17)
 ROW_BC2 = 0              # HOST, default: JP (1)
 ROW_BATTLE_CPU = 1       # HOST, default: NONE (0); RIGHT->1 (4P), RIGHT->2 (8P)
 ROW_SHARED_AUDIO = 2     # HOST, default: OFF (0)
 ROW_LINK_SCORING = 3     # HOST, default: MODERN (1)
-ROW_AUDIO = 4            # LOCAL, default: ENHANCED (1)
-ROW_STEREO = 5           # LOCAL, default: ON (1)
-ROW_SUNSET = 6           # LOCAL, default: JP (1)
-ROW_COLOR = 7            # LOCAL, default: AUTO (0); RIGHT->1(GBA),2(DS),3(GBP)
-ROW_BALLOONS = 8         # LOCAL, default: COLORED (1)
-ROW_PLAYER_MARKERS = 9   # LOCAL, default: ON (1)
-ROW_MINIMAP_MARKERS = 10 # LOCAL, default: COLORED (1)
-ROW_RING_BOOT = 11       # LOCAL, default: OFF (0)
-ROW_UNLOCK_ALL = 12      # LOCAL, default: OFF (0)
-ROW_TT_DELTAS = 13       # LOCAL, default: ON (1)
-ROW_TT_QUICK_RESET = 14  # LOCAL, default: ON (1)
-ROW_CON9_AUDIO = 15      # LOCAL, default: OFF (0)
-ROW_SPRITE_LOD = 16      # LOCAL, default: AUTO (0); RIGHT->1 (FORCED), LEFT->2 (OFF)
+ROW_AUTO_DRIVE = 4       # HOST, default: OFF (0); RIGHT->1 (ALL), RIGHT->2 (P2-P8)
+ROW_AUDIO = 5            # LOCAL, default: ENHANCED (1)
+ROW_STEREO = 6           # LOCAL, default: ON (1)
+ROW_SUNSET = 7           # LOCAL, default: JP (1)
+ROW_COLOR = 8            # LOCAL, default: AUTO (0); RIGHT->1(GBA),2(DS),3(GBP)
+ROW_BALLOONS = 9         # LOCAL, default: COLORED (1)
+ROW_PLAYER_MARKERS = 10  # LOCAL, default: ON (1)
+ROW_MINIMAP_MARKERS = 11 # LOCAL, default: COLORED (1)
+ROW_RING_BOOT = 12       # LOCAL, default: OFF (0)
+ROW_UNLOCK_ALL = 13      # LOCAL, default: OFF (0)
+ROW_TT_DELTAS = 14       # LOCAL, default: ON (1)
+ROW_TT_QUICK_RESET = 15  # LOCAL, default: ON (1)
+ROW_CON9_AUDIO = 16      # LOCAL, default: OFF (0)
+ROW_SPRITE_LOD = 17      # LOCAL, default: AUTO (0); RIGHT->1 (FORCED), LEFT->2 (OFF)
 
 SETTINGS_ADDR = 0x02032B80 + 0x8D0
 
@@ -72,6 +73,7 @@ DEFAULT_FLAGS = (
 DEFAULT_FILL = 0
 DEFAULT_LOD = 0
 DEFAULT_COLOR = 0
+DEFAULT_AUTO_DRIVE = 0
 
 
 def load_sym(elf, name):
@@ -128,6 +130,7 @@ def expected_settings(toggles):
     fill = DEFAULT_FILL
     lod = DEFAULT_LOD
     color = DEFAULT_COLOR
+    auto_drive = DEFAULT_AUTO_DRIVE
     flag_map = {
         ROW_BC2: OPT_JP_BC2,
         ROW_SHARED_AUDIO: OPT_SHARED_AUDIO,
@@ -150,11 +153,13 @@ def expected_settings(toggles):
                 flags ^= flag_map[row]
         elif row == ROW_BATTLE_CPU:
             fill = (fill + steps) % 3
+        elif row == ROW_AUTO_DRIVE:
+            auto_drive = (auto_drive + steps) % 3
         elif row == ROW_COLOR:
             color = (color + steps) % 4
         elif row == ROW_SPRITE_LOD:
             lod = (lod + steps) % 3
-    return flags, fill, lod, color
+    return flags, fill, lod, color, auto_drive
 
 
 def run_mgba(runner, rom, bios, players, frames, events, dump_ranges, vid_csv=None, sring_addr=None):
@@ -213,6 +218,7 @@ def run_scenario(name, runner, rom, bios, syms, player_toggles, results_dir,
         (syms['sHostJpBc2'], 1),
         (syms['sHostBattleCpuFill'], 1),
         (syms['sHostModernScoring'], 1),
+        (syms['sHostAutoDrive'], 1),
         (syms['gRingStereoEnabled'], 1),
         (syms['gRingForceFullResSprites'], 1),
         (syms['gRingBalloonColors'], 1),
@@ -225,14 +231,15 @@ def run_scenario(name, runner, rom, bios, syms, player_toggles, results_dir,
         sring_addr=None if check_exit_clear else syms['sRing'],
     )
 
-    host_exp_flags, host_exp_fill, _, _ = expected_settings(player_toggles[0])
+    host_exp_flags, host_exp_fill, _, _, host_exp_auto_drive = expected_settings(player_toggles[0])
     exp_host_shared = 1 if (host_exp_flags & OPT_SHARED_AUDIO) else 0
     exp_host_bc2 = 1 if (host_exp_flags & OPT_JP_BC2) else 0
     exp_host_fill = host_exp_fill
     exp_host_scoring = 1 if (host_exp_flags & OPT_MODERN_SCORING) else 0
+    exp_host_auto_drive = host_exp_auto_drive
 
     for p, tog in enumerate(player_toggles):
-        exp_flags, exp_fill, exp_lod, exp_color = expected_settings(tog)
+        exp_flags, exp_fill, exp_lod, exp_color, exp_auto_drive = expected_settings(tog)
         sd = s_data['nodes'][p]['dump']
         magic = read_u32(sd, s_base, SETTINGS_ADDR)
         word1 = read_u32(sd, s_base, SETTINGS_ADDR + 4)
@@ -241,11 +248,13 @@ def run_scenario(name, runner, rom, bios, syms, player_toggles, results_dir,
         got_flags = (word1 >> 16) & 0xFFFF
         got_lod = word2 & 0xFF
         got_color = (word2 >> 8) & 0xFF
+        got_auto_drive = (word2 >> 16) & 0xFF
         assert magic == 0x54534B4D, f'{name} P{p}: bad magic {hex(magic)}'
         assert got_flags == exp_flags, f'{name} P{p}: local flags {hex(got_flags)} != expected {hex(exp_flags)}'
         assert got_fill == exp_fill, f'{name} P{p}: local fill {got_fill} != expected {exp_fill}'
         assert got_lod == exp_lod, f'{name} P{p}: local lod {got_lod} != expected {exp_lod}'
         assert got_color == exp_color, f'{name} P{p}: local color {got_color} != expected {exp_color}'
+        assert got_auto_drive == exp_auto_drive, f'{name} P{p}: local autoDrive {got_auto_drive} != expected {exp_auto_drive}'
 
         hd = h_data['nodes'][p]['dump']
         h_active = read_u8(hd, h_base, syms['sHostActive'])
@@ -253,6 +262,7 @@ def run_scenario(name, runner, rom, bios, syms, player_toggles, results_dir,
         h_bc2 = read_u8(hd, h_base, syms['sHostJpBc2'])
         h_fill = read_u8(hd, h_base, syms['sHostBattleCpuFill'])
         h_scoring = read_u8(hd, h_base, syms['sHostModernScoring'])
+        h_auto_drive = read_u8(hd, h_base, syms['sHostAutoDrive'])
         g_stereo = read_u8(hd, h_base, syms['gRingStereoEnabled'])
         g_full = read_u8(hd, h_base, syms['gRingForceFullResSprites'])
         g_balloons = read_u8(hd, h_base, syms['gRingBalloonColors'])
@@ -266,6 +276,7 @@ def run_scenario(name, runner, rom, bios, syms, player_toggles, results_dir,
             assert h_bc2 == exp_host_bc2, f'{name} P{p}: sHostJpBc2={h_bc2} != {exp_host_bc2}'
             assert h_fill == exp_host_fill, f'{name} P{p}: sHostBattleCpuFill={h_fill} != {exp_host_fill}'
             assert h_scoring == exp_host_scoring, f'{name} P{p}: sHostModernScoring={h_scoring} != {exp_host_scoring}'
+            assert h_auto_drive == exp_host_auto_drive, f'{name} P{p}: sHostAutoDrive={h_auto_drive} != {exp_host_auto_drive}'
         assert g_stereo == (1 if (exp_flags & OPT_STEREO_PANNING) else 0), f'{name} P{p}: stereo mismatch'
         assert g_full == (1 if exp_lod == 1 else 0), f'{name} P{p}: sprite lod mismatch'
         assert g_balloons == (1 if (exp_flags & OPT_BALLOON_COLORS) else 0), f'{name} P{p}: balloons mismatch'
@@ -361,14 +372,14 @@ def run_active_scenario(name, runner, rom, bios, syms, player_toggles, results_d
     ]
     h_data, h_base = run_mgba(runner, rom, bios, players, total_frames, ev, h_addrs)
 
-    host_exp_flags, host_exp_fill, _, _ = expected_settings(player_toggles[0])
+    host_exp_flags, host_exp_fill, _, _, _ = expected_settings(player_toggles[0])
     exp_host_shared = 1 if (host_exp_flags & OPT_SHARED_AUDIO) else 0
     exp_host_bc2 = 1 if (host_exp_flags & OPT_JP_BC2) else 0
     exp_host_fill = host_exp_fill
     exp_host_scoring = 1 if (host_exp_flags & OPT_MODERN_SCORING) else 0
 
     for p, tog in enumerate(player_toggles):
-        exp_flags, exp_fill, exp_lod, exp_color = expected_settings(tog)
+        exp_flags, exp_fill, exp_lod, exp_color, _ = expected_settings(tog)
         sd = s_data['nodes'][p]['dump']
         word1 = read_u32(sd, s_base, SETTINGS_ADDR + 4)
         word2 = read_u32(sd, s_base, SETTINGS_ADDR + 8)
@@ -417,7 +428,7 @@ def main():
     syms = {
         k: load_sym(a.elf, k)
         for k in ('sRing', 'sHostActive', 'sHostSharedAudio', 'sHostJpBc2',
-                  'sHostBattleCpuFill', 'sHostModernScoring',
+                  'sHostBattleCpuFill', 'sHostModernScoring', 'sHostAutoDrive',
                   'gRingStereoEnabled', 'gRingForceFullResSprites',
                   'gRingBalloonColors', 'gRingPlayerMarkers', 'gRingMinimapColors',
                   'gSceneState', 'race_main')

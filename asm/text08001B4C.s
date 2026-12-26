@@ -1045,6 +1045,10 @@ _0800233C:
 	adds r5, #1
 	cmp r5, #0x13
 	ble _080022E8
+.ifdef MKSC_RING
+	adds r0, r6, #0
+	bl ringGhost_scanRetroMenu
+.endif
 	movs r1, #0
 	movs r5, #1
 	ldr r2, _08002400 @ =0x000011C4
@@ -1639,6 +1643,13 @@ _080027E2:
 _080027E8:
 	ldr r2, _080027F8 @ =0x000011E4
 	adds r0, r6, r2
+.ifdef MKSC_RING
+	movs r1, #0xd6
+	lsls r1, r1, #4
+	adds r1, #8
+	adds r1, r6, r1
+	ldr r1, [r1]
+.endif
 	str r1, [r0]
 _080027EE:
 	movs r0, #4
@@ -16546,7 +16557,13 @@ _08009E70:
 	mov r8, r3
 	ldr r3, [r3]
 	cmp r3, #0
+.ifdef MKSC_RING
+	bne 9f
+	b _08009F60
+9:
+.else
 	beq _08009F60
+.endif
 	ldr r0, _08009F74 @ =_080C8F68
 	ldr r1, _08009F78 @ =_080D95E8
 	movs r4, #0
@@ -16565,12 +16582,21 @@ _08009E70:
 	ldr r0, _08009F84 @ =0x000011E4
 	add r0, sl
 	ldr r4, [r0]
+.ifndef MKSC_RING
 	cmp r4, #0
 	bne _08009F60
+.endif
 	ldr r0, [r7]
 	lsls r0, r0, #2
 	ldr r1, [r7, #4]
 	adds r6, r0, r1
+.ifdef MKSC_RING
+	cmp r4, #0
+	beq 1f
+	ldr r5, _08009F88 @ =_080B2230
+	b _08009ED4
+1:
+.endif
 	bl save_getSavePointer_805D9B0
 	lsls r3, r6, #2
 	mov sb, r3
@@ -16598,21 +16624,42 @@ _08009ED4:
 	bl LZ77UnCompWram
 	movs r0, #1
 	bl pltt_setDirtyFlag
+.ifdef MKSC_RING
+	cmp r4, #0
+	beq 2f
+	adds r0, r6, #0
+	bl ringGhost_hasRetroGhost
+	b 4f
+2:
+.endif
 	ldr r0, _08009F90 @ =0x00001130
 	add r0, sl
 	add r0, sb
 	ldr r0, [r0]
+.ifdef MKSC_RING
+4:
+.endif
 	cmp r0, #0
 	beq _08009F0C
 	ldr r0, _08009F94 @ =_080C8FB4
 	ldr r1, _08009F98 @ =_080D95F0
 	mov r2, r8
 	ldr r3, [r2]
+.ifdef MKSC_RING
+	movs r2, #0
+	str r2, [sp]
+	str r2, [sp, #4]
+.else
 	str r4, [sp]
 	str r4, [sp, #4]
+.endif
 	adds r2, r3, #0
 	bl oam_renderCellData
 _08009F0C:
+.ifdef MKSC_RING
+	cmp r4, #0
+	bne 3f
+.endif
 	movs r4, #0
 	movs r5, #0
 _08009F10:
@@ -16644,6 +16691,9 @@ _08009F42:
 	adds r4, #1
 	cmp r4, #1
 	ble _08009F10
+.ifdef MKSC_RING
+3:
+.endif
 	ldr r0, _08009FA8 @ =_080C8FC4
 	ldr r1, _08009F98 @ =_080D95F0
 	movs r3, #0xa1
@@ -22298,6 +22348,10 @@ sub_800CD00: @ 0x0800CD00
 	ldr r0, [r4, #4]
 	adds r1, r1, r0
 	mov sl, r1
+.ifdef MKSC_RING
+	ldr r0, [r4, #0x24]
+	bl ringGhost_setDetailExtra
+.endif
 	movs r2, #0
 	movs r1, #0xf0
 	lsls r1, r1, #2
@@ -22322,7 +22376,11 @@ _0800CD44:
 	cmp r2, #8
 	ble _0800CD44
 	mov r0, sl
+.ifdef MKSC_RING
+	bl ringGhost_resolveDetailTrack
+.else
 	bl track_getMKSCTrack
+.endif
 	lsls r0, r0, #0x18
 	lsrs r0, r0, #0x18
 	bl sub_805CE3C
@@ -22444,7 +22502,11 @@ _0800CE2A:
 	lsls r4, r4, #0x18
 	asrs r4, r4, #0x18
 	mov r0, sl
+.ifdef MKSC_RING
+	bl ringGhost_resolveDetailTrack
+.else
 	bl track_getMKSCTrack
+.endif
 	cmp r4, r0
 	bne _0800CF24
 	adds r0, r5, #0
@@ -22637,6 +22699,23 @@ _0800CF56:
 	ldr r0, _0800D0FC @ =_080B3424
 	adds r1, r5, #0
 	bl LZ77UnCompWram
+.ifdef MKSC_RING
+	ldr r4, _0800D108 @ =0x000011BC
+	add r4, r8
+	ldrb r1, [r4]
+	ldr r4, _0800D110 @ =0x000011E2
+	add r4, r8
+	ldrb r2, [r4]
+	adds r0, r5, #0
+	bl ringGhost_prepareCountTiles40
+	bl dmaq_getVBlankDmaQueue
+	ldr r6, _0800D100 @ =0x06017400
+	ldr r7, _0800D104 @ =0x80000060
+	adds r1, r5, #0
+	adds r2, r6, #0
+	adds r3, r7, #0
+	bl dmaq_enqueue
+.else
 	bl dmaq_getVBlankDmaQueue
 	ldr r6, _0800D100 @ =0x06017400
 	ldr r7, _0800D104 @ =0x80000060
@@ -22672,6 +22751,7 @@ _0800D028:
 	ldr r3, _0800D10C @ =0x80000010
 	bl dmaq_enqueue
 _0800D046:
+.endif
 	bl main_frameProc
 	ldr r0, _0800D118 @ =_080B3718
 	adds r1, r5, #0
@@ -23323,6 +23403,17 @@ _0800D5FA:
 	ldr r0, [r4, #4]
 	adds r0, r0, r7
 	mov sl, r0
+.ifdef MKSC_RING
+	ldr r1, [r4, #0x24]
+	cmp r1, #0
+	beq 1f
+	bl ringGhost_hasRetroGhost
+	movs r3, #0
+	cmp r0, #0
+	beq _0800D6C2
+	b 2f
+1:
+.endif
 	bl save_getSavePointer_805D9B0
 	mov r1, sl
 	lsls r2, r1, #2
@@ -23341,6 +23432,9 @@ _0800D5FA:
 	ldr r0, [r0]
 	cmp r0, #0
 	beq _0800D6C2
+.ifdef MKSC_RING
+2:
+.endif
 	ldr r2, [sp, #8]
 	ldr r0, _0800D67C @ =0xFFFF0000
 	ands r2, r0
@@ -23421,6 +23515,11 @@ _0800D6C2:
 	movs r5, #0
 	adds r3, r7, #1
 	str r3, [sp, #0x10]
+.ifdef MKSC_RING
+	ldr r0, [r4, #0x24]
+	cmp r0, #0
+	bne 3f
+.endif
 	add r6, sp, #8
 	lsls r0, r7, #4
 	adds r0, #0x18
@@ -23475,6 +23574,9 @@ _0800D72E:
 	adds r5, #1
 	cmp r5, #1
 	ble _0800D6D0
+.ifdef MKSC_RING
+3:
+.endif
 	ldr r7, [sp, #0x10]
 	cmp r7, #7
 	bgt _0800D73C
@@ -24122,7 +24224,18 @@ _0800DC5C:
 	movs r5, #0
 	ldr r0, [r3, #0x24]
 	cmp r0, #0
+.ifdef MKSC_RING
+	beq 1f
+	ldr r0, [r3, #4]
+	ldr r1, [r3]
+	adds r0, r0, r1
+	bl ringGhost_hasRetroGhost
+	adds r5, r0, #0
+	b _0800DCC2
+1:
+.else
 	bne _0800DCC2
+.endif
 	ldr r2, [r3, #4]
 	ldr r3, [r3]
 	adds r4, r2, r3
@@ -24449,6 +24562,13 @@ _0800DF06:
 	adds r1, r1, r0
 	lsls r1, r1, #2
 	ldr r0, _0800DF70 @ =0x000010AC
+.ifdef MKSC_RING
+	ldr r2, [r7, #0x24]
+	cmp r2, #0
+	beq 1f
+	adds r0, #0x3c
+1:
+.endif
 	add r0, sl
 	adds r0, r0, r1
 	ldr r0, [r0]
@@ -24815,9 +24935,11 @@ _0800E158:
 	movs r3, #0
 	bl oam_renderCellData
 _0800E20A:
+.ifndef MKSC_RING
 	ldr r0, [r7, #0x24]
 	cmp r0, #0
 	bne _0800E21C
+.endif
 	ldr r1, [sp, #0x28]
 	cmp r1, #2
 	beq _0800E21C
@@ -24891,14 +25013,27 @@ _0800E2A8:
 	ldr r0, [r7, #0x24]
 	lsls r1, r6, #2
 	str r1, [sp, #0x48]
+.ifndef MKSC_RING
 	cmp r0, #0
 	bne _0800E39A
+.endif
 	ldr r3, _0800E33C @ =0x00000D44
 	add r3, sl
 	movs r5, #0
 	ldr r0, [r3, #0x24]
 	cmp r0, #0
+.ifdef MKSC_RING
+	beq 1f
+	ldr r0, [r3, #4]
+	ldr r1, [r3]
+	adds r0, r0, r1
+	bl ringGhost_hasRetroGhost
+	adds r5, r0, #0
+	b _0800E31A
+1:
+.else
 	bne _0800E31A
+.endif
 	ldr r2, [r3, #4]
 	ldr r3, [r3]
 	adds r4, r2, r3
@@ -25104,10 +25239,14 @@ _0800E3E4:
 	ble _0800E3E4
 	movs r0, #1
 	bl pltt_setDirtyFlag
+.ifdef MKSC_RING
+	movs r2, #0
+.else
 	ldr r2, [r7, #0x24]
 	cmp r2, #0
 	beq _0800E472
 	bl _0800D7F4
+.endif
 _0800E472:
 	ldr r3, [sp, #0x28]
 	cmp r3, #2
@@ -25691,7 +25830,18 @@ sub_0800E8B8: @ 0x0800E8B8
 	movs r6, #0
 	ldr r0, [r3, #0x24]
 	cmp r0, #0
+.ifdef MKSC_RING
+	beq 1f
+	ldr r0, [r3, #4]
+	ldr r1, [r3]
+	adds r0, r0, r1
+	bl ringGhost_hasRetroGhost
+	adds r6, r0, #0
+	b _0800E91C
+1:
+.else
 	bne _0800E91C
+.endif
 	ldr r2, [r3, #4]
 	ldr r3, [r3]
 	adds r7, r2, r3
@@ -28875,6 +29025,11 @@ _08010304:
 _0801031A:
 	ldr r0, _0801034C @ =0x03002AE0
 	ldrh r0, [r0]
+	.ifdef MKSC_RING
+	push {r0, r1, r2, r3}
+	bl ringSinglePak_onLobbyInput
+	pop {r0, r1, r2, r3}
+	.endif
 	cmp r0, #2
 	bne _08010354
 	movs r1, #0
@@ -32174,6 +32329,10 @@ sub_8011DF0: @ 0x08011DF0
 	lsls r0, r0, #6
 	str r0, [r2]
 	ldrh r0, [r2]
+.ifdef MKSC_RING
+	movs r1, #0x80
+	bics r0, r1
+.endif
 	ldr r3, _08011ED4 @ =0x00004003
 	adds r1, r3, #0
 	orrs r0, r1
@@ -32889,6 +33048,22 @@ sub_8012388: @ 0x08012388
 	strh r0, [r2]
 	movs r0, #1
 	strh r0, [r3]
+.ifdef MKSC_RING
+	ldr r1, _080123C8 @ =0x04000128
+	adds r3, r1, #0
+	subs r3, #0x1a
+	movs r0, #0
+	strh r0, [r3]
+	movs r2, #0x10
+	lsls r2, r2, #8
+1:
+	ldrh r0, [r1]
+	lsls r0, r0, #0x18
+	bpl 2f
+	subs r2, #1
+	bne 1b
+2:
+.endif
 	ldr r1, _080123C8 @ =0x04000128
 	ldr r2, _080123CC @ =0x00002003
 	adds r0, r2, #0
@@ -38011,10 +38186,14 @@ _08014CCE:
 	ands r0, r1
 	cmp r0, #0
 	beq _08014CE0
+.ifndef MKSC_RING
 	ldrb r0, [r5, #9]
 	bl track_isRetroTrack
 	cmp r0, #0
 	beq _08014CE6
+.else
+	b _08014CE6
+.endif
 _08014CE0:
 	movs r0, #3
 	str r0, [r4, #0x30]
@@ -38039,7 +38218,11 @@ _08014CE6:
 	asrs r1, r0, #0x18
 	cmp r1, r5
 	bne _08014D28
+.ifdef MKSC_RING
+	movs r0, #3
+.else
 	movs r0, #1
+.endif
 	str r0, [r4, #0x30]
 	b _08014D2E
 	.align 2, 0

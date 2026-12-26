@@ -44,6 +44,11 @@
 #define RING_COLOR_OPT_DS         2u
 #define RING_COLOR_OPT_GBP        3u
 
+/* Auto-Drive endurance test modes (host-authoritative in multiplayer). */
+#define RING_AUTO_DRIVE_OFF       0u
+#define RING_AUTO_DRIVE_ALL       1u
+#define RING_AUTO_DRIVE_PEERS     2u
+
 typedef struct
 {
     u32 magic;
@@ -52,7 +57,8 @@ typedef struct
     u16 flags;
     u8 spriteLod;
     u8 colorProfile;
-    u8 reserved[6];
+    u8 autoDrive;
+    u8 reserved[5];
 } RingSettings; /* 16 bytes: 0x8D0..0x8DF */
 
 /* Fast EWRAM mirrors read by hot render/audio paths. */
@@ -73,6 +79,8 @@ void ringSettings_setFlag(u16 bit, bool32 enabled);
 bool32 ringSettings_getFlag(u16 bit);
 u8 ringSettings_getBattleCpuFill(void);
 void ringSettings_setBattleCpuFill(u8 mode);
+u8 ringSettings_getAutoDrive(void);
+void ringSettings_setAutoDrive(u8 mode);
 u8 ringSettings_getSpriteLod(void);
 void ringSettings_setSpriteLod(u8 mode);
 void ringSettings_refreshSpriteLod(void);
@@ -96,6 +104,7 @@ bool32 ringSettings_playerMarkers(void);
 bool32 ringSettings_minimapColors(void);
 bool32 ringSettings_activeModernScoring(void);
 u8 ringSettings_activeBattleCpuFill(void);
+u8 ringSettings_activeAutoDrive(void);
 
 /* Multiplayer host-authoritative session sync (never writes to client Flash) */
 u16 ringSettings_packHostWord(void);

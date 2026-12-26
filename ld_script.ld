@@ -90,14 +90,14 @@ SECTIONS
         src/list.o(.text);
         src/actorList.O3.o(.text);
         src/collision.o(.text);
-        asm/text0802F5C0.o(.text);
+        src/actor.o(.text);
         src/oam.O3.o(.text);
         src/script.o(.text);
-        asm/text080301A8.o(.text);
+        src/scriptActor.o(.text);
         src/dmaQueue.o(.text);
         src/vcount.o(.text);
         src/transition.O3.o(.text);
-        asm/text08030774.o(.text);
+        src/ghostInput.o(.text);
         src/camera.o(.text);
         asm/text08031468.o(.text);
         src/trackQueries.o(.text);
@@ -108,6 +108,8 @@ SECTIONS
         asm/text08033f14.o(.text.soundQueriesTail);
         asm/play.o(.text);
         asm/text08051f84.o(.text);
+        src/battleBalloons.o(.text);
+        asm/text08051f84.o(.text.battleBalloonsTail);
         asm/m4a_1.o(.text);
         src/mp2000/m4a.o(.text);
         asm/libagbsyscall.o(.text);

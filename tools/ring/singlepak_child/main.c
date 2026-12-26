@@ -63,7 +63,6 @@ static const u8 sTitlePick[11] = {
     T('D'), T('R'), T('I'), T('V'), T('E'), T('R')
 };
 
-__attribute__((noinline))
 static u8 stepFreeChar(u8 cur, int dir, u32 taken)
 {
     u32 k;
@@ -165,12 +164,13 @@ void mb_pickerTick(u8* r6, u32 post)
             u8 val = valid ? rxBuf[i * 8 + 1] : (u8)i;
             u8 ch = (u8)(val & 7u);
             u8 lck = (u8)(valid ? (val >> 7) : 0u);
+            u32 bit = (1u << ch) & 0x7Fu;
             u32 c;
 
             if (i != localId && lck)
-                otherTaken |= 1u << ch;
+                otherTaken |= bit;
 
-            if (st->locked && i < localId && lck && ch == st->cursor)
+            if (i < localId && lck && bit && ch == st->cursor)
                 st->locked = 0;
 
             if (i == localId)
@@ -185,11 +185,11 @@ void mb_pickerTick(u8* r6, u32 post)
             if (lck) { row[13] = T('O'); row[14] = T('K'); }
             else     { row[13] = SP;     row[14] = SP;     }
 
-            if (!valid || !lck || (lockedMask & (1u << ch)))
+            if (!valid || !lck || (lockedMask & bit))
                 allReady = 0;
             else
             {
-                lockedMask |= 1u << ch;
+                lockedMask |= bit;
                 st->selected[i] = ch;
             }
         }
@@ -215,12 +215,13 @@ void mb_pickerTick(u8* r6, u32 post)
             MB_CUR_PHASE = rxPhase;
             MB_XFER_PROG = 0;
             st->flags = 0;
+            ctrl[0] = 0;
             if (rxPhase == 1)
             {
                 mb_CpuSet(xferBase + 0x100,  (void*)0x06014000u, 0x04001000u);
-                mb_CpuSet(xferBase + 0x4100, (void*)0x02000380u, 64u);
+                mb_CpuSet(xferBase + 0x4100, (void*)0x02000380u, 232u);
                 mb_CpuSet(xferBase + 0x4100, (void*)0x05000300u, 64u);
-                mb_CpuSet(xferBase + 0x4180, (void*)0x02000400u, 168u);
+                mb_CpuSet(xferBase + 0x42D4, (void*)0x0202B914u, 112u);
                 if (localId == 0)
                     mb_loadCourseAndSky(*(const u32*)(r6 + 0x4A0));
             }

@@ -60,8 +60,8 @@ def main():
         f += 18
     press(ev, 0, f, RIGHT)     # Shared Audio -> ON
     f += 20
-    for _ in range(10):
-        press(ev, 0, f, DOWN)  # Row 12: UNLOCK ALL
+    for _ in range(11):
+        press(ev, 0, f, DOWN)  # Row 13: UNLOCK ALL
         f += 16
     press(ev, 0, f, RIGHT)     # Unlock All -> ON
     press(ev, 0, f + 30, B)    # Save & exit to Title

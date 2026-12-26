@@ -60,6 +60,8 @@ def main():
     p.add_argument('--jobs', type=int, default=2)
     p.add_argument('--quick', action='store_true', help='Skip long 8P audio/all-courses endurance tests')
     p.add_argument('--start-from', default=None, help='Optional step name to resume from')
+    p.add_argument('--stop-after', default=None, help='Optional step name to stop cleanly after')
+    p.add_argument('--reuse-builds', action='store_true', help='Reuse existing variant builds in --results/builds')
     a = p.parse_args()
 
     root = Path(__file__).resolve().parents[2]
@@ -71,18 +73,23 @@ def main():
     bios = a.bios.resolve()
     passed = []
     started = a.start_from is None
+    stopped = False
 
     def step(name: str, cmd: list[str]):
-        nonlocal started
+        nonlocal started, stopped
+        if stopped:
+            return
         if not started:
             if name == a.start_from:
                 started = True
             else:
                 return
         run_step(root, results, name, cmd, passed)
+        if a.stop_after and name == a.stop_after:
+            stopped = True
 
     # 0. Stock matching build + ROM-free Python/release checks
-    if started:
+    if started and not a.reuse_builds:
         step('stock-match', ['make', f'-j{a.jobs}'])
         assert hashlib.sha1((root / 'mksc.gba').read_bytes()).hexdigest() == STOCK_SHA1
     step('release-unittests',
@@ -91,23 +98,27 @@ def main():
     step('py-compile', ['python3', '-m', 'py_compile'] + py_files)
 
     # Build all explicit ROM variants (ringSettings.o-only fast rebuilds after first!)
-    def_rom, def_elf, def_sym = build_variant(root, builds, 'definitive', ['--profile', 'definitive'], a.jobs)
-    ms_rom, ms_elf, ms_sym = build_variant(root, builds, 'max-stress', ['--profile', 'max-stress'], a.jobs)
-    orig_rom, orig_elf, orig_sym = build_variant(
-        root, builds, 'original-vis',
+    def get_variant(name: str, flags: list[str]):
+        if a.reuse_builds and all((builds / f'{name}.{ext}').exists() for ext in ('gba', 'elf', 'sym')):
+            return builds / f'{name}.gba', builds / f'{name}.elf', builds / f'{name}.sym'
+        return build_variant(root, builds, name, flags, a.jobs)
+
+    def_rom, def_elf, def_sym = get_variant('definitive', ['--profile', 'definitive'])
+    ms_rom, ms_elf, ms_sym = get_variant('max-stress', ['--profile', 'max-stress'])
+    orig_rom, orig_elf, orig_sym = get_variant(
+        'original-vis',
         ['--profile', 'definitive', '--balloon-colors', 'original',
          '--player-markers', 'off', '--minimap-markers', 'original', '--link-scoring', 'original'],
-        a.jobs,
     )
-    us_rom, us_elf, _ = build_variant(root, builds, 'sunset-us', ['--profile', 'definitive', '--sunset-art', 'us'], a.jobs)
-    sb_rom, sb_elf, sb_sym = build_variant(
-        root, builds, 'shared-boot',
+    us_rom, us_elf, _ = get_variant('sunset-us', ['--profile', 'definitive', '--sunset-art', 'us'])
+    sb_rom, sb_elf, sb_sym = get_variant(
+        'shared-boot',
         ['--profile', 'definitive', '--music', 'shared', '--boot-ring'],
-        a.jobs,
     )
     # Restore working mksc-ring.{gba,elf,sym} to the default definitive build
-    for ext in ('gba', 'elf', 'sym'):
-        shutil.copyfile(builds / f'definitive.{ext}', root / f'mksc-ring.{ext}')
+    if not a.reuse_builds:
+        for ext in ('gba', 'elf', 'sym'):
+            shutil.copyfile(builds / f'definitive.{ext}', root / f'mksc-ring.{ext}')
 
     # 1. Static / Kernel / Unit tests
     step('hot-code', ['python3', 'tools/ring/test_hot_code.py', '--elf', def_elf])
@@ -138,22 +149,24 @@ def main():
          ['python3', 'tools/ring/test_saves.py', '--runner', runner, '--bios', bios, '--rom', def_rom, '--sym', def_sym])
     step('ghost-archive',
          ['python3', 'tools/ring/test_ghost_archive.py', '--rom', def_rom, '--sym', def_sym])
+    step('ghost-determinism',
+         ['python3', 'tools/ring/test_ghost_determinism.py', '--runner', runner, '--bios', bios, '--rom', def_rom, '--sym', def_sym, '--workers', str(a.jobs)])
+    step('autodrive',
+         ['python3', 'tools/ring/test_autodrive.py', '--runner', runner, '--bios', bios, '--rom', def_rom, '--sym', def_sym, '--elf', def_elf])
     step('timetrial-qol',
          ['python3', 'tools/ring/test_timetrial_qol.py', '--runner', runner, '--bios', bios, '--rom', def_rom, '--sym', def_sym])
     step('stereo-panning',
          ['python3', 'tools/ring/test_stereo_panning.py', '--runner', runner, '--bios', bios, '--rom', def_rom, '--sym', def_sym])
 
-    mir_cmd = ['python3', 'tools/ring/test_mirror.py', '--runner', runner, '--bios', bios, '--rom', ms_rom, '--sym', ms_sym]
+    mir_cmd = ['python3', 'tools/ring/test_mirror.py', '--runner', runner, '--bios', bios, '--rom', def_rom, '--sym', def_sym]
     if a.preview_dir:
         mir_cmd += ['--out-dir', a.preview_dir]
     step('mirror', mir_cmd)
 
     step('battle-ai',
          ['python3', 'tools/ring/test_battle_ai.py', '--runner', runner, '--bios', bios, '--rom', ms_rom, '--sym', ms_sym])
-    step('singlepak-picker',
-         ['python3', 'tools/ring/test_singlepak.py', '--runner', runner, '--bios', bios, '--rom', def_rom, '--sym', def_sym, '--mode', 'picker'])
-    step('singlepak-ring-boot',
-         ['python3', 'tools/ring/test_singlepak.py', '--runner', runner, '--bios', bios, '--rom', sb_rom, '--sym', sb_sym, '--mode', 'ring-boot'])
+    step('singlepak-all',
+         ['python3', 'tools/ring/test_singlepak.py', '--runner', runner, '--bios', bios, '--rom', def_rom, '--sym', def_sym, '--mode', 'all'])
 
     # 3. Sunset Wilds (both explicit JP and explicit US!), Course Menu, Start Music, Mixed Settings
     step('sunset-jp',

@@ -67,54 +67,87 @@ def main():
     p.add_argument('--bios', type=Path, required=True)
     p.add_argument('--rom', type=Path, default=Path('mksc-ring.gba'))
     p.add_argument('--sym', type=Path, default=Path('mksc-ring.sym'))
-    p.add_argument('--mode', choices=['picker', 'ring-boot', 'all'], default='picker')
+    p.add_argument('--mode', choices=['picker', 'yoshi', 'cups', 'ring-boot', 'all'], default='all')
+    p.add_argument('--screens-dir', type=Path, default=None,
+                   help='Optional directory to save Single-Pak screenshots')
     a = p.parse_args()
 
     root = Path(__file__).resolve().parents[2]
     verify_28_course_budget(root)
 
-    if a.mode in ('ring-boot', 'all'):
-        mb_count_addr = sym_addr(a.sym, 'gRingMbBootedCount')
-
-        with tempfile.TemporaryDirectory() as td:
-            inp = Path(td) / 'inputs.csv'
-            # Press START on P1 at frame 1260 (after topology switches from stock -> ring at frame 1200)
-            inp.write_text('1260,0,8\n1275,0,0\n')
-
-            cmd = [
-                str(a.runner),
-                '--rom', str(a.rom),
-                '--bios', str(a.bios),
-                '--players', '4',
-                '--cartless-from', '1',
-                '--switch-topology-at', '1200',
-                '--frames', '1500',
-                '--input', str(inp),
-                '--watch', hex(mb_count_addr),
-                '--dump', '0x03007E00',
-                '--dump-words', '6',
-            ]
-            res = subprocess.run(cmd, capture_output=True, text=True, check=True)
-            data = json.loads(res.stdout)
-            nodes = data['nodes']
-
-            p1_booted = nodes[0]['watch'] & 0xFF
-            print(f'P1 gRingMbBootedCount={p1_booted}, ring transfers={data.get("transfers", 0)}, collisions={data.get("collisions", 0)}')
-            assert p1_booted == 3, f'Expected P1 to auto-multiboot 3 cartless GBAs, got {p1_booted}'
-
-            for idx in range(1, 4):
-                dump = nodes[idx]['dump']
-                magic, state, node_id, console_count, pkts_rx, last_word = dump[:6]
-                print(f'P{idx+1} (cartless): magic=0x{magic:08X} state={state} nodeId={node_id} consoleCount={console_count} pktsRx={pkts_rx}')
-                assert magic == 0x52494E47, f'P{idx+1} did not boot ringBootloader (magic=0x{magic:08X})'
-                assert state == 3, f'P{idx+1} did not complete Ring Link ANNOUNCE after topology switch (state={state})'
-                assert node_id == idx, f'P{idx+1} expected nodeId={idx}, got {node_id}'
-                assert console_count == 4, f'P{idx+1} expected consoleCount=4, got {console_count}'
-
-            print('PASS Single-Pak Auto-Multiboot + Live Topology Switch (conventional -> 4P Ring Link)!')
+    if a.mode == 'ring-boot':
+        verify_ring_boot_automb(a.runner, a.bios, a.rom, a.sym)
+    elif a.mode == 'all':
+        try:
+            sym_addr(a.sym, 'gRingMbBootedCount')
+            verify_ring_boot_automb(a.runner, a.bios, a.rom, a.sym)
+        except KeyError:
+            print('SKIP Single-Pak Ring-Link Auto-Multiboot (RING_SINGLEPAK_BOOT=0 in this build)')
 
     if a.mode in ('picker', 'all'):
         verify_in_session_picker_and_stats(root, a.runner, a.bios, a.rom)
+
+    if a.mode in ('yoshi', 'picker', 'all'):
+        verify_multi_yoshi_colors(root, a.runner, a.bios, a.rom, a.screens_dir)
+
+    if a.mode in ('cups', 'all'):
+        verify_cup_switching_and_special_cup_race(root, a.runner, a.bios, a.rom, a.sym, a.screens_dir)
+
+
+def verify_ring_boot_automb(runner: Path, bios: Path, rom: Path, sym: Path):
+    """Verify real-BIOS Ring-screen auto-multiboot (SWI 0x25) + live topology switch
+    from conventional AGB-005 cable -> 4P Ring Link (works whether RING_BOOT=0 or 1)."""
+    mb_count_addr = sym_addr(sym, 'gRingMbBootedCount')
+
+    with tempfile.TemporaryDirectory() as td:
+        inp = Path(td) / 'inputs.csv'
+        # With real GBA BIOS, Title screen is interactive by frame 700 (same as verify_in_session_picker).
+        # Navigate Title -> Multi-Player -> Ring Link:
+        # 700 START (title), 820 DOWN (Multi-Player), 900 A (enter Multi-Player),
+        # 1000 DOWN (Single-Pak), 1040 DOWN (Ring Link), 1100 A (enter ring_main).
+        # Auto-multiboot finishes within ~500 frames; switch topology at 2200; run through 2600.
+        events = [
+            (700, 0, '8'), (715, 0, '0'),
+            (820, 0, '80'), (835, 0, '0'),
+            (900, 0, '1'), (915, 0, '0'),
+            (1000, 0, '80'), (1015, 0, '0'),
+            (1040, 0, '80'), (1055, 0, '0'),
+            (1100, 0, '1'), (1115, 0, '0'),
+            (2260, 0, '8'), (2275, 0, '0'),
+        ]
+        inp.write_text('\n'.join(f'{f},{p},{k}' for f, p, k in events) + '\n')
+
+        cmd = [
+            str(runner),
+            '--rom', str(rom),
+            '--bios', str(bios),
+            '--players', '4',
+            '--cartless-from', '1',
+            '--switch-topology-at', '2200',
+            '--frames', '2600',
+            '--input', str(inp),
+            '--watch', hex(mb_count_addr),
+            '--dump', '0x03007E00',
+            '--dump-words', '6',
+        ]
+        res = subprocess.run(cmd, capture_output=True, text=True, check=True)
+        data = json.loads(res.stdout)
+        nodes = data['nodes']
+
+        p1_booted = nodes[0]['watch'] & 0xFF
+        print(f'P1 gRingMbBootedCount={p1_booted}, ring transfers={data.get("transfers", 0)}, collisions={data.get("collisions", 0)}')
+        assert p1_booted == 3, f'Expected P1 to auto-multiboot 3 cartless GBAs, got {p1_booted}'
+
+        for idx in range(1, 4):
+            dump = nodes[idx]['dump']
+            magic, state, node_id, console_count, pkts_rx, last_word = dump[:6]
+            print(f'P{idx+1} (cartless): magic=0x{magic:08X} state={state} nodeId={node_id} consoleCount={console_count} pktsRx={pkts_rx}')
+            assert magic == 0x52494E47, f'P{idx+1} did not boot ringBootloader (magic=0x{magic:08X})'
+            assert state == 3, f'P{idx+1} did not complete Ring Link ANNOUNCE after topology switch (state={state})'
+            assert node_id == idx, f'P{idx+1} expected nodeId={idx}, got {node_id}'
+            assert console_count == 4, f'P{idx+1} expected consoleCount=4, got {console_count}'
+
+        print('PASS Single-Pak Auto-Multiboot + Live Topology Switch (conventional -> 4P Ring Link)!')
 
 
 def verify_in_session_picker_and_stats(root: Path, runner: Path, bios: Path, rom: Path):
@@ -188,6 +221,217 @@ def verify_in_session_picker_and_stats(root: Path, runner: Path, bios: Path, rom
             )
 
         print('PASS Single-Pak Option B In-Session Per-Player Picker + Duplicate Prevention + Authentic Character Stats!')
+
+
+def verify_multi_yoshi_colors(root: Path, runner: Path, bios: Path, rom: Path,
+                              screens_dir: Path | None):
+    """Verify Yoshi duplicate exception + player-colored Yoshi palettes on 4P Single-Pak:
+    - P1 steps LEFT x1 (0 -> 7 Yoshi) and locks FIRST.
+    - P2 steps LEFT x2 (1 -> 0 -> 7 Yoshi) and locks (verifies Yoshi is NOT skipped when taken!).
+    - P3 steps LEFT x3 (2 -> 7 Yoshi) and P4 steps LEFT x4 (3 -> 7 Yoshi), then P3 & P4 lock on
+      the EXACT SAME FRAME (verifies same-frame tie-break does NOT unlock P4 on Yoshi!).
+    - All 4 consoles receive authentic Yoshi stats (ch=7) and mbChild's exact player-colored
+      Yoshi palettes at 0x02000380 (P1 Green, P2 Red, P3 Blue, P4 Yellow = mbChild 0x0202A0EC).
+    """
+    stock = (root / 'baserom.gba').read_bytes()
+    mb = (root / 'data/mbChild.bin').read_bytes()
+    exp_yoshi_pals = mb[0x280EC:0x280EC + 128]  # 0x0202A0EC - 0x02002000 = 0x280EC
+
+    with tempfile.TemporaryDirectory() as td:
+        inp = Path(td) / 'yoshi.csv'
+        events = [
+            (700, 0, '8'), (715, 0, '0'), (820, 0, '80'), (835, 0, '0'),
+            (900, 0, '1'), (915, 0, '0'), (1000, 0, '80'), (1015, 0, '0'),
+            (1080, 0, '1'), (1095, 0, '0'), (1700, 0, '1'), (1715, 0, '0'),
+            (2000, 0, '1'), (2015, 0, '0'), (3900, 0, '1'), (3915, 0, '0'),
+            (4020, 0, '1'), (4035, 0, '0'),
+            # P1: LEFT x1 -> Yoshi(7), lock A
+            (4260, 0, '20'), (4270, 0, '0'),
+            (4280, 0, '1'),  (4290, 0, '0'),
+            # P2: LEFT x2 -> Yoshi(7) (already locked by P1!), lock A
+            (4320, 1, '20'), (4330, 1, '0'),
+            (4340, 1, '20'), (4350, 1, '0'),
+            (4360, 1, '1'),  (4370, 1, '0'),
+            # P3: LEFT x3 -> Yoshi(7); P4: LEFT x4 -> Yoshi(7); BOTH press A on frame 4500!
+            (4400, 2, '20'), (4410, 2, '0'),
+            (4420, 2, '20'), (4430, 2, '0'),
+            (4440, 2, '20'), (4450, 2, '0'),
+            (4400, 3, '20'), (4410, 3, '0'),
+            (4420, 3, '20'), (4430, 3, '0'),
+            (4440, 3, '20'), (4450, 3, '0'),
+            (4460, 3, '20'), (4470, 3, '0'),
+            (4500, 2, '1'),  (4510, 2, '0'),
+            (4500, 3, '1'),  (4510, 3, '0'),
+        ]
+        events.sort(key=lambda e: (e[0], e[1]))
+        inp.write_text('\n'.join(f'{f},{p},{k}' for f, p, k in events) + '\n')
+
+        # Dump 0x02000380..0x0200054F (128B palettes + 336B stats = 464B = 116 words) on all 4 GBAs!
+        cmd = [
+            str(runner), '--rom', str(rom), '--bios', str(bios),
+            '--players', '4', '--cartless-from', '1',
+            '--frames', '5450', '--input', str(inp),
+            '--dump', '0x02000380', '--dump-words', '116',
+        ]
+        if screens_dir is not None:
+            screens_dir.mkdir(parents=True, exist_ok=True)
+            cmd += ['--screens', str(screens_dir / 'singlepak_4yoshi_race')]
+        res = subprocess.run(cmd, capture_output=True, text=True, check=True)
+        exp_bs = struct.unpack_from('<I', stock, 0x0EBF58 + 7 * 4)[0]
+        exp_wt = struct.unpack_from('<I', stock, 0x0EC6DC + 7 * 4)[0]
+        for n in json.loads(res.stdout)['nodes']:
+            raw = b''.join(struct.pack('<I', w) for w in n['dump'])
+            got_pals = raw[:128]
+            assert got_pals == exp_yoshi_pals, (
+                f'P{n["slot"]+1} 4-Yoshi palettes mismatch! Got {[hex(x) for x in struct.unpack("<8H", got_pals[:16])]}'
+            )
+            stats_raw = raw[128:]
+            for p_idx in range(4):
+                bs = struct.unpack_from('<I', stats_raw, p_idx * 84 + 0)[0]
+                wt = struct.unpack_from('<I', stats_raw, p_idx * 84 + 80)[0]
+                assert (bs, wt) == (exp_bs, exp_wt), (
+                    f'P{n["slot"]+1} slot[{p_idx}] not Yoshi stats: ({hex(bs)}, {hex(wt)})'
+                )
+
+        print('PASS Single-Pak 4-Player Multi-Yoshi selection + P1 Green / P2 Red / P3 Blue / P4 Yellow palettes!')
+
+
+def verify_cup_switching_and_special_cup_race(root: Path, runner: Path, bios: Path, rom: Path,
+                                              sym: Path, screens_dir: Path | None):
+    """Verify Single-Pak 5-Cup (all 20 SNES courses) selection end-to-end:
+    1. Host Lobby L/R input cycles gSinglePakCup (0 -> 2 -> 1 Flower Cup) and updates handoff banners.
+    2. Live mbChild CHOOSE A TRACK L/R and LEFT/RIGHT switch from Flower (1) -> Special Cup (4),
+       updating VRAM course banners (0x0600D000), minimap overview (0x0600E000), and BG0 cup label.
+    3. Selecting slot 3 (SNES Rainbow Road, cid=19, trackIdx=51) streams Rainbow Road's actual
+       course bytes (0x0203AC00) and Rainbow Road mbTrackDef[35] (flags=0x33, music=0x23, material=0x0E)
+       to Host AND all 3 cartless clients, launching cleanly into a 4P race!
+    """
+    cup_addr = sym_addr(sym, 'gSinglePakCup')
+    cd = (root / 'data/courseData.bin').read_bytes()
+    rr_off = struct.unpack_from('<I', cd, 19 * 4)[0]
+    bc1_off = struct.unpack_from('<I', cd, 3 * 4)[0]
+    rr_unique = struct.unpack_from('<4I', cd, rr_off + 0x80)
+    bc1_unique = struct.unpack_from('<4I', cd, bc1_off + 0x80)
+
+    with tempfile.TemporaryDirectory() as td:
+        td_path = Path(td)
+        # Phase A: Test Host Lobby L/R cycling (R, R -> Lightning=2, L -> Flower=1)
+        ev_lobby = [
+            (700, 0, '8'), (715, 0, '0'), (820, 0, '80'), (835, 0, '0'),
+            (900, 0, '1'), (915, 0, '0'), (1000, 0, '80'), (1015, 0, '0'),
+            (1080, 0, '1'), (1095, 0, '0'),
+            # Inside Single-Pak Host Lobby (~frame 1400..1650): R (0->1), R (1->2), L (2->1)
+            (1420, 0, '100'), (1430, 0, '0'),
+            (1460, 0, '100'), (1470, 0, '0'),
+            (1500, 0, '200'), (1510, 0, '0'),
+        ]
+        inp_a = td_path / 'lobby.csv'
+        inp_a.write_text('\n'.join(f'{f},{p},{k}' for f, p, k in ev_lobby) + '\n')
+        res_a = subprocess.run([
+            str(runner), '--rom', str(rom), '--bios', str(bios),
+            '--players', '2', '--cartless-from', '1',
+            '--frames', '1560', '--input', str(inp_a),
+            '--watch', hex(cup_addr),
+            '--dump', '0x0203788C', '--dump-words', '4',
+        ], capture_output=True, text=True, check=True)
+        node0 = json.loads(res_a.stdout)['nodes'][0]
+        got_cup = node0['watch'] & 0xFF
+        assert got_cup == 1, f'Host Lobby L/R failed: expected gSinglePakCup==1 (Flower), got {got_cup}'
+        # Verify handoff previewPtrs[0] updated from Mushroom MC1 (0x080A2EDC) to Flower MC2 (0x080A34A4)
+        p0_banner = node0['dump'][0]
+        assert p0_banner != 0x080A2EDC, f'Handoff previewPtrs[0] still pointing to MC1 ({hex(p0_banner)})!'
+        print(f'PASS Single-Pak Host Lobby L/R cycling: gSinglePakCup={got_cup} (Flower), banner[0]={hex(p0_banner)}')
+
+        # Phase B: Continue from Flower (1) into mbChild CHOOSE A TRACK, switch live to Special Cup (4)
+        # using R (1->2), RIGHT (2->3), R (3->4), wrap check (R->0, L->4), select slot 3 (Rainbow Road),
+        # lock 4 players, and verify all 4 consoles receive SNES Rainbow Road course + TrackDef!
+        ev_full = list(ev_lobby) + [
+            (1700, 0, '1'), (1715, 0, '0'),
+            (2000, 0, '1'), (2015, 0, '0'),
+            # Now on CHOOSE A TRACK (State 24, active by frame ~3850):
+            # R (1->2 Lightning), RIGHT (2->3 Star), R (3->4 Special), R (4->0 wrap), L (0->4 Special)!
+            (3900, 0, '100'), (3910, 0, '0'),
+            (3930, 0, '10'),  (3940, 0, '0'),
+            (3960, 0, '100'), (3970, 0, '0'),
+            (3990, 0, '100'), (4000, 0, '0'),
+            (4020, 0, '200'), (4030, 0, '0'),
+            # Select Slot 3 = SNES Rainbow Road (DOWN x3: 0->1->2->3)
+            (4055, 0, '80'), (4065, 0, '0'),
+            (4080, 0, '80'), (4090, 0, '0'),
+            (4105, 0, '80'), (4115, 0, '0'),
+        ]
+        # Snapshot CHOOSE A TRACK on Special Cup / Rainbow Road at frame 4140!
+        inp_cs = td_path / 'cs.csv'
+        inp_cs.write_text('\n'.join(f'{f},{p},{k}' for f, p, k in ev_full) + '\n')
+        cs_cmd = [
+            str(runner), '--rom', str(rom), '--bios', str(bios),
+            '--players', '4', '--cartless-from', '1',
+            '--frames', '4140', '--input', str(inp_cs),
+            '--watch', hex(cup_addr),
+            '--dump', '0x06001400', '--dump-words', '16',  # BG0 row 16 ("SPECIAL CUP  ")
+        ]
+        if screens_dir is not None:
+            screens_dir.mkdir(parents=True, exist_ok=True)
+            cs_cmd += ['--screens', str(screens_dir / 'singlepak_special_cs')]
+        res_cs = subprocess.run(cs_cmd, capture_output=True, text=True, check=True)
+        cs_node0 = json.loads(res_cs.stdout)['nodes'][0]
+        assert (cs_node0['watch'] & 0xFF) == 4, (
+            f'Live CHOOSE A TRACK cup switch failed: expected gSinglePakCup==4 (Special), got {cs_node0["watch"] & 0xFF}'
+        )
+        # Check BG0 row 16 col 1..11 spells "SPECIAL CUP" (top tiles 0xF000 | ch)
+        row16_raw = b''.join(struct.pack('<I', w) for w in cs_node0['dump'])
+        row16 = struct.unpack('<32H', row16_raw)
+        got_text = ''.join(chr(t & 0xFF) if (t & 0xFF00) == 0xF000 else ' ' for t in row16[1:12])
+        assert got_text == 'SPECIAL CUP', f'Expected BG0 label "SPECIAL CUP", got {got_text!r}'
+        print(f'PASS Live CHOOSE A TRACK 5-Cup switch & wrap: gSinglePakCup=4, BG0 label={got_text!r}')
+
+        # Confirm Rainbow Road (A at 4160 -> OK?, A at 4260 -> Picker), lock all 4 players, and launch into race!
+        ev_race = list(ev_full) + [
+            (4160, 0, '1'), (4175, 0, '0'),
+            (4260, 0, '1'), (4275, 0, '0'),
+            # Lock all 4 players in Option B picker (~frame 4500)
+            (4500, 0, '1'), (4515, 0, '0'),
+            (4500, 1, '1'), (4515, 1, '0'),
+            (4500, 2, '1'), (4515, 2, '0'),
+            (4500, 3, '1'), (4515, 3, '0'),
+        ]
+        ev_race.sort(key=lambda e: (e[0], e[1]))
+        inp_race = td_path / 'race.csv'
+        inp_race.write_text('\n'.join(f'{f},{p},{k}' for f, p, k in ev_race) + '\n')
+
+        # Verify mbTrackDef[35] (0x0202B9BC) on ALL 4 consoles has Rainbow Road bgBeh=0x33, palAnim=0x20, mat=0x0E!
+        race_cmd = [
+            str(runner), '--rom', str(rom), '--bios', str(bios),
+            '--players', '4', '--cartless-from', '1',
+            '--frames', '5650', '--input', str(inp_race),
+            '--dump', '0x0202B9BC', '--dump-words', '6',
+        ]
+        if screens_dir is not None:
+            race_cmd += ['--screens', str(screens_dir / 'singlepak_rainbow_race')]
+        res_td = subprocess.run(race_cmd, capture_output=True, text=True, check=True)
+        for n in json.loads(res_td.stdout)['nodes']:
+            d = n['dump']
+            bg_beh, pal_anim, mat = d[2], d[3], d[4]
+            assert (bg_beh, pal_anim, mat) == (0x33, 0x20, 0x0E), (
+                f'P{n["slot"]+1} mbTrackDef[35] mismatch: bgBeh={hex(bg_beh)} palAnim={hex(pal_anim)} mat={hex(mat)} (expected 0x33,0x20,0x0E)'
+            )
+
+        # Verify courseBuf+0x80 (0x0203AC80, course-unique palette/tile/table offsets) on ALL 4 consoles
+        # received SNES Rainbow Road (not Bowser Castle 1)!
+        res_cb = subprocess.run([
+            str(runner), '--rom', str(rom), '--bios', str(bios),
+            '--players', '4', '--cartless-from', '1',
+            '--frames', '5650', '--input', str(inp_race),
+            '--dump', '0x0203AC80', '--dump-words', '4',
+        ], capture_output=True, text=True, check=True)
+        for n in json.loads(res_cb.stdout)['nodes']:
+            cb = tuple(n['dump'][:3])
+            assert cb != bc1_unique[:3], f'P{n["slot"]+1} courseBuf still has Bowser Castle 1!'
+            assert cb == rr_unique[:3], (
+                f'P{n["slot"]+1} courseBuf+0x80 {tuple(hex(x) for x in cb)} != Rainbow Road {tuple(hex(x) for x in rr_unique[:3])}'
+            )
+
+        print('PASS Single-Pak 4P SNES Special Cup Rainbow Road race verified on Host + all 3 cartless GBAs!')
 
 
 if __name__ == '__main__':

@@ -1759,7 +1759,7 @@ sub_8034E0C: @ 0x08034E0C
 	ldr r1, _08034E1C @ =_080F1F7C
 	movs r0, #0
 	movs r2, #0
-	bl sub_8030224
+	bl script_spawnActor
 	pop {r0}
 	bx r0
 	.align 2, 0
@@ -2262,7 +2262,7 @@ _080351E6:
 	ldr r1, _08035250 @ =_080E8220
 	movs r0, #0
 	movs r2, #0
-	bl sub_8030224
+	bl script_spawnActor
 _08035208:
 	movs r0, #0xa3
 	lsls r0, r0, #3
@@ -2514,7 +2514,7 @@ _080353B0:
 	ldr r1, _08035414 @ =_080E8240
 	movs r0, #0
 	movs r2, #0
-	bl sub_8030224
+	bl script_spawnActor
 _080353F6:
 	adds r0, r4, #0
 	adds r4, #1
@@ -14621,6 +14621,17 @@ _0803B13C:
 	adds r0, r0, r1
 _0803B148:
 	asrs r4, r0, #0x10
+.ifdef MKSC_RING
+	adds r0, r5, #0
+	adds r1, r7, #0
+	adds r2, r6, #0
+	adds r3, r4, #0
+	bl ringGhostWorld_onBreakTile
+	b _0803B2A8
+	.align 2, 0
+_0803B168: .4byte 0x03002E20
+_0803B16C: .4byte 0x0000FFFF
+.else
 	adds r0, r5, #0
 	bl track_getRaceMaterial
 	lsls r0, r0, #0x18
@@ -14654,6 +14665,7 @@ _0803B17C:
 	.align 2, 0
 _0803B18C: .4byte 0x03002E20
 _0803B190: .4byte 0x00000C12
+.endif
 _0803B194:
 	ldr r0, _0803B1D0 @ =0x03002E20
 	adds r5, r0, #0
@@ -14672,6 +14684,19 @@ _0803B1A4:
 	adds r2, r2, r1
 _0803B1B0:
 	asrs r4, r2, #0x10
+.ifdef MKSC_RING
+	adds r0, r5, #0
+	adds r1, r7, #0
+	adds r2, r6, #0
+	adds r3, r4, #0
+	bl ringGhostWorld_onBreakTile
+	ldr r1, _0803B1D0 @ =0x03002E20
+	b _0803B1E4_ring
+	.align 2, 0
+_0803B1D0: .4byte 0x03002E20
+_0803B1D4: .4byte 0x0000FFFF
+_0803B1E4_ring:
+.else
 	adds r0, r5, #0
 	bl track_getRaceMaterial
 	lsls r0, r0, #0x18
@@ -14701,6 +14726,7 @@ _0803B1E4:
 	movs r0, #1
 	orrs r0, r2
 	strh r0, [r3]
+.endif
 	adds r0, r7, #0
 	adds r0, #0xbc
 	ldr r4, [r0]
@@ -15646,7 +15672,7 @@ _0803B8E8:
 	ldr r1, _0803B928 @ =_080EC790
 	movs r0, #0
 	movs r2, #0
-	bl sub_8030224
+	bl script_spawnActor
 _0803B90E:
 	adds r0, r4, #0
 	adds r0, #0xa4
@@ -17027,7 +17053,7 @@ sub_803C344: @ 0x0803C344
 	cmp r0, #0
 	beq _0803C36E
 	adds r0, r4, #0
-	bl sub_805BA58
+	bl battle_spawnDriverBalloons
 _0803C36E:
 	adds r0, r4, #0
 	adds r0, #0x4c
@@ -18782,24 +18808,24 @@ _0803D032:
 _0803D088:
 	adds r0, r7, #0
 	adds r1, r6, #0
-	bl sub_802F5F4
+	bl actor_isBehindOnScreen
 	cmp r0, #0
 	beq _0803D0F4
 	adds r0, r7, #0
 	adds r1, r6, #0
-	bl sub_802F61C
+	bl actor_absScreenDepthDiff
 	lsls r0, r0, #0x18
 	lsrs r0, r0, #0x18
 	cmp r0, #0x37
 	bgt _0803D108
 	adds r0, r7, #0
 	adds r1, r6, #0
-	bl sub_802F5F4
+	bl actor_isBehindOnScreen
 	cmp r0, #0
 	beq _0803D0D4
 	adds r0, r7, #0
 	adds r1, r6, #0
-	bl sub_802F608
+	bl actor_isRightOfOnScreen
 	cmp r0, #0
 	beq _0803D0D0
 	adds r0, r7, #0
@@ -18815,7 +18841,7 @@ _0803D0D0:
 _0803D0D4:
 	adds r0, r6, #0
 	adds r1, r7, #0
-	bl sub_802F608
+	bl actor_isRightOfOnScreen
 	cmp r0, #0
 	beq _0803D0EA
 	adds r0, r6, #0
@@ -18832,7 +18858,7 @@ _0803D0EC:
 _0803D0F4:
 	adds r0, r7, #0
 	adds r1, r6, #0
-	bl sub_802F61C
+	bl actor_absScreenDepthDiff
 	lsls r0, r0, #0x18
 	lsrs r0, r0, #0x18
 	cmp sl, r0
@@ -18854,12 +18880,12 @@ _0803D118:
 	beq _0803D16C
 	adds r0, r7, #0
 	mov r1, sb
-	bl sub_802F5F4
+	bl actor_isBehindOnScreen
 	cmp r0, #0
 	beq _0803D14E
 	adds r0, r7, #0
 	mov r1, sb
-	bl sub_802F608
+	bl actor_isRightOfOnScreen
 	cmp r0, #0
 	beq _0803D144
 	adds r0, r7, #0
@@ -18875,7 +18901,7 @@ _0803D144:
 _0803D14E:
 	mov r0, sb
 	adds r1, r7, #0
-	bl sub_802F608
+	bl actor_isRightOfOnScreen
 	cmp r0, #0
 	beq _0803D164
 	mov r0, sb
@@ -18932,12 +18958,12 @@ _0803D1AA:
 	bne _0803D1DA
 	adds r0, r5, #0
 	adds r1, r4, #0
-	bl sub_802F5F4
+	bl actor_isBehindOnScreen
 	cmp r0, #0
 	beq _0803D1DA
 	adds r0, r5, #0
 	adds r1, r4, #0
-	bl sub_802F61C
+	bl actor_absScreenDepthDiff
 	lsls r0, r0, #0x18
 	lsrs r0, r0, #0x18
 	cmp r7, r0
@@ -18954,7 +18980,7 @@ _0803D1E0:
 	beq _0803D208
 	adds r0, r5, #0
 	mov r1, r8
-	bl sub_802F608
+	bl actor_isRightOfOnScreen
 	cmp r0, #0
 	beq _0803D200
 	adds r0, r5, #0
@@ -19789,12 +19815,12 @@ sub_0803D86C: @ 0x0803D86C
 	push {r4, r5, lr}
 	adds r5, r0, #0
 	adds r4, r1, #0
-	bl sub_802F5F4
+	bl actor_isBehindOnScreen
 	cmp r0, #0
 	beq _0803D894
 	adds r0, r5, #0
 	adds r1, r4, #0
-	bl sub_802F608
+	bl actor_isRightOfOnScreen
 	cmp r0, #0
 	beq _0803D88A
 	adds r0, r5, #0
@@ -19807,7 +19833,7 @@ _0803D88A:
 _0803D894:
 	adds r0, r4, #0
 	adds r1, r5, #0
-	bl sub_802F608
+	bl actor_isRightOfOnScreen
 	cmp r0, #0
 	beq _0803D8AA
 	adds r0, r4, #0
@@ -22532,7 +22558,7 @@ _0803ECAA:
 	movs r0, #0
 	adds r1, r4, #0
 	movs r2, #0
-	bl sub_8030224
+	bl script_spawnActor
 	str r6, [r0, #0x54]
 	movs r0, #0
 	adds r1, r4, #0
@@ -22764,7 +22790,7 @@ _0803EE7E:
 	movs r0, #0
 	adds r1, r4, #0
 	movs r2, #0
-	bl sub_8030224
+	bl script_spawnActor
 	str r6, [r0, #0x54]
 	movs r0, #0
 	adds r1, r4, #0
@@ -22915,7 +22941,7 @@ _0803EFBE:
 	movs r0, #0
 _0803EFC2:
 	movs r2, #0
-	bl sub_8030224
+	bl script_spawnActor
 	str r7, [r0, #0x54]
 	b _0803F42C
 	.align 2, 0
@@ -22958,7 +22984,7 @@ _0803F014:
 	ldr r1, _0803F028 @ =_080EC934
 	movs r0, #0
 	movs r2, #0
-	bl sub_8030224
+	bl script_spawnActor
 	str r6, [r0, #0x54]
 	b _0803F42C
 	.align 2, 0
@@ -24248,7 +24274,7 @@ _0803FA18:
 _0803FA1A:
 	movs r0, #0
 	movs r2, #0
-	bl sub_8030224
+	bl script_spawnActor
 	str r4, [r0, #0x54]
 _0803FA24:
 	pop {r4, r5, r6, r7}
@@ -32476,7 +32502,7 @@ _080437D0: .4byte _080ECDE0
 sub_80437D4: @ 0x080437D4
 	push {r4, lr}
 	adds r4, r0, #0
-	bl sub_802F5C0
+	bl actor_init
 	movs r0, #0x80
 	lsls r0, r0, #8
 	movs r1, #0
@@ -40162,7 +40188,7 @@ sub_80472C4: @ 0x080472C4
 	push {r4, r5, lr}
 	adds r5, r0, #0
 	adds r4, r1, #0
-	bl sub_802F5C0
+	bl actor_init
 	movs r2, #0
 	movs r1, #0
 	strh r4, [r5, #0x10]
@@ -41911,7 +41937,7 @@ sub_8048054: @ 0x08048054
 	push {r4, r5, lr}
 	adds r5, r0, #0
 	adds r4, r1, #0
-	bl sub_802F5C0
+	bl actor_init
 	movs r2, #0
 	movs r1, #0
 	strh r4, [r5, #0x10]
@@ -42102,7 +42128,7 @@ sub_80481CC: @ 0x080481CC
 	push {r4, r5, lr}
 	adds r5, r0, #0
 	adds r4, r1, #0
-	bl sub_802F5C0
+	bl actor_init
 	movs r2, #0
 	movs r1, #0
 	strh r4, [r5, #0x10]
@@ -42423,7 +42449,7 @@ _080483FE:
 	ldr r0, _080484D0 @ =sub_8048520
 	ldr r1, _080484D4 @ =_080EDB14
 	movs r2, #0
-	bl sub_8030224
+	bl script_spawnActor
 	str r4, [r0, #0x54]
 _08048448:
 	adds r2, r4, #0
@@ -43458,6 +43484,9 @@ sub_8048C74: @ 0x08048C74
 	lsls r2, r2, #8
 	adds r0, r5, #0
 	bl frmheap_init
+.ifdef MKSC_RING
+	bl ringGhostWorld_reset
+.endif
 	ldr r0, _08048D18 @ =0x000007D7
 	adds r1, r4, r0
 	movs r6, #0
@@ -43599,6 +43628,10 @@ _08048DCA:
 	adds r0, r5, r2
 	str r1, [r0]
 	bl main_frameProc
+.ifdef MKSC_RING
+	adds r0, r5, #0
+	bl ringGhostWorld_seedRng
+.endif
 	adds r0, r5, #0
 	bl loadtrack_loadObjects
 	bl main_frameProc
@@ -43869,7 +43902,7 @@ _08048FCA:
 	adds r7, #0x18
 	adds r1, r4, #0
 	adds r1, #0x28
-	bl sub_8030800
+	bl ghostInput_initReader
 _08048FFC:
 	adds r6, #1
 	cmp r6, #1
@@ -43883,6 +43916,10 @@ _08048FFC:
 	lsls r0, r0, #6
 	strh r0, [r1]
 _08049012:
+.ifdef MKSC_RING
+	adds r0, r5, #0
+	bl ringGhostWorld_init
+.endif
 	ldr r3, _08049060 @ =0x00000BEE
 	adds r0, r5, r3
 	movs r1, #0
@@ -44501,13 +44538,13 @@ _080494C4:
 	movs r3, #0xbf
 	lsls r3, r3, #4
 	adds r0, r5, r3
-	bl sub_8030800
+	bl ghostInput_initReader
 	movs r1, #0xc2
 	lsls r1, r1, #4
 	adds r0, r5, r1
 	movs r1, #0
 	movs r2, #0
-	bl sub_80307E0
+	bl ghostInput_initWriter
 	b _0804953A
 	.align 2, 0
 _080494FC: .4byte 0x000007DA
@@ -44535,7 +44572,7 @@ _08049510:
 	adds r0, r5, r3
 	adds r1, #0x28
 	ldr r2, _0804959C @ =0x00000FD6
-	bl sub_80307E0
+	bl ghostInput_initWriter
 _0804953A:
 	movs r0, #0
 	bl sub_803E25C
@@ -45089,7 +45126,7 @@ _0804995C:
 	beq _0804997A
 	mov r0, sb
 _08049972:
-	bl sub_803080C
+	bl ghostInput_read
 	lsls r0, r0, #0x10
 	lsrs r7, r0, #0x10
 _0804997A:
@@ -45113,7 +45150,7 @@ _0804997A:
 	lsls r2, r2, #4
 	adds r0, r5, r2
 	adds r1, r7, #0
-	bl sub_8030774
+	bl ghostInput_write
 	cmp r0, #0
 	bne _080499B6
 	ldr r0, _080499DC @ =0x00000BEE
@@ -45133,14 +45170,26 @@ _080499B6:
 	blt _080499F4
 	cmp r1, #6
 	bgt _080499F4
+.ifdef MKSC_RING
+	ldr r0, .LringGhostCurDriver_499B6
+	strb r6, [r0]
+.endif
 	adds r0, r4, #0
 	adds r1, r5, #0
 	adds r2, r7, #0
 	bl sub_803C4C0
+.ifdef MKSC_RING
+	ldr r0, .LringGhostCurDriver_499B6
+	movs r1, #0
+	strb r1, [r0]
+.endif
 	b _080499F4
 	.align 2, 0
 _080499D8: .4byte 0x000007DA
 _080499DC: .4byte 0x00000BEE
+.ifdef MKSC_RING
+.LringGhostCurDriver_499B6: .4byte sGhostWorldCurDriver
+.endif
 _080499E0:
 	movs r2, #0xc6
 	lsls r2, r2, #4
@@ -45242,6 +45291,15 @@ _08049A98:
 	strb r6, [r0]
 	adds r0, r5, #0
 	bl sub_8053D9C
+.ifdef MKSC_RING
+	ldr r0, .LringGhostWorld_49A98
+	ldr r0, [r0]
+	cmp r0, #0
+	beq .LringSkipGhostStep_49A98
+	adds r0, r5, #0
+	bl ringGhostWorld_stepActors
+.LringSkipGhostStep_49A98:
+.endif
 	ldr r7, _08049B04 @ =0x00000724
 	adds r0, r5, r7
 	ldr r0, [r0]
@@ -45294,6 +45352,9 @@ _08049AFC: .4byte 0x00008402
 _08049B00: .4byte 0x00000C83
 _08049B04: .4byte 0x00000724
 _08049B08: .4byte 0x0000072C
+.ifdef MKSC_RING
+.LringGhostWorld_49A98: .4byte sGhostWorld
+.endif
 
 	thumb_func_start sub_8049B0C
 sub_8049B0C: @ 0x08049B0C
@@ -45351,9 +45412,9 @@ _08049B5C:
 	cmp r0, #0
 	beq _08049BC2
 	adds r0, r4, #0
-	bl sub_802F638
+	bl actor_projectToScreen
 	adds r0, r4, #0
-	bl sub_802F674
+	bl actor_isVisibleOnScreen
 	cmp r0, #0
 	beq _08049BC2
 	movs r1, #0x24
@@ -45431,9 +45492,9 @@ _08049BF6:
 	cmp r0, #0
 	beq _08049C78
 	adds r0, r4, #0
-	bl sub_802F638
+	bl actor_projectToScreen
 	adds r0, r4, #0
-	bl sub_802F674
+	bl actor_isVisibleOnScreen
 	cmp r0, #0
 	beq _08049C78
 	movs r2, #0x24
@@ -45513,9 +45574,9 @@ _08049C96:
 	cmp r0, #0
 	beq _08049CFA
 	adds r0, r4, #0
-	bl sub_802F638
+	bl actor_projectToScreen
 	adds r0, r4, #0
-	bl sub_802F674
+	bl actor_isVisibleOnScreen
 	cmp r0, #0
 	beq _08049CFA
 	movs r2, #0x24
@@ -45565,7 +45626,7 @@ _08049D0C:
 	cmp r0, #0
 	beq _08049D5A
 	adds r0, r4, #0
-	bl sub_802F674
+	bl actor_isVisibleOnScreen
 	cmp r0, #0
 	beq _08049D5A
 	ldr r5, [r4, #0x48]
@@ -45700,7 +45761,7 @@ _08049E16:
 	cmp r0, #0
 	beq _08049E30
 	adds r0, r6, #0
-	bl sub_802F638
+	bl actor_projectToScreen
 	movs r4, #0
 	str r4, [r5, #0x44]
 	b _08049EF8
@@ -45708,14 +45769,14 @@ _08049E16:
 _08049E2C: .4byte 0x00000157
 _08049E30:
 	adds r0, r6, #0
-	bl sub_802F638
+	bl actor_projectToScreen
 	adds r2, r4, #0
 	adds r0, r5, #0
 	ldr r1, [sp, #0x50]
 	bl sub_803CD50
 	str r0, [r5, #0x44]
 	adds r0, r6, #0
-	bl sub_802F674
+	bl actor_isVisibleOnScreen
 	cmp r0, #0
 	beq _08049EF8
 	adds r0, r5, #0
@@ -50784,7 +50845,7 @@ _0804C596:
 	beq _0804C5A4
 	movs r0, #0
 	movs r2, #0
-	bl sub_8030224
+	bl script_spawnActor
 _0804C5A4:
 	ldr r2, [sp, #8]
 	cmp r2, #4
@@ -57640,7 +57701,7 @@ sub_804FAE0: @ 0x0804FAE0
 	ldr r1, _0804FB48 @ =_080EFAC0
 	movs r0, #0
 	movs r2, #0
-	bl sub_8030224
+	bl script_spawnActor
 	movs r1, #0xfb
 	strh r1, [r0, #0x24]
 	str r0, [r6, #0x74]
@@ -57955,7 +58016,7 @@ sub_804FD6C: @ 0x0804FD6C
 	str r0, [r5, #0x70]
 	ldr r1, _0804FDE8 @ =_080EFBC8
 	movs r2, #0
-	bl sub_8030224
+	bl script_spawnActor
 	str r0, [r5, #0x74]
 	ldr r1, [r5, #0x54]
 	str r1, [r0, #0x54]
@@ -58062,7 +58123,7 @@ _0804FE4C:
 	ldr r1, _0804FE94 @ =_080EFB50
 	movs r0, #0
 	movs r2, #0
-	bl sub_8030224
+	bl script_spawnActor
 	ldr r2, [r5, #0x54]
 	str r2, [r0, #0x54]
 	movs r3, #0x20
@@ -60212,7 +60273,7 @@ _08050F8A:
 	movs r0, #0
 	ldr r1, _08050FE8 @ =_080EF898
 	movs r2, #0
-	bl sub_8030224
+	bl script_spawnActor
 	str r4, [r0, #0x54]
 	movs r3, #0xc0
 	lsls r3, r3, #1

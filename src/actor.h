@@ -29,3 +29,10 @@ typedef struct Actor
     struct Actor* next;
     struct Actor* prev;
 } Actor;
+
+void actor_init(Actor* actor);
+bool32 actor_isBehindOnScreen(const Actor* a, const Actor* b);
+bool32 actor_isRightOfOnScreen(const Actor* a, const Actor* b);
+u8 actor_absScreenDepthDiff(const Actor* a, const Actor* b);
+void actor_projectToScreen(Actor* actor);
+bool32 actor_isVisibleOnScreen(const Actor* actor);

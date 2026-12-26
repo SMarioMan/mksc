@@ -78,10 +78,10 @@ def main():
     press(ev_off, 0, 590, DOWN, 6)
     press(ev_off, 0, 610, DOWN, 6)
     press(ev_off, 0, 640, A, 6)       # Enter Options
-    for idx in range(14):
+    for idx in range(15):
         press(ev_off, 0, 720 + idx * 14, DOWN, 6)
-    press(ev_off, 0, 925, RIGHT, 6)   # Row 14 (TT QUICK RESET): ON -> OFF
-    press(ev_off, 0, 950, B, 6)       # Exit & save
+    press(ev_off, 0, 940, RIGHT, 6)   # Row 15 (TT QUICK RESET): ON -> OFF
+    press(ev_off, 0, 965, B, 6)       # Exit & save
     press(ev_off, 0, 1130, START, 8)
     press(ev_off, 0, 1210, START, 8)
     press(ev_off, 0, 1310, A, 8)      # Single Player

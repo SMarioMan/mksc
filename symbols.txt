@@ -47,3 +47,24 @@ gMaxLines = 64;
 gSelectedCharacters = 0x0300002C;
 
 gNativeGameInfo = 0x03000048;
+
+gHudMapBlinkTimer = 0x030023A0;
+gHudSlotCharacterCache = 0x030023A8;
+gHudHighlightTimer = 0x030023B0;
+gHudHighlightRow = 0x030023B4;
+gHudRankPaletteBuf = 0x030023B8;
+gHudPrevRank = 0x030023C0;
+gHudFinishFlashCycles = 0x030023C2;
+gHudTurnSignTable = 0x030023C4;
+gHudTurnSignActive = 0x030023C8;
+gHudTurnSignOffset = 0x030023CC;
+gHudTurnSignTimer = 0x030023D0;
+gHudRankFlashTimer = 0x0203EC4C;
+gHudFinishFlashTimer = 0x0203EC4E;
+gHudLastCheckpoint = 0x0203EC50;
+gHudTurnSignStartCp = 0x0203EC54;
+gHudTurnSignStartLap = 0x0203EC58;
+gHudTurnSignHidden = 0x0203EC5C;
+gHudTurnSignBlinkTimer = 0x0203EC60;
+gHudTurnSignBlinkCount = 0x0203EC64;
+gRaceTimer = 0x03005C80;

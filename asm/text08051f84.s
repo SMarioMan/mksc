@@ -1329,7 +1329,7 @@ sub_8052A4C: @ 0x08052A4C
 	str r1, [r0]
 	ldr r1, _08052AB0 @ =_080EFD6C
 	movs r0, #0
-	bl sub_8030224
+	bl script_spawnActor
 	ldr r2, [sp, #8]
 	cmp r2, #0
 	bne _08052ABC
@@ -1339,7 +1339,7 @@ sub_8052A4C: @ 0x08052A4C
 	ldr r1, _08052AB8 @ =_080EFDAC
 	movs r0, #0
 	movs r2, #0
-	bl sub_8030224
+	bl script_spawnActor
 	b _08052AC2
 	.align 2, 0
 _08052AA0: .4byte 0x03002E20
@@ -2150,7 +2150,7 @@ _08053100: .4byte 0x03002E20
 sub_8053104: @ 0x08053104
 	push {r4, lr}
 	adds r4, r0, #0
-	bl sub_802F5C0
+	bl actor_init
 	movs r0, #0x80
 	lsls r0, r0, #5
 	movs r2, #0
@@ -9970,12 +9970,14 @@ sub_8057228: @ 0x08057228
 	ldrsh r0, [r0, r1]
 	cmp r0, #0
 	bne _08057296
+.ifndef MKSC_RING
 	ldr r0, _08057274 @ =0x00000C12
 	adds r2, r2, r0
 	ldrh r1, [r2]
 	movs r0, #1
 	orrs r0, r1
 	strh r0, [r2]
+.endif
 	str r3, [r4, #0x6c]
 	adds r0, r3, #0
 	adds r0, #0x6a
@@ -11808,6 +11810,7 @@ sub_8058098: @ 0x08058098
 	ldrsh r0, [r0, r1]
 	cmp r0, #0
 	bne _080580E8
+.ifndef MKSC_RING
 	ldr r1, _080580D8 @ =0x03002E20
 	ldr r0, _080580DC @ =0x00000C12
 	adds r1, r1, r0
@@ -11815,6 +11818,7 @@ sub_8058098: @ 0x08058098
 	movs r0, #1
 	orrs r0, r2
 	strh r0, [r1]
+.endif
 	ldr r1, [r3, #0x60]
 	movs r0, #0xf0
 	ands r1, r0
@@ -13129,12 +13133,14 @@ sub_8058B4C: @ 0x08058B4C
 	ldrsh r0, [r0, r1]
 	cmp r0, #0
 	bne _08058B9A
+.ifndef MKSC_RING
 	ldr r0, _08058BA4 @ =0x00000C12
 	adds r2, r2, r0
 	ldrh r1, [r2]
 	movs r0, #1
 	orrs r0, r1
 	strh r0, [r2]
+.endif
 	movs r0, #0xe0
 	str r0, [r4, #0x60]
 	str r3, [r4, #0x68]
@@ -15786,12 +15792,14 @@ sub_8059FAC: @ 0x08059FAC
 	.align 2, 0
 _08059FE4: .4byte 0x03002E20
 _08059FE8:
+.ifndef MKSC_RING
 	ldr r0, _0805A014 @ =0x00000C12
 	adds r2, r2, r0
 	ldrh r1, [r2]
 	movs r0, #1
 	orrs r0, r1
 	strh r0, [r2]
+.endif
 	ldrh r1, [r4, #0x34]
 	ldr r0, _0805A018 @ =0x0000FFFE
 	ands r0, r1
@@ -16158,11 +16166,11 @@ sub_805A2D4: @ 0x0805A2D4
 	ldr r1, _0805A2F0 @ =_080F1B9C
 	movs r0, #0
 	movs r2, #0
-	bl sub_8030224
+	bl script_spawnActor
 	ldr r1, _0805A2F4 @ =_080F1C30
 	movs r0, #0
 	movs r2, #0
-	bl sub_8030224
+	bl script_spawnActor
 	pop {r0}
 	bx r0
 	.align 2, 0
@@ -16175,7 +16183,7 @@ sub_805A2F8: @ 0x0805A2F8
 	ldr r1, _0805A308 @ =_080F1CE0
 	movs r0, #0
 	movs r2, #0
-	bl sub_8030224
+	bl script_spawnActor
 	pop {r0}
 	bx r0
 	.align 2, 0
@@ -16187,7 +16195,7 @@ sub_805A30C: @ 0x0805A30C
 	ldr r1, _0805A31C @ =_080F1E34
 	movs r0, #0
 	movs r2, #0
-	bl sub_8030224
+	bl script_spawnActor
 	pop {r0}
 	bx r0
 	.align 2, 0
@@ -16588,7 +16596,7 @@ _0805A668:
 	ldr r1, _0805A67C @ =_080F2A28
 _0805A66C:
 	movs r2, #0
-	bl sub_8030224
+	bl script_spawnActor
 	str r4, [r0, #0x54]
 	b _0805A682
 	.align 2, 0
@@ -16679,7 +16687,7 @@ _0805A704:
 	beq _0805A73A
 	ldr r0, _0805A730 @ =sub_805A7EC
 	ldr r1, _0805A734 @ =_080F2A70
-	bl sub_8030224
+	bl script_spawnActor
 	adds r2, r0, #0
 	cmp r2, #0
 	beq _0805A74C
@@ -19266,474 +19274,7 @@ _0805BA50:
 	bx r0
 	.align 2, 0
 
-	thumb_func_start sub_805BA58
-sub_805BA58: @ 0x0805BA58
-	push {r4, r5, r6, r7, lr}
-	sub sp, #0xc
-	adds r5, r0, #0
-	movs r4, #0
-	ldr r7, _0805BA94 @ =0x03002E20
-	movs r6, #0
-_0805BA64:
-	movs r1, #0xea
-	lsls r1, r1, #3
-	adds r0, r7, r1
-	bl sub_805B4D8
-	lsls r2, r4, #2
-	mov r3, sp
-	adds r1, r3, r2
-	str r0, [r1]
-	str r5, [r0, #0x28]
-	ldr r0, [r1]
-	adds r1, r4, #1
-	adds r0, #0x2e
-	strb r1, [r0]
-	adds r3, r1, #0
-	cmp r4, #1
-	beq _0805BA98
-	cmp r4, #1
-	bgt _0805BA9E
-	cmp r4, #0
-	bne _0805BA9E
-	ldr r1, [sp]
-	movs r0, #0x20
-	b _0805BAA6
-	.align 2, 0
-_0805BA94: .4byte 0x03002E20
-_0805BA98:
-	ldr r0, [sp, #4]
-	strh r6, [r0, #0x2c]
-	b _0805BAA8
-_0805BA9E:
-	mov r1, sp
-	adds r0, r1, r2
-	ldr r1, [r0]
-	movs r0, #0x40
-_0805BAA6:
-	strh r0, [r1, #0x2c]
-_0805BAA8:
-	mov r1, sp
-	adds r0, r1, r2
-	ldr r1, [r0]
-	ldr r0, _0805BAC8 @ =sub_805BAD0
-	str r0, [r1]
-	ldr r0, _0805BACC @ =_0807B534
-	.ifdef MKSC_RING
-	push {r1, r2, r3}
-	adds r0, r5, #0
-	bl ring_balloonCell
-	pop {r1, r2, r3}
-	.endif
-	str r0, [r1, #4]
-	adds r4, r3, #0
-	cmp r4, #2
-	ble _0805BA64
-	ldr r0, [sp]
-	add sp, #0xc
-	pop {r4, r5, r6, r7}
-	pop {r1}
-	bx r1
-	.align 2, 0
-_0805BAC8: .4byte sub_805BAD0
-_0805BACC: .4byte _0807B534
-
-	thumb_func_start sub_805BAD0
-sub_805BAD0: @ 0x0805BAD0
-	push {r4, r5, r6, r7, lr}
-	mov r7, sl
-	mov r6, sb
-	mov r5, r8
-	push {r5, r6, r7}
-	sub sp, #4
-	adds r6, r0, #0
-	ldr r2, _0805BB10 @ =0x03002E20
-	ldr r1, _0805BB14 @ =0x00000848
-	adds r0, r2, r1
-	ldr r3, [r6, #0x28]
-	mov r8, r3
-	ldr r1, _0805BB18 @ =0x0000017D
-	add r1, r8
-	ldrb r1, [r1]
-	str r1, [sp]
-	.ifdef MKSC_RING
-	@ Hidden owners cannot draw balloons. Keep animation and elimination work,
-	@ but postpone their cell lookup, trigonometry and projection until visible.
-	mov r3, r8
-	movs r1, #0xc9
-	lsls r1, r1, #1
-	ldrb r1, [r3, r1]
-	movs r2, #0x10
-	tst r1, r2
-	bne .Lring_balloon_visible
-	ldrh r1, [r6, #0x2c]
-	adds r1, #2
-	strh r1, [r6, #0x2c]
-	adds r1, r6, #0
-	adds r1, #0x2e
-	mov sl, r1
-	ldrb r1, [r6, #0x10]
-	movs r0, #0xfe
-	ands r0, r1
-	b _0805BD06
-.Lring_balloon_visible:
-	@ Driver IDs are assigned after balloon creation; resolve once per balloon.
-	ldr r1, [r6, #4]
-	ldr r2, .Lring_stock_balloon_cell
-	cmp r1, r2
-	bne .Lring_balloon_cell_ok
-	push {r0}
-	mov r0, r8
-	bl ring_balloonCell
-	str r0, [r6, #4]
-	pop {r0}
-.Lring_balloon_cell_ok:
-	.endif
-	movs r3, #0x14
-	ldrsh r1, [r0, r3]
-	mov r0, r8
-	adds r0, #0x56
-	ldrh r0, [r0]
-	subs r4, r1, r0
-	adds r0, r6, #0
-	adds r0, #0x2e
-	ldrb r0, [r0]
-	cmp r0, #2
-	bne _0805BB1C
-	movs r0, #0xc0
-	lsls r0, r0, #5
-	adds r4, r4, r0
-	b _0805BB28
-	.align 2, 0
-_0805BB10: .4byte 0x03002E20
-_0805BB14: .4byte 0x00000848
-_0805BB18: .4byte 0x0000017D
-	.ifdef MKSC_RING
-.Lring_stock_balloon_cell: .4byte _0807B534
-	.endif
-_0805BB1C:
-	cmp r0, #2
-	bgt _0805BB24
-	cmp r0, #1
-	beq _0805BB28
-_0805BB24:
-	ldr r1, _0805BBFC @ =0xFFFFE800
-	adds r4, r4, r1
-_0805BB28:
-	ldr r2, _0805BC00 @ =0x0000FFFF
-	mov sb, r2
-	ands r4, r2
-	ldr r3, _0805BC04 @ =gSinTable
-	lsls r0, r4, #0x10
-	asrs r0, r0, #0x10
-	cmp r0, #0
-	bge _0805BB3A
-	adds r0, #0x3f
-_0805BB3A:
-	asrs r0, r0, #6
-	ldr r1, _0805BC08 @ =0x000003FF
-	adds r2, r1, #0
-	ands r0, r2
-	lsls r0, r0, #2
-	adds r0, r0, r3
-	ldr r1, [r0]
-	lsls r0, r1, #1
-	adds r0, r0, r1
-	lsls r7, r0, #3
-	movs r1, #0x2c
-	ldrsh r0, [r6, r1]
-	lsls r0, r0, #0x18
-	asrs r0, r0, #0x10
-	cmp r0, #0
-	bge _0805BB5C
-	adds r0, #0x3f
-_0805BB5C:
-	asrs r0, r0, #6
-	ands r0, r2
-	lsls r0, r0, #2
-	adds r0, r0, r3
-	ldr r1, [r0]
-	lsls r0, r1, #1
-	adds r0, r0, r1
-	lsls r5, r0, #1
-	ldrh r0, [r6, #0x2c]
-	adds r0, #2
-	strh r0, [r6, #0x2c]
-	adds r0, r6, #0
-	adds r0, #0x2e
-	ldrb r1, [r0]
-	mov sl, r0
-	cmp r1, #1
-	bne _0805BB82
-	ldr r2, _0805BC0C @ =0xFFFA0000
-	adds r5, r5, r2
-_0805BB82:
-	mov r3, r8
-	movs r0, #0x24
-	ldrsh r1, [r3, r0]
-	.ifdef MKSC_RING
-	subs r2, r1, #2
-	ldr r0, .Lring_recip_max
-	cmp r2, r0
-	bhi .Lring_bscale_slow
-	ldr r0, .Lring_recip_tbl
-	lsls r2, r2, #1
-	ldrh r0, [r0, r2]
-	b .Lring_bscale_done
-.Lring_bscale_slow:
-	movs r0, #0x80
-	lsls r0, r0, #9
-	bl ring_balloonScaleDiv
-.Lring_bscale_done:
-	.else
-	movs r0, #0x80
-	lsls r0, r0, #9
-	bl __divsi3
-	.endif
-	adds r1, r0, #0
-	adds r0, r7, #0
-	muls r0, r1, r0
-	cmp r0, #0
-	bge _0805BB9E
-	ldr r2, _0805BC10 @ =0x00FFFFFF
-	adds r0, r0, r2
-_0805BB9E:
-	asrs r7, r0, #0x18
-	adds r0, r5, #0
-	muls r0, r1, r0
-	cmp r0, #0
-	bge _0805BBAC
-	ldr r3, _0805BC10 @ =0x00FFFFFF
-	adds r0, r0, r3
-_0805BBAC:
-	asrs r5, r0, #0x18
-	mov r1, r8
-	movs r2, #0x20
-	ldrsh r0, [r1, r2]
-	adds r0, r0, r7
-	strh r0, [r6, #0x14]
-	movs r3, #0x22
-	ldrsh r0, [r1, r3]
-	adds r0, r0, r5
-	strh r0, [r6, #0x16]
-	movs r2, #0x24
-	ldrsh r0, [r1, r2]
-	str r0, [r6, #0x1c]
-	movs r3, #0x24
-	ldrsh r0, [r1, r3]
-	str r0, [r6, #0x20]
-	.ifdef MKSC_RING
-	@ Exact native depth bands, folded into a 16-step triangle wave.
-	adds r0, r4, #0
-	movs r1, #0x80
-	lsls r1, r1, #4
-	adds r0, r0, r1
-	lsrs r0, r0, #12
-	movs r1, #15
-	ands r0, r1
-	cmp r0, #8
-	bhi .Lring_balloon_depth_far
-	subs r0, #4
-	b _0805BCBE
-.Lring_balloon_depth_far:
-	movs r1, #12
-	subs r0, r1, r0
-	b _0805BCBE
-	.align 2, 0
-_0805BBFC: .4byte 0xFFFFE800
-_0805BC00: .4byte 0x0000FFFF
-_0805BC04: .4byte gSinTable
-_0805BC08: .4byte 0x000003FF
-_0805BC0C: .4byte 0xFFFA0000
-_0805BC10: .4byte 0x00FFFFFF
-.Lring_recip_max: .4byte 4094
-.Lring_recip_tbl: .4byte ring_sSpriteReciprocal
-	.else
-	ldr r0, _0805BC14 @ =0x000087FF
-	cmp r4, r0
-	bgt _0805BC40
-	movs r0, #0xf0
-	lsls r0, r0, #7
-	cmp r4, r0
-	bge _0805BCB8
-	ldr r0, _0805BC18 @ =0x000037FF
-	cmp r4, r0
-	bgt _0805BC20
-	movs r0, #0xa0
-	lsls r0, r0, #6
-	cmp r4, r0
-	bge _0805BCA4
-	ldr r0, _0805BC1C @ =0x000017FF
-	cmp r4, r0
-	bgt _0805BC9C
-	movs r0, #0x80
-	lsls r0, r0, #4
-	cmp r4, r0
-	bge _0805BC94
-	cmp r4, #0
-	blt _0805BCBC
-	b _0805BC86
-	.align 2, 0
-_0805BBFC: .4byte 0xFFFFE800
-_0805BC00: .4byte 0x0000FFFF
-_0805BC04: .4byte gSinTable
-_0805BC08: .4byte 0x000003FF
-_0805BC0C: .4byte 0xFFFA0000
-_0805BC10: .4byte 0x00FFFFFF
-_0805BC14: .4byte 0x000087FF
-_0805BC18: .4byte 0x000037FF
-_0805BC1C: .4byte 0x000017FF
-_0805BC20:
-	ldr r0, _0805BC30 @ =0x000057FF
-	cmp r4, r0
-	bgt _0805BC34
-	movs r0, #0x90
-	lsls r0, r0, #7
-	cmp r4, r0
-	bge _0805BCAC
-	b _0805BCBC
-	.align 2, 0
-_0805BC30: .4byte 0x000057FF
-_0805BC34:
-	ldr r0, _0805BC3C @ =0x000067FF
-	cmp r4, r0
-	ble _0805BCB0
-	b _0805BCB4
-	.align 2, 0
-_0805BC3C: .4byte 0x000067FF
-_0805BC40:
-	ldr r0, _0805BC60 @ =0x0000C7FF
-	cmp r4, r0
-	bgt _0805BC68
-	movs r0, #0xb8
-	lsls r0, r0, #8
-	cmp r4, r0
-	bge _0805BCBC
-	ldr r0, _0805BC64 @ =0x0000A7FF
-	cmp r4, r0
-	bgt _0805BCAC
-	movs r0, #0x98
-	lsls r0, r0, #8
-	cmp r4, r0
-	bge _0805BCB0
-	b _0805BCB4
-	.align 2, 0
-_0805BC60: .4byte 0x0000C7FF
-_0805BC64: .4byte 0x0000A7FF
-_0805BC68:
-	ldr r0, _0805BC78 @ =0x0000E7FF
-	cmp r4, r0
-	bgt _0805BC7C
-	movs r0, #0xd8
-	lsls r0, r0, #8
-	cmp r4, r0
-	bge _0805BC9C
-	b _0805BCA4
-	.align 2, 0
-_0805BC78: .4byte 0x0000E7FF
-_0805BC7C:
-	ldr r0, _0805BC8C @ =0x0000F7FF
-	cmp r4, r0
-	ble _0805BC94
-	cmp r4, sb
-	bgt _0805BCBC
-_0805BC86:
-	ldr r0, _0805BC90 @ =0x0000FFFC
-	b _0805BCBE
-	.align 2, 0
-_0805BC8C: .4byte 0x0000F7FF
-_0805BC90: .4byte 0x0000FFFC
-_0805BC94:
-	ldr r0, _0805BC98 @ =0x0000FFFD
-	b _0805BCBE
-	.align 2, 0
-_0805BC98: .4byte 0x0000FFFD
-_0805BC9C:
-	ldr r0, _0805BCA0 @ =0x0000FFFE
-	b _0805BCBE
-	.align 2, 0
-_0805BCA0: .4byte 0x0000FFFE
-_0805BCA4:
-	ldr r0, _0805BCA8 @ =0x0000FFFF
-	b _0805BCBE
-	.align 2, 0
-_0805BCA8: .4byte 0x0000FFFF
-_0805BCAC:
-	movs r0, #1
-	b _0805BCBE
-_0805BCB0:
-	movs r0, #2
-	b _0805BCBE
-_0805BCB4:
-	movs r0, #3
-	b _0805BCBE
-_0805BCB8:
-	movs r0, #4
-	b _0805BCBE
-_0805BCBC:
-	movs r0, #0
-	.endif
-_0805BCBE:
-	mov r2, r8
-	movs r3, #0x24
-	ldrsh r1, [r2, r3]
-	lsls r0, r0, #0x10
-	asrs r0, r0, #0x10
-	adds r0, r0, r1
-	strh r0, [r6, #0x24]
-	movs r0, #0xc9
-	lsls r0, r0, #1
-	add r0, r8
-	ldrb r1, [r0]
-	movs r0, #0x10
-	ands r0, r1
-	cmp r0, #0
-	beq _0805BD00
-	movs r0, #0x14
-	ldrsh r1, [r6, r0]
-	movs r0, #0x10
-	rsbs r0, r0, #0
-	cmp r1, r0
-	blt _0805BD00
-	movs r0, #0x80
-	lsls r0, r0, #1
-	cmp r1, r0
-	bgt _0805BD00
-	movs r1, #0x16
-	ldrsh r0, [r6, r1]
-	cmp r0, #0xb0
-	bgt _0805BD00
-	ldrb r1, [r6, #0x10]
-	movs r0, #1
-	orrs r0, r1
-	b _0805BD06
-_0805BD00:
-	ldrb r1, [r6, #0x10]
-	movs r0, #0xfe
-	ands r0, r1
-_0805BD06:
-	strb r0, [r6, #0x10]
-	ldr r3, [sp]
-	mov r2, sl
-	ldrb r2, [r2]
-	cmp r3, r2
-	bge _0805BD20
-	ldr r3, _0805BD30 @ =0x03002E20
-	movs r1, #0xea
-	lsls r1, r1, #3
-	adds r0, r3, r1
-	adds r1, r6, #0
-	bl sub_805B520
-_0805BD20:
-	add sp, #4
-	pop {r3, r4, r5}
-	mov r8, r3
-	mov sb, r4
-	mov sl, r5
-	pop {r4, r5, r6, r7}
-	pop {r0}
-	bx r0
-	.align 2, 0
-_0805BD30: .4byte 0x03002E20
+	.section .text.battleBalloonsTail, "ax"
 
 	thumb_func_start sub_805BD34
 sub_805BD34: @ 0x0805BD34
@@ -20935,6 +20476,14 @@ sub_805C680: @ 0x0805C680
 	lsls r1, r1, #0x18
 	movs r2, #0xff
 	lsrs r1, r1, #0x18
+.ifdef MKSC_RING
+	push {r1}
+	bl ringGhost_hookReadHeader
+	pop {r1}
+	cmp r0, #0
+	bge _0805C6F6
+	movs r2, #0xff
+.endif
 	movs r3, #0
 	cmp r1, #9
 	bhi _0805C69A
@@ -21995,9 +21544,8 @@ sub_0805CEDC: @ 0x0805CEDC
 	bl ringGhost_hookPickSaveSlot
 	cmp r0, #0
 	blt _ringGhostPickFallback
-	pop {r4, r5, r6}
-	pop {r1}
-	bx r1
+	adds r2, r0, #0
+	b _0805CF32
 _ringGhostPickFallback:
 .endif
 	ldr r0, _0805CF10 @ =0x02020400
@@ -22185,13 +21733,15 @@ _0805D036:
 	beq _0805D056
 _0805D03C:
 	ldr r6, _0805D0C0 @ =0x02020400
+.ifdef MKSC_RING
+	mov r0, r8
+	adds r1, r6, #0
+	bl ringGhost_hookLoadBySlot
+.else
 	mov r4, r8
 	adds r4, #0x20
 	adds r0, r4, #0
 	adds r1, r6, #0
-.ifdef MKSC_RING
-	bl ringGhost_hookLoadSlot
-.else
 	bl sub_805EF10
 	cmp r0, #0
 	bne _0805D056
@@ -22413,6 +21963,10 @@ _0805D1E4:
 	cmp r0, sl
 	ble _0805D20C
 	lsrs r0, r1, #0x18
+.ifdef MKSC_RING
+	cmp r0, #0x20
+	bhs _0805D20C
+.endif
 	bl track_getTrackIndex
 	lsls r0, r0, #0x18
 	lsrs r0, r0, #0x18
@@ -22462,6 +22016,10 @@ _0805D242:
 	cmp r0, sl
 	ble _0805D26A
 	lsrs r0, r1, #0x18
+.ifdef MKSC_RING
+	cmp r0, #0x20
+	bhs _0805D26A
+.endif
 	bl track_getTrackIndex
 	lsls r0, r0, #0x18
 	lsrs r0, r0, #0x18
@@ -22506,7 +22064,12 @@ _0805D27C:
 _0805D298:
 	adds r6, #1
 	cmp r6, #0xc
+.ifdef MKSC_RING
+	bgt _0805D29E
+	b _0805D1A2
+.else
 	ble _0805D1A2
+.endif
 _0805D29E:
 	movs r1, #0xbf
 	lsls r1, r1, #4
@@ -23622,6 +23185,12 @@ _0805DAFE:
 sub_0805DB04: @ 0x0805DB04
 	push {r4, r5, lr}
 	adds r5, r1, #0
+.ifdef MKSC_RING
+	lsls r0, r0, #0x18
+	lsrs r0, r0, #0x18
+	adds r1, r5, #0
+	bl ringGhost_hookLoadBySlot
+.else
 	lsls r0, r0, #0x18
 	lsrs r0, r0, #8
 	movs r1, #0x80
@@ -23636,6 +23205,7 @@ sub_0805DB04: @ 0x0805DB04
 	adds r0, r4, #0
 	adds r1, r5, #0
 	bl sub_805EF88
+.endif
 _0805DB28:
 	pop {r4, r5}
 	pop {r1}
@@ -23649,6 +23219,11 @@ sub_805DB30: @ 0x0805DB30
 	lsls r1, r1, #0xc
 	ldr r2, _0805DB60 @ =0x02020400
 	adds r5, r1, r2
+.ifdef MKSC_RING
+	lsrs r0, r0, #0x18
+	adds r1, r5, #0
+	bl ringGhost_hookLoadBySlot
+.else
 	lsrs r0, r0, #8
 	movs r1, #0x80
 	lsls r1, r1, #0xe
@@ -23662,6 +23237,7 @@ sub_805DB30: @ 0x0805DB30
 	adds r0, r4, #0
 	adds r1, r5, #0
 	bl sub_805EF88
+.endif
 _0805DB58:
 	pop {r4, r5}
 	pop {r1}
@@ -23673,6 +23249,19 @@ _0805DB60: .4byte 0x02020400
 sub_805DB64: @ 0x0805DB64
 	lsls r0, r0, #0x18
 	lsrs r2, r0, #0x18
+.ifdef MKSC_RING
+	cmp r2, #0x20
+	blt 1f
+	cmp r2, #0x48
+	bge 1f
+	subs r2, #0x20
+	cmp r2, #20
+	blt 2f
+	subs r2, #20
+2:
+	lsrs r2, r2, #1
+1:
+.endif
 	ldr r0, _0805DB84 @ =0x02020400
 	ldrh r0, [r0, #0xa]
 	cmp r0, #0
@@ -23817,6 +23406,11 @@ _0805DC58:
 	thumb_func_start sub_805DC60
 sub_805DC60: @ 0x0805DC60
 	push {r4, r5, r6, lr}
+.ifdef MKSC_RING
+	bl ringGhost_hookFindFreeSlot
+	adds r1, r0, #1
+	bge _0805DC8E
+.endif
 	movs r5, #0
 	ldr r6, _0805DC80 @ =0x02032B30
 _0805DC66:

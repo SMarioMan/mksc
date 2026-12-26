@@ -21,6 +21,7 @@ PROFILES = {
         "battle_cpu_fill": "none",
         "music": "normal",
         "link_scoring": "modern",
+        "auto_drive": "off",
         "audio_quality": "enhanced",
         "stereo": "on",
         "sunset_art": "jp",
@@ -40,6 +41,7 @@ PROFILES = {
         "battle_cpu_fill": "none",
         "music": "normal",
         "link_scoring": "modern",
+        "auto_drive": "off",
         "audio_quality": "enhanced",
         "stereo": "on",
         "sunset_art": "jp",
@@ -59,6 +61,7 @@ PROFILES = {
 BATTLE_CPU_MAP = {"none": 0, "4": 1, "8": 2}
 COLOR_PROFILE_MAP = {"auto": 0, "gba": 1, "ds": 2, "gbp": 3}
 SPRITE_DETAIL_MAP = {"auto": 0, "forced": 1, "off": 2}
+AUTO_DRIVE_MAP = {"off": 0, "all": 1, "peers": 2}
 
 
 def main():
@@ -93,6 +96,8 @@ def main():
     music.add_argument("--shared-music", dest="music", action="store_const", const="shared")
     p.add_argument("--link-scoring", choices=("modern", "original"), default=None,
                    help="Default VS/Battle Link Scoring mode on a fresh save")
+    p.add_argument("--auto-drive", choices=("off", "all", "peers"), default=None,
+                   help="Default Auto-Drive endurance test mode on a fresh save")
     p.add_argument("--audio-quality", choices=("enhanced", "original"), default=None,
                    help="Default Audio Quality on a fresh save")
     p.add_argument("--stereo", choices=("on", "off"), default=None,
@@ -119,6 +124,8 @@ def main():
                    help="Default Spectator Audio (Console 9+) on a fresh save")
     p.add_argument("--sprite-detail", choices=("auto", "off", "forced"), default=None,
                    help="Default Sprite Detail (LOD) setting on a fresh save")
+    p.add_argument("--ring-singlepak-boot", action="store_true", default=False,
+                   help="Include experimental Ring Link auto-multiboot bootloader (default: off)")
 
     a = p.parse_args()
     if a.music_restoration_ips:
@@ -160,6 +167,7 @@ def main():
         f"-DMKSC_RING_DEFAULT_BATTLE_CPU_FILL={BATTLE_CPU_MAP[cfg['battle_cpu_fill']]}",
         f"-DMKSC_RING_DEFAULT_SHARED_AUDIO={1 if cfg['music'] == 'shared' else 0}",
         f"-DMKSC_RING_DEFAULT_MODERN_SCORING={1 if cfg['link_scoring'] == 'modern' else 0}",
+        f"-DMKSC_RING_DEFAULT_AUTO_DRIVE={AUTO_DRIVE_MAP[cfg['auto_drive']]}",
         f"-DMKSC_RING_DEFAULT_RESTORED_AUDIO={1 if cfg['audio_quality'] == 'enhanced' else 0}",
         f"-DMKSC_RING_DEFAULT_STEREO={1 if cfg['stereo'] == 'on' else 0}",
         f"-DMKSC_RING_DEFAULT_JP_SUNSET={1 if cfg['sunset_art'] == 'jp' else 0}",
@@ -225,6 +233,12 @@ def main():
         '        src/ringMirror.o(COMMON);\n'
         '        src/ringSinglePak.o(.bss);\n'
         '        src/ringSinglePak.o(COMMON);\n'
+        '        src/ringAutoDrive.o(.bss);\n'
+        '        src/ringAutoDrive.o(COMMON);\n'
+        '        src/ringGhostArchive.o(.bss);\n'
+        '        src/ringGhostArchive.o(COMMON);\n'
+        '        src/ringGhostWorld.o(.bss);\n'
+        '        src/ringGhostWorld.o(COMMON);\n'
         '        ASSERT(. <= 0x40000, "Audio counters exceed external RAM");'
     )
     # irq_init() copies a fixed 512 bytes from intr_main (220 bytes) into
@@ -266,8 +280,12 @@ def main():
         '        src/ringTimeTrial.o(.rodata*);\n'
         '        src/ringBattleAi.o(.text);\n'
         '        src/ringBattleAi.o(.rodata*);\n'
+        '        src/ringAutoDrive.o(.text);\n'
+        '        src/ringAutoDrive.o(.rodata*);\n'
         '        src/ringGhostArchive.o(.text);\n'
         '        src/ringGhostArchive.o(.rodata*);\n'
+        '        src/ringGhostWorld.o(.text);\n'
+        '        src/ringGhostWorld.o(.rodata*);\n'
         '        src/ringMirror.o(.text);\n'
         '        src/ringMirror.o(.rodata*);\n'
         '        src/ringSinglePak.o(.text);\n'
@@ -291,6 +309,10 @@ def main():
         '        src/actorList.O3.o(.rodata*);\n'
         '        src/frameHeap.o(.rodata*);\n'
         '        src/camera.o(.rodata*);\n'
+        '        src/actor.o(.rodata*);\n'
+        '        src/ghostInput.o(.rodata*);\n'
+        '        src/scriptActor.o(.rodata*);\n'
+        '        src/battleBalloons.o(.rodata*);\n'
         '        asm/ringBattleData.o(.rodata);\n'
         '        asm/ringBootloaderData.o(.rodata);\n'
         '        asm/ringRestoredAudio.o(.rodata);'
@@ -346,6 +368,13 @@ def main():
         (out / 'src/ringLink.o').unlink(missing_ok=True)
         hash_stamp.write_text(build_hash)
 
+    sp_boot = '1' if a.ring_singlepak_boot else '0'
+    sp_boot_stamp = out / 'ring-singlepak-boot.txt'
+    if not sp_boot_stamp.exists() or sp_boot_stamp.read_text().strip() != sp_boot:
+        for rel in ('src/ringLink.o', 'src/ringSinglePak.o', 'asm/ringBootloaderData.o'):
+            (out / rel).unlink(missing_ok=True)
+        sp_boot_stamp.write_text(sp_boot)
+
     sunset_make = 'japanese' if cfg['sunset_art'] == 'jp' else 'original'
     subprocess.run([
         'make', 'RING=1',
@@ -358,6 +387,7 @@ def main():
         f'RING_SUNSET_ART={sunset_make}',
         'RING_JP_BC2=1',
         f'RING_UNLOCK_ALL={1 if cfg["unlock_all"] else 0}',
+        f'RING_SINGLEPAK_BOOT={sp_boot}',
         f'RING_DEFAULTS={defaults_str}',
         f'-j{a.jobs}',
         'mksc-ring.gba', 'mksc-ring.sym',
