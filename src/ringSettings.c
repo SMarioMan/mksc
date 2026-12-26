@@ -10,7 +10,6 @@
 extern const u8 courseData_bin[];
 extern const u8 _08091718[];
 extern const u8 ring_sunsetJapaneseCover[];
-extern void sub_805DA68(void);
 extern int sub_805C9A4(void);
 extern void m4aSoundMode(u32 mode);
 extern void stopAllSongs(void);
@@ -142,7 +141,7 @@ u8 gRingMinimapColors;
 static inline RingSettings* settingsPtr(void)
 {
     if (!sCachedSettings)
-        sCachedSettings = (RingSettings*)((u8*)save_getSavePointer_805D9B0() + RING_SETTINGS_SAVE_OFFSET);
+        sCachedSettings = (RingSettings*)((u8*)save_getSavePointer() + RING_SETTINGS_SAVE_OFFSET);
     return sCachedSettings;
 }
 
@@ -226,7 +225,7 @@ void ringSettings_ensureInit(void)
 void ringSettings_save(void)
 {
     ringSettings_ensureInit();
-    sub_805DA68();
+    save_markMainDirty();
     sub_805C9A4();
 }
 

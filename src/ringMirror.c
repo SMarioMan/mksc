@@ -47,7 +47,7 @@ u8 gRingMirrorUnlockedRemote;
 
 static RingMirrorSave* ringMirror_savePtr(void)
 {
-    u8* base = (u8*)save_getSavePointer_805D9B0();
+    u8* base = (u8*)save_getSavePointer();
     return (RingMirrorSave*)(base + RING_MIRROR_SAVE_OFFSET);
 }
 
@@ -77,11 +77,11 @@ bool32 ringMirror_isUnlocked(void)
         return TRUE;
     if (gRingMirrorUnlockedRemote)
         return TRUE;
-    save = save_getSavePointer_805D9B0();
+    save = save_getSavePointer();
     for (cup = 0; cup < 5; cup++)
     {
         /* 0 == Gold trophy; 0xFF == uncompleted, 1/2 == Silver/Bronze. */
-        if ((u8)save->field28[cup][2] != 0)
+        if ((u8)save->cupTrophies1P[cup][2] != 0)
             return FALSE;
     }
     return TRUE;

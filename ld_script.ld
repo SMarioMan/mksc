@@ -110,6 +110,7 @@ SECTIONS
         asm/text08051f84.o(.text);
         src/battleBalloons.o(.text);
         asm/text08051f84.o(.text.battleBalloonsTail);
+        src/save.o(.text);
         src/flashStorage.o(.text);
         asm/m4a_1.o(.text);
         src/mp2000/m4a.o(.text);

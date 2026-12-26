@@ -1,11 +1,17 @@
 title_sDriversBgMapBuf = 0x2004400;
 byte_2010400 = 0x02010400;
+gGhostSlotBuffers = 0x02020400;
 gTempBuffer = 0x2025400;
 gFlashSectorBuf = 0x02029400;
+gGhostHeaderScratch = 0x02032B30;
 gFlashStorage = 0x02032B50;
+gSaveData = 0x02032B80;
+gMobileExtraData = 0x02033780;
 unk_203EBE0 = 0x0203EBE0;;
 dword_203EC20 = 0x0203EC20;
+gSaveStatusFlag = 0x0203EC8C;
 
+gFlashDetected = 0x030023DC;
 gFlashMaxTime = 0x030023E0;
 sTimerNum = 0x030023E8;
 sTimerCount = 0x030023EA;

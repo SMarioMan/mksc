@@ -577,7 +577,7 @@ bool32 title_main(void)
     {
         for (j = 0; j < 3; j++)
         {
-            if (save_getSavePointer_805D9B0()->field28[i][j])
+            if (save_getSavePointer()->cupTrophies1P[i][j])
                 state->isSunset = FALSE;
         }
     }
@@ -587,7 +587,7 @@ bool32 title_main(void)
     {
         for (j = 0; j < 3; j++)
         {
-            if (save_getSavePointer_805D9B0()->field46[i][j])
+            if (save_getSavePointer()->cupRanks1P[i][j])
                 state->isNight = FALSE;
         }
     }

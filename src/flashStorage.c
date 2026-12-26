@@ -19,7 +19,7 @@
 }
 
 extern u32 VerifyFlashSector(u16 sectorNum, u8* src);
-extern void sub_805D9C8(void);
+extern void save_detectFlash(void);
 
 static inline void flashStorage_stopAllDma(void)
 {
@@ -492,7 +492,7 @@ void flashStorage_init(void)
 {
     FlashStorageState* state = &gFlashStorage;
 
-    sub_805D9C8();
+    save_detectFlash();
     flashStorage_resetState();
     flashStorage_scanAllSectors(state);
 }

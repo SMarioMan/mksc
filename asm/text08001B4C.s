@@ -623,7 +623,7 @@ _08001FDE:
 _08001FFE:
 	lsls r0, r6, #0x18
 	lsrs r0, r0, #0x18
-	bl sub_805DE68
+	bl save_isSpecialCupLocked
 	stm r4!, {r0}
 	adds r6, #1
 	cmp r6, #2
@@ -638,7 +638,7 @@ _08001FFE:
 _0800201C:
 	lsls r0, r6, #0x18
 	lsrs r0, r0, #0x18
-	bl sub_805DE68
+	bl save_isSpecialCupLocked
 	cmp r0, #0
 	bne _0800202A
 	str r0, [r4]
@@ -661,7 +661,7 @@ _08002040:
 _08002046:
 	lsls r0, r6, #0x18
 	lsrs r0, r0, #0x18
-	bl sub_805DE68
+	bl save_isSpecialCupLocked
 	stm r4!, {r0}
 	adds r6, #1
 	cmp r6, #2
@@ -682,7 +682,7 @@ _0800206C:
 	lsls r1, r6, #0x18
 	lsrs r1, r1, #0x18
 	lsrs r0, r5, #0x18
-	bl sub_805DE38
+	bl save_isCupLocked
 	mov r2, r8
 	adds r1, r2, r4
 	str r0, [r1]
@@ -698,7 +698,7 @@ _0800208A:
 _0800208C:
 	lsls r0, r6, #0x18
 	lsrs r0, r0, #0x18
-	bl sub_805DE68
+	bl save_isSpecialCupLocked
 	cmp r0, #0
 	beq _080020AE
 	lsls r0, r6, #2
@@ -1023,14 +1023,14 @@ _080022E8:
 	lsls r4, r4, #0x18
 	lsrs r4, r4, #0x18
 	adds r0, r4, #0
-	bl sub_805DE90
+	bl save_getGhostCharacter
 	movs r3, #0x8c
 	lsls r3, r3, #5
 	adds r1, r6, r3
 	adds r1, r1, r5
 	strb r0, [r1]
 	adds r0, r4, #0
-	bl sub_805DEB8
+	bl save_getGhostTime
 	lsls r2, r5, #1
 	ldr r3, _080023FC @ =0x00001194
 	adds r1, r6, r3
@@ -1067,7 +1067,7 @@ _0800234A:
 _0800235E:
 	lsls r0, r5, #0x18
 	lsrs r0, r0, #0x18
-	bl sub_805DC28
+	bl save_getValidTradedGhostSlot
 	lsls r0, r0, #0x18
 	asrs r4, r0, #0x18
 	movs r0, #1
@@ -1085,20 +1085,20 @@ _0800235E:
 	lsls r4, r4, #0x18
 	lsrs r4, r4, #0x18
 	adds r0, r4, #0
-	bl sub_805DE90
+	bl save_getGhostCharacter
 	ldr r3, _08002408 @ =0x000011CA
 	adds r1, r6, r3
 	adds r1, r1, r5
 	strb r0, [r1]
 	adds r0, r4, #0
-	bl sub_805DEB8
+	bl save_getGhostTime
 	lsls r2, r5, #1
 	ldr r3, _0800240C @ =0x000011CC
 	adds r1, r6, r3
 	adds r1, r1, r2
 	strh r0, [r1]
 	adds r0, r4, #0
-	bl sub_805DF18
+	bl save_getGhostTrack
 	ldr r2, _08002410 @ =0x000011D0
 	adds r1, r6, r2
 	adds r1, r1, r5
@@ -1108,7 +1108,7 @@ _0800235E:
 	adds r1, r1, r3
 	adds r1, r6, r1
 	adds r0, r4, #0
-	bl sub_805DEE0
+	bl save_getGhostPlayerName
 	ldr r0, _08002404 @ =0x000011E2
 	adds r1, r6, r0
 	ldrb r0, [r1]
@@ -14513,14 +14513,14 @@ _08008E1E:
 	ldr r0, [r0]
 	cmp r0, #0
 	bne _08008EE0
-	bl save_getSavePointer_805D9B0
+	bl save_getSavePointer
 	lsls r4, r4, #5
 	lsls r6, r6, #7
 	adds r0, r6, r0
 	adds r0, r4, r0
 	adds r0, #0x64
 	ldrb r7, [r0]
-	bl save_getSavePointer_805D9B0
+	bl save_getSavePointer
 	adds r0, r6, r0
 	adds r0, r4, r0
 	adds r0, #0x64
@@ -14552,12 +14552,12 @@ _08008E1E:
 	lsls r2, r2, #1
 	movs r3, #0xf
 	bl sub_800C6D4
-	bl save_getSavePointer_805D9B0
+	bl save_getSavePointer
 	adds r0, r6, r0
 	adds r0, r4, r0
 	adds r0, #0x78
 	ldrb r7, [r0]
-	bl save_getSavePointer_805D9B0
+	bl save_getSavePointer
 	adds r6, r6, r0
 	adds r4, r4, r6
 	adds r4, #0x78
@@ -14591,7 +14591,7 @@ _08008E1E:
 	.align 2, 0
 _08008EDC: .4byte 0x000011E4
 _08008EE0:
-	bl save_getSavePointer_805D9B0
+	bl save_getSavePointer
 	lsls r4, r4, #5
 	lsls r6, r6, #7
 	adds r0, r6, r0
@@ -14600,7 +14600,7 @@ _08008EE0:
 	lsls r5, r5, #2
 	adds r0, r0, r5
 	ldrb r7, [r0]
-	bl save_getSavePointer_805D9B0
+	bl save_getSavePointer
 	adds r0, r6, r0
 	adds r0, r4, r0
 	adds r0, r0, r5
@@ -14632,14 +14632,14 @@ _08008EE0:
 	lsls r2, r2, #1
 	movs r3, #0xf
 	bl sub_800C6D4
-	bl save_getSavePointer_805D9B0
+	bl save_getSavePointer
 	adds r0, r6, r0
 	adds r0, r4, r0
 	movs r5, #0xbe
 	lsls r5, r5, #2
 	adds r0, r0, r5
 	ldrb r7, [r0]
-	bl save_getSavePointer_805D9B0
+	bl save_getSavePointer
 	adds r6, r6, r0
 	adds r4, r4, r6
 	adds r4, r4, r5
@@ -15442,7 +15442,7 @@ _080095A4:
 	ldr r0, [r0]
 	cmp r0, #0
 	bne _080095C4
-	bl save_getSavePointer_805D9B0
+	bl save_getSavePointer
 	ldr r2, [r5]
 	lsls r1, r2, #1
 	adds r1, r1, r2
@@ -15453,7 +15453,7 @@ _080095A4:
 	.align 2, 0
 _080095C0: .4byte 0x000011E4
 _080095C4:
-	bl save_getSavePointer_805D9B0
+	bl save_getSavePointer
 	ldr r2, [r5]
 	lsls r1, r2, #1
 	adds r1, r1, r2
@@ -15679,7 +15679,7 @@ _0800976E:
 	ldr r0, [r0]
 	cmp r0, #0
 	bne _08009790
-	bl save_getSavePointer_805D9B0
+	bl save_getSavePointer
 	ldr r2, [r5]
 	lsls r1, r2, #1
 	adds r1, r1, r2
@@ -15690,7 +15690,7 @@ _0800976E:
 	.align 2, 0
 _0800978C: .4byte 0x000011E4
 _08009790:
-	bl save_getSavePointer_805D9B0
+	bl save_getSavePointer
 	ldr r2, [r5]
 	lsls r1, r2, #1
 	adds r1, r1, r2
@@ -16606,7 +16606,7 @@ _08009E70:
 	b _08009ED4
 1:
 .endif
-	bl save_getSavePointer_805D9B0
+	bl save_getSavePointer
 	lsls r3, r6, #2
 	mov sb, r3
 	adds r1, r3, r6
@@ -22212,14 +22212,14 @@ _0800CBCE:
 	movs r0, #3
 	str r0, [sp, #0x10]
 _0800CBEE:
-	bl save_getSavePointer_805D9B0
+	bl save_getSavePointer
 	lsls r4, r6, #2
 	adds r0, r7, r0
 	add r0, r8
 	adds r0, r4, r0
 	adds r0, #0x64
 	ldrb r5, [r0]
-	bl save_getSavePointer_805D9B0
+	bl save_getSavePointer
 	adds r0, r7, r0
 	add r0, r8
 	adds r4, r4, r0
@@ -22237,13 +22237,13 @@ _0800CBEE:
 	adds r6, #1
 	cmp r6, #4
 	ble _0800CBEE
-	bl save_getSavePointer_805D9B0
+	bl save_getSavePointer
 	add r0, sl
 	ldr r2, [sp, #8]
 	adds r0, r2, r0
 	adds r0, #0x78
 	ldrb r4, [r0]
-	bl save_getSavePointer_805D9B0
+	bl save_getSavePointer
 	add r0, sl
 	ldr r7, [sp, #8]
 	adds r0, r7, r0
@@ -22275,7 +22275,7 @@ _0800CC70:
 	movs r0, #3
 	str r0, [sp, #0xc]
 _0800CC82:
-	bl save_getSavePointer_805D9B0
+	bl save_getSavePointer
 	lsls r4, r6, #2
 	adds r0, r7, r0
 	add r0, r8
@@ -22284,7 +22284,7 @@ _0800CC82:
 	lsls r1, r1, #2
 	adds r0, r0, r1
 	ldrb r5, [r0]
-	bl save_getSavePointer_805D9B0
+	bl save_getSavePointer
 	adds r0, r7, r0
 	add r0, r8
 	adds r4, r4, r0
@@ -22304,7 +22304,7 @@ _0800CC82:
 	adds r6, #1
 	cmp r6, #4
 	ble _0800CC82
-	bl save_getSavePointer_805D9B0
+	bl save_getSavePointer
 	add r0, sl
 	ldr r1, [sp, #8]
 	adds r0, r1, r0
@@ -22312,7 +22312,7 @@ _0800CC82:
 	lsls r4, r4, #2
 	adds r0, r0, r4
 	ldrb r5, [r0]
-	bl save_getSavePointer_805D9B0
+	bl save_getSavePointer
 	add r0, sl
 	ldr r2, [sp, #8]
 	adds r0, r2, r0
@@ -22405,17 +22405,17 @@ _0800CD44:
 	lsls r4, r1, #0x18
 	lsrs r4, r4, #0x18
 	adds r0, r4, #0
-	bl sub_805DE90
+	bl save_getGhostCharacter
 	lsls r0, r0, #0x18
 	asrs r0, r0, #0x18
 	mov sb, r0
 	adds r0, r4, #0
-	bl sub_805DEB8
+	bl save_getGhostTime
 	lsls r0, r0, #0x10
 	asrs r0, r0, #0x10
 	str r0, [sp, #0x18]
 	add r0, sp, #4
-	bl sub_805DF90
+	bl save_getPlayerName
 	ldr r7, _0800CF14 @ =0x0200F400
 	add r2, sp, #4
 	movs r6, #0xc2
@@ -22495,7 +22495,7 @@ _0800CE28:
 _0800CE2A:
 	lsls r0, r6, #0x18
 	lsrs r0, r0, #0x18
-	bl sub_805DC28
+	bl save_getValidTradedGhostSlot
 	lsls r0, r0, #0x18
 	asrs r0, r0, #0x18
 	mov r8, r0
@@ -22507,7 +22507,7 @@ _0800CE2A:
 	lsls r0, r7, #0x18
 	lsrs r5, r0, #0x18
 	adds r0, r5, #0
-	bl sub_805DF18
+	bl save_getGhostTrack
 	adds r4, r0, #0
 	lsls r4, r4, #0x18
 	asrs r4, r4, #0x18
@@ -22520,18 +22520,18 @@ _0800CE2A:
 	cmp r4, r0
 	bne _0800CF24
 	adds r0, r5, #0
-	bl sub_805DE90
+	bl save_getGhostCharacter
 	lsls r0, r0, #0x18
 	asrs r0, r0, #0x18
 	mov sb, r0
 	adds r0, r5, #0
-	bl sub_805DEB8
+	bl save_getGhostTime
 	lsls r0, r0, #0x10
 	asrs r0, r0, #0x10
 	str r0, [sp, #0x18]
 	adds r0, r5, #0
 	add r1, sp, #4
-	bl sub_805DEE0
+	bl save_getGhostPlayerName
 	ldr r6, _0800CF14 @ =0x0200F400
 	add r2, sp, #4
 	movs r0, #0xf
@@ -23424,7 +23424,7 @@ _0800D5FA:
 	b 2f
 1:
 .endif
-	bl save_getSavePointer_805D9B0
+	bl save_getSavePointer
 	mov r1, sl
 	lsls r2, r1, #2
 	adds r1, r2, r1
@@ -24623,7 +24623,7 @@ _0800DF48:
 	adds r0, r4, r0
 	ldrb r0, [r0]
 	movs r1, #4
-	bl sub_805DB30
+	bl save_loadGhostToRamSlot
 	b _0800E158
 	.align 2, 0
 _0800DF70: .4byte 0x000010AC
@@ -36053,7 +36053,7 @@ _08013B7E:
 	ldrh r5, [r0, #2]
 	lsls r0, r4, #0x18
 	lsrs r0, r0, #0x18
-	bl sub_805DE68
+	bl save_isSpecialCupLocked
 	cmp r0, #0
 	beq _08013B9C
 	movs r0, #1
@@ -36091,7 +36091,7 @@ _08013BBC:
 	lsrs r0, r3, #0x18
 	str r2, [sp, #0x44]
 	str r3, [sp, #0x48]
-	bl sub_805DE38
+	bl save_isCupLocked
 	ldr r2, [sp, #0x44]
 	ldr r3, [sp, #0x48]
 	cmp r0, #0
@@ -38245,7 +38245,7 @@ _08014CE6:
 	rsbs r5, r5, #0
 	cmp r1, r5
 	bne _08014D28
-	bl sub_805DC60
+	bl save_findFreeUserGhostSlot
 	lsls r0, r0, #0x18
 	asrs r1, r0, #0x18
 	cmp r1, r5
@@ -38261,7 +38261,7 @@ _08014CE6:
 _08014D18: .4byte 0x03002E20
 _08014D1C: .4byte 0x00000CAC
 _08014D20:
-	bl sub_805DCC8
+	bl save_getStaffGhostSlot
 	lsls r0, r0, #0x18
 	asrs r1, r0, #0x18
 _08014D28:
@@ -38760,7 +38760,7 @@ _08015128:
 	ldr r0, [r5, #0x38]
 	lsls r0, r0, #0x18
 	lsrs r0, r0, #0x18
-	bl sub_805DB64
+	bl save_markGhostSlotDirty
 	b _08015144
 _08015134:
 	movs r4, #0x27
@@ -38776,8 +38776,8 @@ _08015144:
 	bne _0801514E
 	bl sub_805D30C
 _0801514E:
-	bl sub_805DA68
-	bl save_getSavePointer_805D9B0
+	bl save_markMainDirty
+	bl save_getSavePointer
 	movs r1, #0xbf
 	lsls r1, r1, #4
 	adds r0, r0, r1
@@ -38793,7 +38793,7 @@ _0801514E:
 	movs r0, #9
 	str r0, [r5, #0x30]
 _08015174:
-	bl save_getSavePointer_805D9B0
+	bl save_getSavePointer
 	movs r1, #0xbf
 	lsls r1, r1, #4
 	adds r0, r0, r1
@@ -39449,21 +39449,21 @@ _08015744:
 	lsls r4, r7, #0x18
 	lsrs r4, r4, #0x18
 	adds r0, r4, #0
-	bl sub_805DF18
+	bl save_getGhostTrack
 	lsls r0, r0, #0x18
 	asrs r0, r0, #0x18
 	mov r8, r0
 	adds r0, r4, #0
-	bl sub_805DE90
+	bl save_getGhostCharacter
 	lsls r0, r0, #0x18
 	lsrs r0, r0, #0x18
 	mov sl, r0
 	adds r0, r4, #0
-	bl sub_805DEB8
+	bl save_getGhostTime
 	lsls r0, r0, #0x10
 	lsrs r0, r0, #0x10
 	mov sb, r0
-	bl save_getSavePointer_805D9B0
+	bl save_getSavePointer
 	ldr r1, _08015784 @ =0x00000BE8
 	adds r0, r0, r1
 	adds r2, r7, #2
@@ -40356,7 +40356,7 @@ _08015EC0:
 	str r1, [sp, #0x10]
 	str r1, [sp, #8]
 _08015ED8:
-	bl save_getSavePointer_805D9B0
+	bl save_getSavePointer
 	lsls r4, r7, #2
 	ldr r1, [sp, #8]
 	adds r0, r1, r0
@@ -40365,7 +40365,7 @@ _08015ED8:
 	adds r0, r4, r0
 	adds r0, #0x64
 	ldrb r5, [r0]
-	bl save_getSavePointer_805D9B0
+	bl save_getSavePointer
 	ldr r1, [sp, #8]
 	adds r0, r1, r0
 	ldr r1, [sp, #4]
@@ -40462,14 +40462,14 @@ _08015FAC:
 	mov r7, sl
 	cmp r7, #4
 	ble _08015ED8
-	bl save_getSavePointer_805D9B0
+	bl save_getSavePointer
 	ldr r1, [sp, #0x10]
 	adds r0, r1, r0
 	ldr r7, [sp, #0xc]
 	adds r0, r7, r0
 	adds r0, #0x78
 	ldrb r5, [r0]
-	bl save_getSavePointer_805D9B0
+	bl save_getSavePointer
 	ldr r1, [sp, #0x10]
 	adds r0, r1, r0
 	adds r0, r7, r0

@@ -903,9 +903,9 @@ bool32 ringGhost_isStockSafeHeader(const u8* hdr32)
 
 #ifndef HOST_GHOST_TEST
 #include "flashStorage.h"
+#include "save.h"
 extern s32 sub_805C680(u8* dst32, u8 slot);
 extern s32 sub_805CE3C(u8 trackId);
-extern u32 sub_805DE38(u8 cup, u8 cc);
 extern void ReadFlash(u16 sectorNum, u32 offset, u8* dest, u32 size);
 extern u32 track_getMKSCTrack(int header_idx);
 extern u32 track_getRetroTrack(int header_idx);
@@ -1598,9 +1598,9 @@ static const void* xchgBannerSrcForTrack(const u8* scene, u32 idx40, bool32 resp
         u32 rIdx = idx40 - 20u;
         u8 cup = (u8)(rIdx >> 2);
         if (respectLocks &&
-            sub_805DE38(cup, 0u) != 0u &&
-            sub_805DE38(cup, 1u) != 0u &&
-            sub_805DE38(cup, 2u) != 0u &&
+            save_isCupLocked(cup, 0u) != 0u &&
+            save_isCupLocked(cup, 1u) != 0u &&
+            save_isCupLocked(cup, 2u) != 0u &&
             !ringGhost_xchgCanSend(idx40) &&
             !xchgHasFriendTrack(scene, idx40))
         {

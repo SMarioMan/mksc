@@ -1505,8 +1505,8 @@ static bool32 ring_exchangeWord(u16 localWord, u16* outWords)
  * matching stock Multi-Pak's sub_8013B38 / sub_8013FA0 / sub_8013FF0 rules. */
 static bool32 ring_syncUnlocks(void)
 {
-    extern u32 sub_805DE68(u32 cc);
-    extern u32 sub_805DE38(u32 cup, u32 cc);
+    extern bool32 save_isSpecialCupLocked(u8 cc);
+    extern u32 save_isCupLocked(u8 cup, u8 cc);
     extern bool32 ringMirror_isUnlocked(void);
     extern u8 gRingMirrorUnlockedRemote;
     u16 words[8];
@@ -1514,10 +1514,10 @@ static bool32 ring_syncUnlocks(void)
     u32 cup, cc, i;
     gRingMirrorUnlockedRemote = 0;
     for (cc = 0; cc < 3; cc++)
-        if (sub_805DE68(cc)) localMask |= 1U << cc;
+        if (save_isSpecialCupLocked((u8)cc)) localMask |= 1U << cc;
     for (cup = 0; cup < 5; cup++)
         for (cc = 0; cc < 3; cc++)
-            if (sub_805DE38(cup, cc)) localMask |= 1U << (3 + cup * 3 + cc);
+            if (save_isCupLocked((u8)cup, (u8)cc)) localMask |= 1U << (3 + cup * 3 + cc);
     if (!ringMirror_isUnlocked()) localMask |= 1U << 18;
     if (!ring_exchangeWord((u16)(localMask & 0x1FFF), words)) return FALSE;
     for (i = 0; i < sRing.count; i++) sharedLo &= words[i];

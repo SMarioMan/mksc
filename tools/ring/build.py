@@ -313,6 +313,7 @@ def main():
         '        src/ghostInput.o(.rodata*);\n'
         '        src/scriptActor.o(.rodata*);\n'
         '        src/battleBalloons.o(.rodata*);\n'
+        '        src/save.o(.rodata*);\n'
         '        src/flashStorage.o(.rodata*);\n'
         '        asm/ringBattleData.o(.rodata);\n'
         '        asm/ringBootloaderData.o(.rodata);\n'
