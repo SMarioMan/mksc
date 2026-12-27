@@ -1540,14 +1540,15 @@ typedef struct
 } RingGhostDlgEntry;
 
 static const u16 sStockUnsafeLine0[] = {
-    SJ_CH('C'), SJ_CH('A'), SJ_CH('N'), SJ_CH('N'), SJ_CH('O'), SJ_CH('T'), 0u
+    SJ_CH('C'), SJ_CH('A'), SJ_CH('N'), SJ_CH('N'), SJ_CH('O'), SJ_CH('T'),
+    SJ_SP, SJ_CH('S'), SJ_CH('E'), SJ_CH('N'), SJ_CH('D'), 0u
 };
 static const u16 sStockUnsafeLine1[] = {
-    SJ_CH('S'), SJ_CH('E'), SJ_CH('N'), SJ_CH('D'), SJ_SP, SJ_CH('T'), SJ_CH('O'), 0u
+    SJ_CH('T'), SJ_CH('O'), SJ_SP,
+    SJ_CH('O'), SJ_CH('R'), SJ_CH('I'), SJ_CH('G'), SJ_CH('I'), SJ_CH('N'), SJ_CH('A'), SJ_CH('L'), 0u
 };
 static const u16 sStockUnsafeLine2[] = {
-    SJ_CH('S'), SJ_CH('T'), SJ_CH('O'), SJ_CH('C'), SJ_CH('K'),
-    SJ_SP, SJ_CH('G'), SJ_CH('B'), SJ_CH('A'), SJ_DOT, 0u
+    SJ_CH('G'), SJ_CH('A'), SJ_CH('M'), SJ_CH('E'), SJ_DOT, 0u
 };
 
 static const RingGhostDlgEntry sStockUnsafePrompt[] = {

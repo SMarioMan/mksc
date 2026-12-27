@@ -1761,22 +1761,6 @@ void sub_804E7EC(Driver* driver, int local)
             (u16)((0x3F8u + id) | (id << 12)));
     }
 }
-static const char* const sTracks[20] = {
-    "PEACH CIRCUIT", "SHY GUY BEACH", "RIVERSIDE PARK", "BOWSER CASTLE 1",
-    "MARIO CIRCUIT", "BOO LAKE", "CHEESE LAND", "BOWSER CASTLE 2",
-    "LUIGI CIRCUIT", "SKY GARDEN", "CHEEP CHEEP ISLAND", "SUNSET WILDS",
-    "SNOW LAND", "RIBBON ROAD", "YOSHI DESERT", "BOWSER CASTLE 3",
-    "LAKESIDE PARK", "BROKEN PIER", "BOWSER CASTLE 4", "RAINBOW ROAD"
-};
-
-static const char* const sRetroTracks[20] = {
-    "MARIO CIRCUIT 1", "DONUT PLAINS 1", "GHOST VALLEY 1", "BOWSER CASTLE 1",
-    "MARIO CIRCUIT 2", "CHOCO ISLAND 1", "GHOST VALLEY 2", "DONUT PLAINS 2",
-    "BOWSER CASTLE 2", "MARIO CIRCUIT 3", "KOOPA BEACH 1", "CHOCO ISLAND 2",
-    "VANILLA LAKE 1", "BOWSER CASTLE 3", "MARIO CIRCUIT 4", "DONUT PLAINS 3",
-    "KOOPA BEACH 2", "GHOST VALLEY 3", "VANILLA LAKE 2", "RAINBOW ROAD"
-};
-
 int spm_menuCharIdxToCharId(int menuIndex);
 extern const u8 _080EE6FA[];
 
@@ -1935,36 +1919,51 @@ static const char* ring_stageName(u8 stage)
     }
 }
 
+#ifndef MKSC_RING_DEBUG
+#define MKSC_RING_DEBUG 1
+#endif
+
+static u8 sShowDiag;
+
 static void drawDiscoveryScreen(u32 packets, u32 ffWords, u32 lastTx, u32 lastRx,
                                 u16 siocnt, u8 owner, u8 id)
 {
+#if MKSC_RING_DEBUG || defined(MKSC_RING_SINGLEPAK_BOOT)
     char line[40];
     char* p;
+#endif
     screen("RING LINK");
     text(12, 38, "CONNECT ALL GBAS IN A RING", 0x7FFF);
     text(12, 52, "PRESS START ON ONE CONSOLE", 0x03FF);
     text(12, 66, owner ? "DISCOVERING CONSOLES" : "WAITING FOR OTHER PLAYERS", 0x7FFF);
-    p = ring_appendStr(line, owner ? "ROLE:HOST ID:" : "ROLE:PEER ID:");
-    if (id == RING_INVALID) p = ring_appendStr(p, "--");
-    else p = ring_appendHex(p, id, 2);
-    p = ring_appendStr(p, " SIO:");
-    p = ring_appendHex(p, siocnt, 4);
-    p = ring_appendStr(p, " SI:");
-    *p++ = (siocnt & 4) ? '1' : '0';
-    *p = 0;
-    text(12, 88, line, 0x7FFF);
-    p = ring_appendStr(line, "PKT:");
-    p = ring_appendDec(p, packets, 6);
-    p = ring_appendStr(p, " FF:");
-    p = ring_appendDec(p, ffWords, 6);
-    p = ring_appendStr(p, " OK:");
-    p = ring_appendDec(p, ring_diag.goodWords, 4);
-    text(12, 102, line, 0x7FFF);
-    p = ring_appendStr(line, "TX:");
-    p = ring_appendHex(p, lastTx, 8);
-    p = ring_appendStr(p, " RX:");
-    p = ring_appendHex(p, lastRx, 8);
-    text(12, 116, line, 0x7FFF);
+#if MKSC_RING_DEBUG
+    if (sShowDiag)
+    {
+        p = ring_appendStr(line, owner ? "ROLE:HOST ID:" : "ROLE:PEER ID:");
+        if (id == RING_INVALID) p = ring_appendStr(p, "--");
+        else p = ring_appendHex(p, id, 2);
+        p = ring_appendStr(p, " SIO:");
+        p = ring_appendHex(p, siocnt, 4);
+        p = ring_appendStr(p, " SI:");
+        *p++ = (siocnt & 4) ? '1' : '0';
+        *p = 0;
+        text(12, 88, line, 0x7FFF);
+        p = ring_appendStr(line, "PKT:");
+        p = ring_appendDec(p, packets, 6);
+        p = ring_appendStr(p, " FF:");
+        p = ring_appendDec(p, ffWords, 6);
+        p = ring_appendStr(p, " OK:");
+        p = ring_appendDec(p, ring_diag.goodWords, 4);
+        text(12, 102, line, 0x7FFF);
+        p = ring_appendStr(line, "TX:");
+        p = ring_appendHex(p, lastTx, 8);
+        p = ring_appendStr(p, " RX:");
+        p = ring_appendHex(p, lastRx, 8);
+        text(12, 116, line, 0x7FFF);
+    }
+#else
+    (void)packets; (void)ffWords; (void)lastTx; (void)lastRx; (void)siocnt; (void)id;
+#endif
 #ifdef MKSC_RING_SINGLEPAK_BOOT
     {
         extern u8 gRingMbBootedCount;
@@ -1977,7 +1976,7 @@ static void drawDiscoveryScreen(u32 packets, u32 ffWords, u32 lastTx, u32 lastRx
         }
     }
 #endif
-    text(12, 140, "B BACK", 0x7FFF);
+    text(12, 140, "B: BACK", 0x7FFF);
     sMenuReady = TRUE;
 }
 
@@ -3340,6 +3339,16 @@ bool32 ring_main(void)
             trigger = keys & ~previous;
             previous = keys;
             if (trigger & B_BUTTON) goto cancelled;
+#if MKSC_RING_DEBUG
+            if ((trigger & SELECT_BUTTON) && !sRing.owner && !sRing.packets)
+            {
+                sShowDiag ^= 1;
+                drawnSio = REG_SIOCNT;
+                lastDrawFrame = gSceneState.field14;
+                drawDiscoveryScreen(ring_diag.packets, ring_diag.ffWords, ring_diag.lastTx, ring_diag.lastRx,
+                                    drawnSio, sRing.owner, sRing.id);
+            }
+#endif
             if ((trigger & START_BUTTON) && sRing.id == RING_INVALID && !sRing.monitor)
             {
                 sRing.owner = TRUE;
@@ -3732,95 +3741,108 @@ static void resetMenuDisplay(void)
 static bool32 connectionError_main(void)
 {
     u16 previous = ~REG_KEYINPUT & 1023;
-    char line[40];
-    char* p;
-    u32 nonZero = ring_diag.ffWords + ring_diag.goodWords + ring_diag.errors;
-    u32 zeroWords = ring_diag.packets > nonZero ? ring_diag.packets - nonZero : 0;
     resetMenuDisplay();
+    sShowDiag = 0;
+#if MKSC_RING_DEBUG
+    redraw_lost:
+#endif
     screen("LINK CONNECTION LOST");
-    p = ring_appendStr(line, "ERR: ");
-    p = ring_appendStr(p, ring_failName(ring_diag.failCode));
-    text(12, 32, line, 0x03FF);
-    p = ring_appendStr(line, "STG:");
-    p = ring_appendStr(p, ring_stageName(ring_diag.stage));
-    p = ring_appendStr(p, ring_diag.owner ? " HOST F:" : " PEER F:");
-    p = ring_appendDec(p, ring_diag.elapsedFrames, 4);
-    p = ring_appendStr(p, " SQ:");
-    p = ring_appendHex(p, ring_diag.sequence, 1);
-    text(12, 44, line, 0x7FFF);
-    p = ring_appendStr(line, "ID:");
-    if (ring_diag.id == RING_INVALID) p = ring_appendStr(p, "--");
-    else p = ring_appendHex(p, ring_diag.id, 2);
-    p = ring_appendStr(p, " CNT:");
-    p = ring_appendDec(p, ring_diag.count, 2);
-    *p++ = '/';
-    p = ring_appendDec(p, ring_diag.consoleCount, 2);
-    p = ring_appendStr(p, " RND:");
-    p = ring_appendDec(p, ring_diag.rounds, 6);
-    text(12, 56, line, 0x7FFF);
-    p = ring_appendStr(line, "PKT:");
-    p = ring_appendDec(p, ring_diag.packets, 6);
-    p = ring_appendStr(p, " Z:");
-    p = ring_appendDec(p, zeroWords, 6);
-    p = ring_appendStr(p, " FF:");
-    p = ring_appendDec(p, ring_diag.ffWords, 5);
-    text(12, 68, line, 0x7FFF);
-    p = ring_appendStr(line, "OK:");
-    p = ring_appendDec(p, ring_diag.goodWords, 5);
-    p = ring_appendStr(p, " ERR:");
-    p = ring_appendDec(p, ring_diag.errors, 3);
-    p = ring_appendStr(p, " TMO:");
-    p = ring_appendDec(p, ring_diag.timeouts, 2);
-    p = ring_appendStr(p, " FLG:");
-    p = ring_appendHex(p, ring_diag.flags, 2);
-    text(12, 80, line, 0x7FFF);
-    p = ring_appendStr(line, "TX:");
-    p = ring_appendHex(p, ring_diag.lastTx, 8);
-    p = ring_appendStr(p, " RX:");
-    p = ring_appendHex(p, ring_diag.lastRx, 8);
-    text(12, 92, line, 0x7FFF);
-    p = ring_appendStr(line, "BAD:");
-    p = ring_appendHex(p, ring_diag.rejectedWord, 8);
-    p = ring_appendStr(p, " CRC:");
-    if (ring_diag.rejectedWord)
+#if MKSC_RING_DEBUG
+    if (sShowDiag)
     {
-        p = ring_appendHex(p, (ring_diag.rejectedWord >> 4) & 0x7Fu, 2);
+        char line[40];
+        char* p;
+        u32 nonZero = ring_diag.ffWords + ring_diag.goodWords + ring_diag.errors;
+        u32 zeroWords = ring_diag.packets > nonZero ? ring_diag.packets - nonZero : 0;
+        p = ring_appendStr(line, "ERR: ");
+        p = ring_appendStr(p, ring_failName(ring_diag.failCode));
+        text(12, 32, line, 0x03FF);
+        p = ring_appendStr(line, "STG:");
+        p = ring_appendStr(p, ring_stageName(ring_diag.stage));
+        p = ring_appendStr(p, ring_diag.owner ? " HOST F:" : " PEER F:");
+        p = ring_appendDec(p, ring_diag.elapsedFrames, 4);
+        p = ring_appendStr(p, " SQ:");
+        p = ring_appendHex(p, ring_diag.sequence, 1);
+        text(12, 44, line, 0x7FFF);
+        p = ring_appendStr(line, "ID:");
+        if (ring_diag.id == RING_INVALID) p = ring_appendStr(p, "--");
+        else p = ring_appendHex(p, ring_diag.id, 2);
+        p = ring_appendStr(p, " CNT:");
+        p = ring_appendDec(p, ring_diag.count, 2);
         *p++ = '/';
-        p = ring_appendHex(p, checksum(ring_diag.rejectedWord), 2);
-    }
-    else
-    {
-        p = ring_appendStr(p, "--/--");
-    }
-    text(12, 104, line, ring_diag.rejectedWord ? 0x03FF : 0x7FFF);
-    p = ring_appendStr(line, "SIO:");
-    p = ring_appendHex(p, ring_diag.siocnt, 4);
-    p = ring_appendStr(p, " RCNT:");
-    p = ring_appendHex(p, ring_diag.rcnt, 4);
-    p = ring_appendStr(p, " SI:");
-    *p++ = (ring_diag.siocnt & 4) ? '1' : '0';
-    *p = 0;
-    text(12, 116, line, 0x7FFF);
+        p = ring_appendDec(p, ring_diag.consoleCount, 2);
+        p = ring_appendStr(p, " RND:");
+        p = ring_appendDec(p, ring_diag.rounds, 6);
+        text(12, 56, line, 0x7FFF);
+        p = ring_appendStr(line, "PKT:");
+        p = ring_appendDec(p, ring_diag.packets, 6);
+        p = ring_appendStr(p, " Z:");
+        p = ring_appendDec(p, zeroWords, 6);
+        p = ring_appendStr(p, " FF:");
+        p = ring_appendDec(p, ring_diag.ffWords, 5);
+        text(12, 68, line, 0x7FFF);
+        p = ring_appendStr(line, "OK:");
+        p = ring_appendDec(p, ring_diag.goodWords, 5);
+        p = ring_appendStr(p, " ERR:");
+        p = ring_appendDec(p, ring_diag.errors, 3);
+        p = ring_appendStr(p, " TMO:");
+        p = ring_appendDec(p, ring_diag.timeouts, 2);
+        p = ring_appendStr(p, " FLG:");
+        p = ring_appendHex(p, ring_diag.flags, 2);
+        text(12, 80, line, 0x7FFF);
+        p = ring_appendStr(line, "TX:");
+        p = ring_appendHex(p, ring_diag.lastTx, 8);
+        p = ring_appendStr(p, " RX:");
+        p = ring_appendHex(p, ring_diag.lastRx, 8);
+        text(12, 92, line, 0x7FFF);
+        p = ring_appendStr(line, "BAD:");
+        p = ring_appendHex(p, ring_diag.rejectedWord, 8);
+        p = ring_appendStr(p, " CRC:");
+        if (ring_diag.rejectedWord)
+        {
+            p = ring_appendHex(p, (ring_diag.rejectedWord >> 4) & 0x7Fu, 2);
+            *p++ = '/';
+            p = ring_appendHex(p, checksum(ring_diag.rejectedWord), 2);
+        }
+        else
+        {
+            p = ring_appendStr(p, "--/--");
+        }
+        text(12, 104, line, ring_diag.rejectedWord ? 0x03FF : 0x7FFF);
+        p = ring_appendStr(line, "SIO:");
+        p = ring_appendHex(p, ring_diag.siocnt, 4);
+        p = ring_appendStr(p, " RCNT:");
+        p = ring_appendHex(p, ring_diag.rcnt, 4);
+        p = ring_appendStr(p, " SI:");
+        *p++ = (ring_diag.siocnt & 4) ? '1' : '0';
+        *p = 0;
+        text(12, 116, line, 0x7FFF);
 #ifndef MKSC_RING_BUILD_HASH
 #define MKSC_RING_BUILD_HASH "UNKNOWN"
 #endif
-    p = ring_appendStr(line, "SEEN:");
-    p = ring_appendHex(p, ring_diag.seen, 2);
-    p = ring_appendStr(p, " RDY:");
-    p = ring_appendHex(p, ring_diag.readySeen, 2);
-    p = ring_appendStr(p, " REV:");
-    {
-        const char* h = MKSC_RING_BUILD_HASH;
-        while (*h)
+        p = ring_appendStr(line, "SEEN:");
+        p = ring_appendHex(p, ring_diag.seen, 2);
+        p = ring_appendStr(p, " RDY:");
+        p = ring_appendHex(p, ring_diag.readySeen, 2);
+        p = ring_appendStr(p, " REV:");
         {
-            char c = *h++;
-            if (c >= 'a' && c <= 'z') c = (char)(c - 'a' + 'A');
-            *p++ = c;
+            const char* h = MKSC_RING_BUILD_HASH;
+            while (*h)
+            {
+                char c = *h++;
+                if (c >= 'a' && c <= 'z') c = (char)(c - 'a' + 'A');
+                *p++ = c;
+            }
+            *p = 0;
         }
-        *p = 0;
+        text(12, 128, line, 0x7FFF);
     }
-    text(12, 128, line, 0x7FFF);
-    text(12, 144, "A OR B RETURNS TO THE MENU", 0x03FF);
+    else
+#endif
+    {
+        text(12, 64, "CHECK ALL LINK CABLES", 0x7FFF);
+    }
+    text(12, 144, "A OR B: RETURN TO MENU", 0x03FF);
     sMenuReady = TRUE;
     while (1)
     {
@@ -3830,6 +3852,13 @@ static bool32 connectionError_main(void)
         trigger = keys & ~previous;
         previous = keys;
         if (trigger & (A_BUTTON | B_BUTTON)) break;
+#if MKSC_RING_DEBUG
+        if (trigger & SELECT_BUTTON)
+        {
+            sShowDiag ^= 1;
+            goto redraw_lost;
+        }
+#endif
     }
     sSession = FALSE;
     sResume = 0;

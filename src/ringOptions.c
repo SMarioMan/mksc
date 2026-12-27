@@ -319,7 +319,7 @@ static const SoundTestEntry sBgmList[] = {
     { 4,                      "VS START FANFARE" },
     { 5,                      "FINISH 1ST PLACE" },
     { 6,                      "FINISH 2ND-4TH" },
-    { 7,                      "FINISH LOST" },
+    { 7,                      "FINISH 5TH-8TH" },
     { 14,                     "GP RESULTS" },
     { 17,                     "VS/BATTLE RESULTS" },
     { 54,                     "STAFF ROLL CREDITS" },
@@ -388,19 +388,19 @@ static const OptRowMeta sOptMeta[OPT_ROW_COUNT] = {
     { "SHARED AUDIO",    TRUE,  "ONLY P1 PLAYS MUSIC IN LINK" },
     { "LINK SCORING",    TRUE,  "MODERN POINTS OR 1 PER WIN" },
     { "AUTO-DRIVE",      TRUE,  "AUTOPILOT FOR ENDURANCE TEST" },
-    { "AUDIO QUALITY",   FALSE, "ORIGINAL OR ENHANCED FIDELITY" },
+    { "AUDIO QUALITY",   FALSE, "ORIGINAL OR ENHANCED AUDIO" },
     { "STEREO",          FALSE, "MONO OR STEREO SOUND" },
-    { "SUNSET WILDS",    FALSE, "LAUNCH JP OR US COURSE ART" },
+    { "SUNSET WILDS",    FALSE, "JP OR US COURSE ART" },
     { "COLOR PROFILE",   FALSE, "DISPLAY COLOR CORRECTION" },
     { "BATTLE BALLOONS", FALSE, "COLORED OR RED BALLOONS" },
     { "PLAYER MARKERS",  FALSE, "P1-P8 TAGS OVER KARTS" },
     { "MINIMAP MARKERS", FALSE, "COLORED OR ORIGINAL MAP DOTS" },
     { "RING LINK BOOT",  FALSE, "BOOT DIRECTLY TO RING LINK" },
-    { "UNLOCK ALL",      FALSE, "TEMP OPEN ALL, KEEPS SAVES" },
+    { "UNLOCK ALL",      FALSE, "UNLOCK ALL WITHOUT SAVING" },
     { "TT SPLITS",       FALSE, "+/- TIME IN TIME TRIAL" },
     { "TT QUICK RESET",  FALSE, "L+R+SEL RESTARTS TIME TRIAL" },
     { "SPECTATOR AUDIO", FALSE, "SOUND FOR VIEWER CONSOLES" },
-    { "SPRITE DETAIL",   FALSE, "USE SHARP SPRITES WHEN BETTER" },
+    { "SPRITE DETAIL",   FALSE, "FULL-RES SPRITES IN EMULATOR" },
 };
 
 static void optCopyStr(char* dst, const char* src)
@@ -733,11 +733,10 @@ static void optDrawFrame(int tab, int cursor, int optScroll, int scroll, int bgm
             optText(fb, 24, 108, "A: PLAY  B: STOP", 6, 4);
         }
 
-        /* Footer legend + tempo/audio badge */
+        /* Footer legend + tempo badge */
         optFrame(fb, 8, 136, 224, 18, 3, 4, 12);
-        optText(fb, 14, 142, "A:PLAY B:STOP SEL:TEMPO", 6, 4);
-        optText(fb, 174, 142, fastTempo ? "FAST" : "NORM", fastTempo ? 8 : 10, 4);
-        optText(fb, 204, 142, ringSettings_restoredAudio() ? "21K" : "10K", 8, 4);
+        optText(fb, 12, 142, stMode == 0 ? "A:PLAY B:STOP SEL:TMP ST:SFX" : "A:PLAY B:STOP SEL:TMP ST:BGM", 6, 4);
+        optText(fb, 198, 142, fastTempo ? "FAST" : "NORM", fastTempo ? 8 : 10, 4);
     }
 
     sOptPageReady = 1;
