@@ -38769,7 +38769,7 @@ _08015136:
 	subs r4, #1
 	cmp r4, #0
 	bge _08015136
-	bl sub_805D740
+	bl save_eraseAllData
 _08015144:
 	ldr r0, [r5, #0x30]
 	cmp r0, #6

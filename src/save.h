@@ -128,6 +128,10 @@ extern MobileExtraData gMobileExtraData;
 extern u8 gSaveStatusFlag;
 extern u8 gFlashDetected;
 
+void save_eraseAllData(void);
+bool32 save_verifyMobileGhostChecksum(s32 idx);
+bool32 save_isTrackTimeBeaten(u8 trackId, u8 rankIndex, u16 frames);
+bool32 save_isBestLapBeaten(u8 trackId, u16 frames);
 bool32 save_copyBytesCheckNonZero(const u8* src, u8* dst, s32 len);
 bool32 save_compareBytes(const u8* a, const u8* b, s32 len);
 void save_setStatusFlag(u8 flag);

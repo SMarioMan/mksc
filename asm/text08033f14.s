@@ -50780,14 +50780,14 @@ _0804C4F8:
 	ldrb r0, [r5]
 	movs r1, #0
 	adds r2, r4, #0
-	bl sub_805D864
+	bl save_isTrackTimeBeaten
 	cmp r0, #0
 	bne _0804C532
 	ldr r1, [sp, #4]
 	lsls r1, r1, #0x10
 	lsrs r1, r1, #0x10
 	ldrb r0, [r5]
-	bl sub_805D8DC
+	bl save_isBestLapBeaten
 	cmp r0, #0
 	beq _0804C534
 _0804C532:

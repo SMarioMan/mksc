@@ -2,6 +2,7 @@
 #include "gba/flash_internal.h"
 #include "gba/m4a_internal.h"
 #include "libunk/irq.h"
+#include "track.h"
 #include "flashStorage.h"
 #include "save.h"
 #ifdef MKSC_RING
@@ -14,6 +15,8 @@ extern u16 IdentifyFlash(void);
 extern u16 SetFlashTimerIntr(u8 timerNum, void (**intrFunc)(void));
 extern u32 VerifyFlashSector(u16 sectorNum, u8* src);
 extern s32 sub_805C680(GhostHeader* dst, u8 slot);
+extern void sub_805D30C(void);
+extern bool32 sub_8032BC8(u8 trackId);
 
 static inline Save* save_getPtr(void)
 {
@@ -76,6 +79,105 @@ static inline void save_markGhostSlotErasedInline(u8 slot)
     Save* save = save_getPtr();
     save_getGhostBufPtr()->flashHeader.writeCount = 0;
     save->dirtyMask |= 1 << slot;
+}
+
+static inline void save_clearPlayerProfileInline(void)
+{
+    Save* save = save_getPtr();
+    u8* name = save->playerName;
+    u8* profile = save->mobileProfile;
+    s32 i;
+    for (i = 0; i < 5; i++)
+        *name++ = 0;
+    *profile = 0;
+    save->mobileProfileFlag = 0;
+}
+
+static inline void save_clearMobilePrefectureInline(void)
+{
+    save_getPtr()->mobilePrefecture = SAVE_PREFECTURE_UNSET;
+}
+
+static inline void save_clearTtGhostMetaInline(void)
+{
+    Save* save = save_getPtr();
+    s32 i;
+    u32 j;
+    for (i = 0; i < 24; i++)
+    {
+        u8* row = &save->ttGhostMeta[i][0];
+        for (j = 0; j < 20; j++)
+            *row++ = 0;
+    }
+}
+
+void save_eraseAllData(void)
+{
+    u8 savedMobileId[16];
+    Save* save = save_getPtr();
+
+    save_getMobileId(savedMobileId);
+    flashStorage_formatPreserveWear();
+    sub_805D30C();
+    save_setMobileId(savedMobileId);
+
+    save_clearPlayerProfileInline();
+    save_clearMobilePrefectureInline();
+    save_clearTtGhostMetaInline();
+    save->bodyChecksum = save_computeByteSum((const u8*)save, (s32)offsetof(Save, dirtyMask));
+    save_clearMobileExtra();
+}
+
+bool32 save_verifyMobileGhostChecksum(s32 idx)
+{
+    Save* save = save_getPtr();
+    const u8* name = save->mobileGhosts[idx].name;
+    const u8* tag = save->mobileGhosts[idx].tag;
+    u16 sum = 0;
+    s32 i;
+
+    for (i = 0; i < 5; i++)
+        sum += *name++;
+    for (i = 0; i < 16; i++)
+        sum += *tag++;
+    {
+        bool32 ok = FALSE;
+        if (sum == save->mobileGhosts[idx].checksum)
+            ok = TRUE;
+        return ok;
+    }
+}
+
+bool32 save_isTrackTimeBeaten(u8 trackId, u8 rankIndex, u16 frames)
+{
+    TimeTrialRecord* rec;
+    bool32 isRetro = sub_8032BC8(trackId);
+    Save* save = save_getPtr();
+
+    if (isRetro)
+        rec = &save->retroRecords[track_getCup(trackId)][track_getCupIndex(trackId)].topTimes[rankIndex];
+    else
+        rec = &save->mkscRecords[track_getCup(trackId)][track_getCupIndex(trackId)].topTimes[rankIndex];
+
+    if (rec->frames >= frames)
+        return TRUE;
+    return FALSE;
+}
+
+bool32 save_isBestLapBeaten(u8 trackId, u16 frames)
+{
+    TimeTrialRecord* rec;
+    bool32 isRetro = sub_8032BC8(trackId);
+    Save* save = save_getPtr();
+
+    if (isRetro)
+        rec = &save->retroRecords[track_getCup(trackId)][track_getCupIndex(trackId)].bestLap;
+    else
+        rec = &save->mkscRecords[track_getCup(trackId)][track_getCupIndex(trackId)].bestLap;
+
+    if (rec->frames >= frames)
+        return TRUE;
+    return FALSE;
 }
 
 bool32 save_copyBytesCheckNonZero(const u8* src, u8* dst, s32 len)
