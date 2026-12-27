@@ -6538,6 +6538,9 @@ _08004F44:
 	asrs r0, r0, #0x18
 	mov r1, r8
 	str r0, [r1, #0x10]
+.ifdef MKSC_RING
+	bl ringMirror_clearMode
+.endif
 	ldr r1, [r7]
 	mov r0, r8
 	bl sub_8002DA0
@@ -36031,6 +36034,9 @@ sub_8013B38: @ 0x08013B38
 	str r2, [sp, #0x30]
 	mov sl, r2
 	bl sub_8013F04
+.ifdef MKSC_RING
+	bl ringMirror_multiPakReset
+.endif
 	mov r0, sp
 	adds r0, #8
 	str r0, [sp, #0x3c]
@@ -36110,6 +36116,10 @@ _08013BE4:
 	mov r6, sb
 	cmp r6, #4
 	ble _08013BB0
+.ifdef MKSC_RING
+	mov r0, sp
+	bl ringMirror_multiPakPackTx
+.endif
 	mov r0, sp
 	ldr r1, [sp, #0x3c]
 	movs r2, #0
@@ -36155,6 +36165,13 @@ _08013C26:
 	lsls r2, r2, #8
 	cmp r0, r2
 	bne _08013CAE
+.ifdef MKSC_RING
+	ldr r1, [sp, #0x3c]
+	add r1, sl
+	adds r0, r5, #0
+	bl ringMirror_multiPakOnRx
+	mov r1, sl
+.endif
 	movs r4, #0
 	mov r0, sp
 	adds r0, #0xa
@@ -36252,6 +36269,10 @@ _08013D04:
 	beq _08013D0E
 	b _08013B66
 _08013D0E:
+.ifdef MKSC_RING
+	ldr r0, [sp, #0x30]
+	bl ringMirror_multiPakFinalize
+.endif
 	bl sub_8001B4C
 	bl sub_8001ADC
 	ldr r0, _08013D38 @ =sub_8013D40

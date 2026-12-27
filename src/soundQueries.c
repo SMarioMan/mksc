@@ -13,11 +13,11 @@ extern s8 gRingPendingPan;
 extern u8 gRingHasPendingPan;
 extern const void* gRingPendingState;
 extern const SoundPosition* gRingPendingPos;
-extern bool32 ring_active(void);
+extern bool32 ring_sharedAudioEnabled(void);
 
 static inline bool32 ring_sfxPanEnabled(void)
 {
-    return ringSettings_stereoPanning() && !(ring_active() && ringSettings_activeSharedAudio());
+    return ringSettings_stereoPanning() && !ring_sharedAudioEnabled();
 }
 
 static inline bool32 isTrackablePtr(const void* ptr)

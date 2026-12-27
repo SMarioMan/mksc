@@ -27,6 +27,14 @@ void ringMirror_recordCupResult(u8 cup, u8 is2P, u8 trophy, u8 rank);
 bool32 ringMirror_isRaceActive(void);
 u16 ringMirror_swapKeys(u16 keys);
 void ringMirror_setupClassMenu(u32* widgetBlock);
+void ringMirror_clearMode(void);
+void ringMirror_resetSession(void);
+void ringMirror_multiPakReset(void);
+void ringMirror_multiPakPackTx(u16* txPacket);
+void ringMirror_multiPakOnRx(u32 peerId, const u16* rxPacket);
+void ringMirror_multiPakFinalize(u32 receivedMask);
+bool32 ringMirror_hasMultiPakStockPeer(void);
+bool32 ringMirror_isDefinitiveMultiPak(void);
 s32 ringMirror_onSelectClass(s32 selectedValue);
 s32 ringMirror_charConfirmTargetAngle(void);
 

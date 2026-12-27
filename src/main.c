@@ -298,7 +298,7 @@ static void updateKeys(void)
         {
             extern bool32 ringMirror_isRaceActive(void);
             extern u16 ringMirror_swapKeys(u16);
-            if (!ring_active())
+            if (!ring_active() && !sio2_isConnected())
             {
                 int localId = sio2_sMPlayerId.mPlayerId;
                 if (localId == -1)

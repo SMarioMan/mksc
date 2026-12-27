@@ -633,6 +633,12 @@ bool32 title_main(void)
         (state->field_38 + i)->field_C = 5;
 
     m4aMPlayAllStop();
+#ifdef MKSC_RING
+    {
+        extern void ringMirror_resetSession(void);
+        ringMirror_resetSession();
+    }
+#endif
     oam_init();
     state->dispCnt = 0;
     state->bldCnt = BLDCNT_TGT1_ALL | BLDCNT_EFFECT_LIGHTEN;

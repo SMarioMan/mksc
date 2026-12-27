@@ -115,3 +115,5 @@ typedef struct
     u8 active;
 } RingPipe;
 extern volatile RingPipe ring_pipe;
+extern u32 ring_ewramScratch[128];
+extern u32 ring_balloonOffsetCache[16];

@@ -95,7 +95,8 @@ void ringOptions_initTitleOption(void)
         { 0, -30, 8, 40 }, /* N from SINGLE */
         { 0, -39, 7, 47 }, /* S from SINGLE */
     };
-    u16 tiles[256];
+    extern u32 ring_ewramScratch[128];
+    u16* tiles = (u16*)ring_ewramScratch;
     int i, row, col, x, offset;
     for (i = 0; i < 256; i++) tiles[i] = 0;
 
@@ -120,7 +121,7 @@ void ringOptions_initTitleOption(void)
             }
         }
     }
-    CpuCopy16(tiles, (void*)(OBJ_VRAM0 + 0x7C00), sizeof(tiles));
+    CpuCopy16(tiles, (void*)(OBJ_VRAM0 + 0x7C00), 256 * sizeof(u16));
 }
 
 void ringOptions_drawTitleOption(int y, bool32 selected)
@@ -255,7 +256,9 @@ static void optText(u16* fb, int x, int y, const char* s, u8 fg, u8 shadow)
 
 static void optDrawBg(u16* fb, int scroll)
 {
-    u32 lineA[60], lineB[60];
+    extern u32 ring_ewramScratch[128];
+    u32* lineA = &ring_ewramScratch[0];
+    u32* lineB = &ring_ewramScratch[60];
     int y, x;
     int sx = scroll & 31;
     for (x = 0; x < 240; x += 4)

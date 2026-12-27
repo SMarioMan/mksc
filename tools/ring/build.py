@@ -193,7 +193,7 @@ def main():
     # above the last native global (0x0203EC8C), outside all graphics scratch.
     link = link.replace(
         '        . = 0x3EBE8;\n        gMenuState = .; . += 4;',
-        '        . = 0x3D400;\n'
+        '        . = 0x3D000;\n'
         '        src/ringProjection.O3.o(.bss);\n'
         '        src/ringProjection.O3.o(COMMON);\n'
         '        src/ringSoundControl.O3.o(.bss);\n'

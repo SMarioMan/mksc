@@ -23,6 +23,7 @@ typedef struct { s16 pa,pb,pc,pd; s32 dx,dy; } Affine;
 volatile Affine BgAffineBuf[2][96];
 s32 gSinTable[1024];
 u8 gRingMirrorMode = 0;
+u32 ring_vblankStack[128] __attribute__((aligned(8)));
 const unsigned short ring_sSpriteReciprocal[] = {
 #include "ringReciprocal.inc"
 };

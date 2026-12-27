@@ -9,6 +9,7 @@ extern int ring_sharedMusicActive(void);
 extern bool32 ring_active(void);
 extern int ring_sharedMusicMuted(void);
 extern int ring_sharedAudioMuted(struct MusicPlayerInfo*, struct SongHeader*);
+extern bool32 ring_sharedAudioEnabled(void);
 extern u16 ring_sharedMusicSong(u16 song);
 extern int ring_keepSharedRaceMusic(void);
 extern bool32 ringSettings_activeSharedAudio(void);
@@ -859,7 +860,7 @@ void TrkVolPitSet(struct MusicPlayerInfo* mplayInfo, struct MusicPlayerTrack* tr
 
         x = (u32)(track->vol * track->volX) >> 5;
 #ifdef MKSC_RING
-        if (ring_active() && ringSettings_activeSharedAudio() && mplayInfo != gMPlayTable[0].info)
+        if (ring_sharedAudioEnabled() && mplayInfo != gMPlayTable[0].info)
         {
             /* Native coin-warning sequence 194 repeats frequently. Keep its
              * former quarter gain while all other effects use half gain. */

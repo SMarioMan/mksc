@@ -60,11 +60,7 @@ BalloonEffect* battle_spawnDriverBalloons(Driver* driver)
                 break;
         }
         balloons[i]->updateFunc = battle_updateBalloon;
-#ifdef MKSC_RING
-        balloons[i]->cellData = ring_balloonCell(driver);
-#else
         balloons[i]->cellData = _0807B534;
-#endif
     }
     return balloons[0];
 }
@@ -81,6 +77,7 @@ void battle_updateBalloon(BalloonEffect* balloon)
     s16 depthOffset;
 
 #ifdef MKSC_RING
+    extern u8 gRingBalloonColors;
     /* Hidden owners cannot draw balloons. Keep animation and elimination work,
      * but postpone cell lookup, trigonometry, and projection until visible. */
     if ((driver->drawFlags & 0x10) == 0)
@@ -92,7 +89,7 @@ void battle_updateBalloon(BalloonEffect* balloon)
         return;
     }
     /* Driver IDs are assigned after balloon creation; resolve once per balloon. */
-    if (balloon->cellData == _0807B534)
+    if (gRingBalloonColors && balloon->cellData == _0807B534)
         balloon->cellData = ring_balloonCell(driver);
 #endif
 

@@ -369,7 +369,8 @@ static const RingXBound* ring_scanXOverlapARM(const RingXBound* cur, const RingX
 static void collideActiveActive(const CollisionList* colList)
 {
 #ifdef MKSC_RING
-    RingXBound aBounds[24];
+    extern u32 ring_ewramScratch[128];
+    RingXBound* aBounds = (RingXBound*)ring_ewramScratch;
     int count = colList->activeCount;
     int i;
     for (i = 0; i < count; i++)
@@ -474,7 +475,8 @@ static void collideActivePassiveFast(const CollisionList* colList, u8* cpoiStart
 static void collideActivePassive(const CollisionList* colList)
 {
 #ifdef MKSC_RING
-    RingXBound pBounds[64];
+    extern u32 ring_ewramScratch[128];
+    RingXBound* pBounds = (RingXBound*)ring_ewramScratch;
     int pCount = colList->passiveCount;
     int aCount = colList->activeCount;
     int i, j;

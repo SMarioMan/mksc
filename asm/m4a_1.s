@@ -30,20 +30,50 @@ SoundMain_1:
 	str r3, [r0, o_SoundInfo_ident]
 	push {r4-r7,lr}
 .ifdef MKSC_RING
+	@ Run ring_audioMixCounter, MPlayMain, and CgbSound BEFORE allocating the
+	@ 0x160-byte stereo left mix buffer on sp_usr so chained music players
+	@ (~240 B) never stack underneath the idle 352-byte PCM scratch buffer.
+	movs r4, r0
+	@ Snapshot before music callbacks: VBlank may advance the DMA counter.
+	bl ring_audioMixCounter
+	movs r5, r0
+	ldrb r6, [r4, o_SoundInfo_maxLines]
+	cmp r6, 0 @ if maxLines is 0, there is no maximum
+	beq SoundMain_3
+	ldr r2, lt_REG_VCOUNT
+	ldrb r2, [r2]
+	cmp r2, VCOUNT_VBLANK
+	bhs SoundMain_2
+	adds r2, TOTAL_SCANLINES
+SoundMain_2:
+	adds r6, r2
+SoundMain_3:
+	ldr r3, [r4, o_SoundInfo_func]
+	cmp r3, 0
+	beq SoundMain_4
+	ldr r0, [r4, o_SoundInfo_intp]
+	bl _0805F61E
+SoundMain_4:
+	movs r0, r4
+	ldr r3, [r4, o_SoundInfo_CgbSound]
+	bl _0805F61E
 	sub sp, #0x160
-.endif
+	movs r0, r4
 	mov r1, r8
 	mov r2, r9
 	mov r3, r10
 	mov r4, r11
 	push {r0-r4}
 	sub sp, 0x18
-.ifdef MKSC_RING
-    @ Snapshot before music callbacks: VBlank may advance the DMA counter.
-    bl ring_audioMixCounter
-    str r0, [sp, 0x10]
-    ldr r0, [sp, 0x18]
-.endif
+	str r5, [sp, 0x10]
+	str r6, [sp, 0x14]
+.else
+	mov r1, r8
+	mov r2, r9
+	mov r3, r10
+	mov r4, r11
+	push {r0-r4}
+	sub sp, 0x18
 	ldrb r1, [r0, o_SoundInfo_maxLines]
 	cmp r1, 0 @ if maxLines is 0, there is no maximum
 	beq SoundMain_3
@@ -66,6 +96,7 @@ SoundMain_4:
 	ldr r3, [r0, o_SoundInfo_CgbSound]
 	bl _0805F61E
 	ldr r0, [sp, 0x18]
+.endif
 	ldr r3, [r0, o_SoundInfo_pcmSamplesPerVBlank]
 	mov r8, r3
 	ldr r5, lt_o_SoundInfo_pcmBuffer

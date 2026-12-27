@@ -156,16 +156,28 @@ void ring_profileRender(void)
 }
 
 static u8 sMusicRacing, sSharedSong, sSharedFinalLap, sCourseMusicStarted;
+
+bool32 ring_sharedAudioEnabled(void)
+{
+    extern bool32 ringMirror_isDefinitiveMultiPak(void);
+    return (sRing.enabled || ringMirror_isDefinitiveMultiPak()) &&
+           ringSettings_activeSharedAudio();
+}
+
 int ring_sharedMusicActive(void)
 {
-    return sRing.enabled && sRing.inGame && sMusicRacing && ringSettings_activeSharedAudio();
+    if (!ring_sharedAudioEnabled())
+        return FALSE;
+    if (sRing.enabled)
+        return sRing.inGame && sMusicRacing;
+    return gSceneState.sceneMainFunc == race_main;
 }
 int ring_sharedMusicMuted(void)
 {
-    if (!ringSettings_activeSharedAudio())
+    if (!ring_sharedAudioEnabled())
         return FALSE;
     return (sRing.enabled && sRing.count && sRing.id != 0) ||
-           (!sRing.enabled && sio2_isConnected() && sio2_sMPlayerId.mPlayerId != 0);
+           (!sRing.enabled && sio2_sMPlayerId.mPlayerId != 0);
 }
 /* The stock mixer dedicates players 1/2 to the local engine/voice and
  * players 3/4 to remote racers. Keeping only local channels lets eight
@@ -175,31 +187,43 @@ int ring_sharedAudioMuted(struct MusicPlayerInfo* player, struct SongHeader* son
     extern const u16 _080ECB78[8];
     extern const u16 _080ECBC8[8][4], _080ECC08[8][4];
     extern const u16 _080ECC48[8][2], _080ECC88[8][2];
-    u32 i, character;
+    extern bool32 ringMirror_isDefinitiveMultiPak(void);
+    u32 i, character, localId;
+    bool32 inRace, isBattle, isGp;
     Driver* local;
-    if (!sRing.enabled) return FALSE;
-    if (sRing.monitor) return !ringSettings_directorAudio();
+    if (!sRing.enabled && !ringMirror_isDefinitiveMultiPak()) return FALSE;
+    if (sRing.enabled && sRing.monitor) return !ringSettings_directorAudio();
     if (!ringSettings_activeSharedAudio()) return FALSE;
-    if (player == gMPlayTable[0].info && ring_sharedMusicActive() && !sBattle &&
+    inRace = sRing.enabled ? sRing.inGame : (gSceneState.sceneMainFunc == race_main);
+    isBattle = sRing.enabled ? sBattle : ((gSceneState.raceState.curRaceStateUnknown & 0x800) != 0);
+    isGp = sRing.enabled ? (sGame == GP_MODE) : ((gSceneState.raceState.curRaceStateUnknown & 0x100) != 0);
+    localId = sRing.enabled ? sRing.id : (u32)sio2_sMPlayerId.mPlayerId;
+    if (player == gMPlayTable[0].info && ring_sharedMusicActive() && !isBattle &&
         (song == gSongTable[5].header || song == gSongTable[6].header || song == gSongTable[7].header))
     {
         RaceState* state = &gSceneState.raceState;
         u32 finished = 0;
         for (i = 0; i < state->driverCount; i++)
-            if (state->drivers[i]->lap >= (sGame == GP_MODE ? state->finishLap : 0x83)) finished++;
+            if (state->drivers[i]->lap >= (isGp ? state->finishLap : 0x83)) finished++;
         /* One console finishing must not replace the other racers' music. */
         return finished < state->driverCount - 1;
     }
-    if (!sRing.inGame)
+    if (!inRace)
     {
         /* Mode, course and results pages replay the same host input on all
          * peers. Emit their common menu effects once. Character selection
          * keeps each console's own navigation/confirmation sounds. */
-        return sRing.count && sRing.id != 0 && !sNativeCharacterMenu;
+        if (sRing.enabled)
+            return sRing.count && sRing.id != 0 && !sNativeCharacterMenu;
+        {
+            extern bool32 spm_main(void);
+            return localId != 0 && gSceneState.sceneMainFunc != spm_main;
+        }
     }
     if (player == gMPlayTable[3].info || player == gMPlayTable[4].info) return TRUE;
     if (player != gMPlayTable[2].info && player != gMPlayTable[6].info) return FALSE;
-    local = gSceneState.raceState.drivers[sRing.id];
+    if (localId >= gSceneState.raceState.driverCount) return FALSE;
+    local = gSceneState.raceState.drivers[localId];
     if (!local) return FALSE;
     character = *(u32*)((u8*)local + 0x4C) & 7;
     if (player == gMPlayTable[2].info)
@@ -222,10 +246,11 @@ int ring_sharedAudioMuted(struct MusicPlayerInfo* player, struct SongHeader* son
 
 u16 ring_sharedMusicSong(u16 song)
 {
+    bool32 isBattle = sRing.enabled ? sBattle : ((gSceneState.raceState.curRaceStateUnknown & 0x800) != 0);
     /* Let the native countdown request the first course song. Physics and
      * the introductory fanfare both begin before Lakitu gives the start. */
     if (ring_sharedMusicActive() &&
-        song == (sBattle ? SONG_BATTLE : track_getRaceMusic(&gSceneState.raceState)))
+        song == (isBattle ? SONG_BATTLE : track_getRaceMusic(&gSceneState.raceState)))
         sCourseMusicStarted = TRUE;
     return ring_sharedMusicActive() && song >= 5 && song <= 7 ? 5 : song;
 }
@@ -233,11 +258,13 @@ u16 ring_sharedMusicSong(u16 song)
 int ring_keepSharedRaceMusic(void)
 {
     RaceState* state = &gSceneState.raceState;
+    bool32 isBattle = sRing.enabled ? sBattle : ((state->curRaceStateUnknown & 0x800) != 0);
+    bool32 isGp = sRing.enabled ? (sGame == GP_MODE) : ((state->curRaceStateUnknown & 0x100) != 0);
     u32 i, finished = 0;
-    if (!ring_sharedMusicActive() || ring_sharedMusicMuted() || !sCourseMusicStarted || sBattle ||
+    if (!ring_sharedMusicActive() || ring_sharedMusicMuted() || !sCourseMusicStarted || isBattle ||
         (state->raceOptions & 0x40)) return FALSE;
     for (i = 0; i < state->driverCount; i++)
-        if (state->drivers[i]->lap >= (sGame == GP_MODE ? state->finishLap : 0x83)) finished++;
+        if (state->drivers[i]->lap >= (isGp ? state->finishLap : 0x83)) finished++;
     /* Native local-finish cleanup stops the BGM before requesting a result
      * song. Preserve its playback position while other humans are racing. */
     return finished && finished < state->driverCount - 1;
@@ -249,15 +276,18 @@ static void ring_updateSharedMusic(void)
     extern void m4aMPlayTempoControl(struct MusicPlayerInfo*, u16);
     RaceState* state = &gSceneState.raceState;
     extern u16 ring_raceEffectMusic(const RaceState*);
+    bool32 isBattle = sRing.enabled ? sBattle : ((state->curRaceStateUnknown & 0x800) != 0);
+    bool32 isGp = sRing.enabled ? (sGame == GP_MODE) : ((state->curRaceStateUnknown & 0x100) != 0);
     u32 i, fast = 0, music, effect, finished = 0, alive = 0;
     if (ring_sharedMusicMuted())
     {
         if (!(gMPlayTable[0].info->status & MUSICPLAYER_STATUS_PAUSE))
             m4aMPlayStop(gMPlayTable[0].info);
         sSharedSong = 0; sSharedFinalLap = 0;
+        if (!ring_sharedMusicActive()) sCourseMusicStarted = 0;
         return;
     }
-    if (!ring_sharedMusicActive()) { sSharedSong = 0; sSharedFinalLap = 0; return; }
+    if (!ring_sharedMusicActive()) { sSharedSong = 0; sSharedFinalLap = 0; sCourseMusicStarted = 0; return; }
     if (!sCourseMusicStarted) return;
     if (state->raceOptions & 0x40) return;
     /* Physics begins during the native opening fanfare. Do not treat its
@@ -272,13 +302,13 @@ static void ring_updateSharedMusic(void)
     {
         Driver* driver = state->drivers[i];
         if (driver->field_48 & 8) fast = 1;
-        if (driver->lap >= (sGame == GP_MODE ? state->finishLap : 0x83)) finished++;
+        if (driver->lap >= (isGp ? state->finishLap : 0x83)) finished++;
         if (driver->balloonsRemaining) alive++;
     }
     /* Preserve the common result jingle during native end-of-race cleanup. */
-    if ((!sBattle && finished >= state->driverCount - 1) || (sBattle && alive <= 1)) return;
-    fast = sBattle ? 0 : fast || sSharedFinalLap;
-    music = sBattle ? 18 : track_getRaceMusic(state);
+    if ((!isBattle && finished >= state->driverCount - 1) || (isBattle && alive <= 1)) return;
+    fast = isBattle ? 0 : fast || sSharedFinalLap;
+    music = isBattle ? 18 : track_getRaceMusic(state);
     /* Native timers belong to every racer, including CPUs. Star takes
      * priority over lightning until the last protected racer loses it. */
     effect = ring_raceEffectMusic(state);
@@ -534,7 +564,7 @@ static bool32 results_main(void);
 
 bool32 ring_preserveRaceDisplay(void)
 {
-    return sRing.enabled && gSceneState.sceneMainFunc == results_main;
+    return gSceneState.sceneMainFunc == results_main;
 }
 /* Background driver updates may finish the last racer after the page opens.
  * Those native race cues must not replace the results theme. */
@@ -1323,6 +1353,10 @@ void ring_stop(void)
     sRing.enabled = FALSE;
     sPipe.active = FALSE;
     ringSettings_clearHostOverrides();
+    {
+        extern void ringMirror_resetSession(void);
+        ringMirror_resetSession();
+    }
     sTickEpochStarted = FALSE;
     sio2_sMPlayerId.mPlayerId = -1;
     sio2_sMPlayerId.playerCount = 0;
@@ -1540,11 +1574,31 @@ static const u16 sKartMarkerCells[8][4] = {
     {1,0x40F6,0x01F8,0x47E4},{1,0x40F6,0x01F8,0x57E5},
     {1,0x40F6,0x01F8,0x67E6},{1,0x40F6,0x01F8,0x77E7}
 };
+static u32 ring_activeIdentityCount(void)
+{
+    extern bool32 ringMirror_isDefinitiveMultiPak(void);
+    u32 count;
+    if (sRing.enabled)
+    {
+        count = sGame == GP_MODE ? 8u : sRing.count;
+        if (sBattle && gSceneState.raceState.driverCount > count)
+            count = gSceneState.raceState.driverCount;
+    }
+    else if (ringMirror_isDefinitiveMultiPak())
+    {
+        count = gSceneState.raceState.driverCount;
+        if (!count) count = sio2_sMPlayerId.playerCount;
+    }
+    else
+        return 0;
+    return count > 8u ? 8u : count;
+}
 const u16* ring_playerMarker(unsigned id)
 {
+    extern bool32 ringMirror_isDefinitiveMultiPak(void);
     if (!gRingPlayerMarkers)
         return (const u16*)1;
-    return sRing.enabled && id < (sGame == GP_MODE ? 8 : sRing.count)
+    return (sRing.enabled || ringMirror_isDefinitiveMultiPak()) && id < ring_activeIdentityCount()
         ? sKartMarkerCells[id] : 0;
 }
 static const u16 sBalloonCells[8][4] = {
@@ -1555,7 +1609,7 @@ static const u16 sBalloonCells[8][4] = {
 };
 static bool32 ring_isMultiPakBattle(void)
 {
-    return !sRing.enabled && sio2_isConnected() &&
+    return !sRing.enabled && (sio2_isConnected() || gRingBattleCpuMask) &&
            gSceneState.sceneMainFunc == race_main &&
            (gSceneState.raceState.curRaceStateUnknown & 0x800);
 }
@@ -1590,6 +1644,12 @@ const u16* ring_balloonHudCell(unsigned id)
 }
 bool32 ring_showRaceIdentity(void)
 {
+    extern bool32 ringMirror_isDefinitiveMultiPak(void);
+    if (ringMirror_isDefinitiveMultiPak() && gSceneState.sceneMainFunc == race_main)
+    {
+        bool32 isBattle = (gSceneState.raceState.curRaceStateUnknown & 0x800) != 0;
+        return gRingPlayerMarkers || gRingMinimapColors || (isBattle && gRingBalloonColors);
+    }
     if (ring_isMultiPakBattle())
         return gRingBalloonColors != 0;
     if (!(sRing.enabled && sRing.inGame))
@@ -1598,14 +1658,32 @@ bool32 ring_showRaceIdentity(void)
 }
 u32 ring_identityWanted(void)
 {
+    extern bool32 ringMirror_isDefinitiveMultiPak(void);
     u32 players, wanted = 0;
+    if (ringMirror_isDefinitiveMultiPak() && gSceneState.sceneMainFunc == race_main)
+    {
+        bool32 isBattle = (gSceneState.raceState.curRaceStateUnknown & 0x800) != 0;
+        u32 count = ring_activeIdentityCount();
+        if (!count) return 0;
+        players = (1U << count) - 1;
+        if (gRingPlayerMarkers)
+            wanted |= players;
+        if (isBattle && gRingBalloonColors)
+            wanted |= (players << 8) | (players << 16);
+        if (gRingMinimapColors)
+            wanted |= (players << 24);
+        return wanted;
+    }
     if (ring_isMultiPakBattle())
     {
-        if (!gRingBalloonColors) return 0;
-        players = (1U << sio2_sMPlayerId.playerCount) - 1;
+        u32 count = gSceneState.raceState.driverCount;
+        if (!count) count = sio2_sMPlayerId.playerCount;
+        if (count > 8u) count = 8u;
+        if (!gRingBalloonColors || !count) return 0;
+        players = (1U << count) - 1;
         return (players << 8) | (players << 16);
     }
-    players = (1U << (sGame == GP_MODE ? 8 : sRing.count)) - 1;
+    players = (1U << ring_activeIdentityCount()) - 1;
     if (gRingPlayerMarkers)
         wanted |= players;
     if (sBattle && gRingBalloonColors)
@@ -1626,8 +1704,10 @@ void sub_804DCB0(RaceState* state)
     {
         u8 order[8];
         u32 i, j;
-        for (i = 0; i < sRing.count; i++) order[i] = i;
-        for (i = 1; i < sRing.count; i++)
+        u32 count = state->driverCount ? state->driverCount : sRing.count;
+        if (count > 8u) count = 8u;
+        for (i = 0; i < count; i++) order[i] = i;
+        for (i = 1; i < count; i++)
         {
             u8 id = order[i];
             u32 balloons = state->drivers[id]->balloonsRemaining;
@@ -1636,7 +1716,7 @@ void sub_804DCB0(RaceState* state)
             { order[j] = order[j - 1]; j--; }
             order[j] = id;
         }
-        for (i = 0; i < 4; i++) sBattleHudIds[i] = order[i < state->driverCount ? i : 0];
+        for (i = 0; i < 4; i++) sBattleHudIds[i] = i < count ? order[i] : 0;
     }
     ring_stockBattleHud(state);
 }
@@ -1662,7 +1742,8 @@ void sub_804F2C0(RaceState* state)
 
 void sub_804E7EC(Driver* driver, int local)
 {
-    if (!sRing.enabled || !gRingMinimapColors)
+    extern bool32 ringMirror_isDefinitiveMultiPak(void);
+    if (!(sRing.enabled || ringMirror_isDefinitiveMultiPak()) || !gRingMinimapColors)
         ring_stockMapMarker(driver, local);
     else
     {
@@ -1670,7 +1751,7 @@ void sub_804E7EC(Driver* driver, int local)
         int scale = sub_8032D0C(&gSceneState.raceState) + 19;
         u32 id = driver->playerId;
         int mx;
-        if (id >= (sGame == GP_MODE ? 8 : sRing.count)) return;
+        if (id >= ring_activeIdentityCount()) return;
         mx = driver->actor.posX >> scale;
         if (gRingMirrorMode) mx = 63 - mx;
         /* Native 8x8 marker: offset 4 plus its central pixels at 3/4.
@@ -1937,7 +2018,7 @@ void ring_initTitleOption(void)
      * with the stock 4-pixel word gap (x=30..33). Occupied columns 6..58 stay
      * centered on column 32 of the cell. */
     static const s16 slices[3][4] = { {0,32,6,6}, {0,-33,18,12}, {5,25,25,34} };
-    u16 tiles[256];
+    u16* tiles = (u16*)ring_ewramScratch;
     int i, row, col, x, offset;
     for (i = 0; i < 256; i++) tiles[i] = 0;
     for (i = 0; i < 3; i++)
@@ -1951,7 +2032,7 @@ void ring_initTitleOption(void)
                     tiles[offset] = (tiles[offset] & ~(15 << ((x % 4) * 4))) |
                         (pixel << ((x % 4) * 4));
             }
-    CpuCopy16(tiles, (void*)(OBJ_VRAM0 + 0x7E00), sizeof(tiles));
+    CpuCopy16(tiles, (void*)(OBJ_VRAM0 + 0x7E00), 256 * sizeof(u16));
 }
 
 void ring_drawTitleOption(int y, bool32 selected)
@@ -2014,6 +2095,11 @@ static void prepareRace(const u8* characters, int mode, int engine, int course, 
     sMusicRacing = sSharedSong = sSharedFinalLap = sCourseMusicStarted = FALSE;
     sTickEpochStarted = FALSE;
     sGame = mode; sBattle = mode == BATTLE_MODE; sEngine = engine; sCourse = course; sRetro = retro;
+    if (sBattle)
+    {
+        extern u8 gRingMirrorMode;
+        gRingMirrorMode = 0;
+    }
     if (sBattle && (course < 0 || course > 3)) { sRing.failed = TRUE; return; }
     if (!sBattle && (course < 0 || course > 19)) { sRing.failed = TRUE; return; }
     scene_setVBlankFunc(0);
@@ -2243,10 +2329,11 @@ static void nativeLabelCompress(const u8* tiles, int bytes, u8* output)
 
 static void ring_initNativeLabels(SpmState* menu)
 {
-    u32 raw[128];
+    u32* raw;
     int i;
     sNativeMenuContext = menu;
     sNativeMenuExtras = frmheap_calloc(&gSceneState.raceState.frameHeap, 1, sizeof(NativeMenuExtras));
+    raw = sNativeMenuExtras->nativeMarkerTiles;
     if (ring_viewPlayerId() >= 4)
     {
         int slot = ring_viewPlayerId() - 4;
@@ -2706,9 +2793,10 @@ static int ring_chooseNativeCharacters(u8* characters, int mode, int engine)
 bool32 ring_chooseMultiPakMode(SpmState* menu, int resume)
 {
     extern bool32 spm_chooseModeAndClass(SpmState*, int resume);
+    extern bool32 ringMirror_isDefinitiveMultiPak(void);
     s32 savedLastPlayer = menu->lastPlayer;
     bool32 accepted;
-    if (savedLastPlayer >= 2)
+    if (savedLastPlayer >= 2 && ringMirror_isDefinitiveMultiPak())
     {
         sMultiPakCountOverride = (u8)savedLastPlayer;
         menu->lastPlayer = 1;
@@ -2764,6 +2852,11 @@ static int ring_chooseNativeMode(int* mode, int* engine, bool32 chooseMode)
     }
     *mode = menu->gamemode == GAMEMODE_GP ? GP_MODE : menu->gamemode == GAMEMODE_BATTLE ? BATTLE_MODE : VS_MODE;
     *engine = *mode == BATTLE_MODE ? 0 : menu->raceSpeed;
+    if (*mode == BATTLE_MODE)
+    {
+        extern void ringMirror_clearMode(void);
+        ringMirror_clearMode();
+    }
     return TRUE;
 }
 
@@ -2941,123 +3034,63 @@ static void ring_rollRandomTrack(SpmState* menu, int state)
     }
 }
 
-static const u8 sRandPromptFont[9][7] = {
-    {0x0F,0x10,0x10,0x0E,0x01,0x01,0x1E}, /* S */
-    {0x1F,0x10,0x10,0x1E,0x10,0x10,0x1F}, /* E */
-    {0x10,0x10,0x10,0x10,0x10,0x10,0x1F}, /* L */
-    {0x00,0x0C,0x0C,0x00,0x0C,0x0C,0x00}, /* : */
-    {0x1E,0x11,0x11,0x1E,0x14,0x12,0x11}, /* R */
-    {0x0E,0x11,0x11,0x1F,0x11,0x11,0x11}, /* A */
-    {0x11,0x19,0x15,0x13,0x11,0x11,0x11}, /* N */
-    {0x1E,0x11,0x11,0x11,0x11,0x11,0x1E}, /* D */
-    {0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* space */
-};
-
-static u8 sRandPromptUploaded;
 u8 gRingShuffleMode;
 
-static void ring_drawRandomPrompt(void)
+void ring_resetMultiPakSession(void)
 {
-    static const u16 cells[] = {
-        2,
-        0x40F8, 0x81E0, 0xE3D0, /* left 32x16, palette 14, tile 0x3D0 */
-        0x40F8, 0x8000, 0xE3D8  /* right 32x16, palette 14, tile 0x3D8 */
-    };
-    Vec2s16 pos;
-    if (!sRandPromptUploaded)
+    u32 i;
+    for (i = 0; i < 8; i++)
     {
-        static const u8 indices[8] = {0, 1, 2, 3, 4, 5, 6, 7}; /* SEL:RAND */
-        u16 tiles[256];
-        u16* objPltt;
-        int i, row, col;
-        for (i = 0; i < 256; i++) tiles[i] = 0;
-        for (i = 0; i < 8; i++)
-        {
-            int g = indices[i];
-            int bx = 8 + i * 6;
-            int by = 4;
-            for (row = 0; row < 7; row++)
-            {
-                for (col = 0; col < 5; col++)
-                {
-                    if (sRandPromptFont[g][row] & (0x10 >> col))
-                    {
-                        int dy, dx;
-                        for (dy = -1; dy <= 1; dy++)
-                        {
-                            for (dx = -1; dx <= 1; dx++)
-                            {
-                                int x = bx + col + dx;
-                                int y = by + row + dy;
-                                int off;
-                                if (x < 0 || x >= 64 || y < 0 || y >= 16) continue;
-                                off = (x / 32) * 128 + (y / 8) * 64 + ((x % 32) / 8) * 16 + (y % 8) * 2 + (x % 8) / 4;
-                                tiles[off] = (u16)((tiles[off] & ~(15u << ((x % 4) * 4))) | (1u << ((x % 4) * 4)));
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        for (i = 0; i < 8; i++)
-        {
-            int g = indices[i];
-            int bx = 8 + i * 6;
-            int by = 4;
-            u16 fill = (i < 3) ? 2u : 3u; /* SEL in gold, :RAND in white */
-            for (row = 0; row < 7; row++)
-            {
-                for (col = 0; col < 5; col++)
-                {
-                    if (sRandPromptFont[g][row] & (0x10 >> col))
-                    {
-                        int x = bx + col;
-                        int y = by + row;
-                        int off = (x / 32) * 128 + (y / 8) * 64 + ((x % 32) / 8) * 16 + (y % 8) * 2 + (x % 8) / 4;
-                        tiles[off] = (u16)((tiles[off] & ~(15u << ((x % 4) * 4))) | (fill << ((x % 4) * 4)));
-                    }
-                }
-            }
-        }
-        CpuCopy16(tiles, (void*)(OBJ_VRAM0 + 0x7A00), sizeof(tiles));
-        objPltt = pltt_getBuffer(PLTT_BUFFER_OBJ);
-        objPltt[14 * 16 + 1] = 0x0000; /* black outline */
-        objPltt[14 * 16 + 2] = 0x03FF; /* gold */
-        objPltt[14 * 16 + 3] = 0x7FFF; /* white */
-        pltt_setDirtyFlag(TRUE);
-        sRandPromptUploaded = 1;
+        sRoundScores[i] = 0;
+        sRoundPrevScores[i] = 0;
+        sBattlePlaces[i] = 0xFF;
     }
-    pos.x = 196;
-    pos.y = 150;
-    oam_renderCellData(cells, &pos, 0, 0, 0, 0);
+    sEliminated = 0;
+    sRoundEndGrace = 0;
+    gRingShuffleMode = 0;
 }
 
-/* Lockstep-deterministic next random course/arena for Ring Shuffle Mode in results_main. */
-static void ring_pickNextShuffleCourse(int* courseOut, int* retroOut)
+/* Lockstep-deterministic next random course/arena for Ring & Multi-Pak Shuffle Mode in results_main. */
+static void ring_pickNextShuffleCourse(int* courseOut, int* retroOut, u32 salt)
 {
-    u32 seed = (sRing.rounds * 1664525u + 1013904223u) ^ ((u32)(*courseOut) << 8) ^ ((u32)(*retroOut) << 16);
+    extern int sub_8013FA0(int cc);
+    extern int sub_8013FF0(int cup, int cc);
+    u32 base = sRing.enabled ? sRing.rounds : (salt ^ (gRingRandomRollCount * 2654435761u));
+    u32 seed = (base * 1664525u + 1013904223u) ^ ((u32)(*courseOut) << 8) ^ ((u32)(*retroOut) << 16);
     if (sBattle)
     {
-        bool32 canRetro = (sRingExtraLockMask != 0x7FFF);
-        u32 total = canRetro ? 8u : 4u;
-        u32 mask = total - 1u;
-        u32 cur = (u32)((*retroOut ? 4 : 0) + (*courseOut & 3));
-        u8 fullMask = (u8)((1u << total) - 1u);
-        u32 pick = seed & mask, tries;
-        if ((sRandomTrackBagBattle & fullMask) == fullMask)
-            sRandomTrackBagBattle = 0;
-        for (tries = 0; tries < total; tries++)
+        bool32 canRetro = FALSE;
+        if (sRing.enabled)
+            canRetro = (sRingExtraLockMask != 0x7FFF);
+        else
         {
-            u32 cand = (pick + tries) & mask;
-            if (cand != cur && !(sRandomTrackBagBattle & (1u << cand)))
-            {
-                pick = cand;
-                break;
-            }
+            u32 cup, c;
+            for (cup = 0; cup < 5 && !canRetro; cup++)
+                for (c = 0; c < 3 && !canRetro; c++)
+                    if (sub_8013FF0((int)cup, (int)c) == 0)
+                        canRetro = TRUE;
         }
-        sRandomTrackBagBattle |= (u8)(1u << pick);
-        *retroOut = (pick >= 4u) ? 1 : 0;
-        *courseOut = (int)(pick & 3u);
+        {
+            u32 total = canRetro ? 8u : 4u;
+            u32 mask = total - 1u;
+            u32 cur = (u32)((*retroOut ? 4 : 0) + (*courseOut & 3));
+            u8 fullMask = (u8)((1u << total) - 1u);
+            u32 pick = seed & mask, tries;
+            if ((sRandomTrackBagBattle & fullMask) == fullMask)
+                sRandomTrackBagBattle = 0;
+            for (tries = 0; tries < total; tries++)
+            {
+                u32 cand = (pick + tries) & mask;
+                if (cand != cur && !(sRandomTrackBagBattle & (1u << cand)))
+                {
+                    pick = cand;
+                    break;
+                }
+            }
+            sRandomTrackBagBattle |= (u8)(1u << pick);
+            *retroOut = (pick >= 4u) ? 1 : 0;
+            *courseOut = (int)(pick & 3u);
+        }
     }
     else
     {
@@ -3070,8 +3103,16 @@ static void ring_pickNextShuffleCourse(int* courseOut, int* retroOut)
             u32 page = (i >= 20u) ? 1u : 0u;
             u32 inPage = page ? (i - 20u) : i;
             u32 cup = inPage >> 2;
-            if (page == 0 && cup == 4 && ((sRingSpecialLockMask >> cc) & 1u)) continue;
-            if (page == 1 && ((sRingExtraLockMask >> (cup * 3u + cc)) & 1u)) continue;
+            if (sRing.enabled)
+            {
+                if (page == 0 && cup == 4 && ((sRingSpecialLockMask >> cc) & 1u)) continue;
+                if (page == 1 && ((sRingExtraLockMask >> (cup * 3u + cc)) & 1u)) continue;
+            }
+            else
+            {
+                if (page == 0 && cup == 4 && sub_8013FA0((int)cc) != 0) continue;
+                if (page == 1 && sub_8013FF0((int)cup, (int)cc) != 0) continue;
+            }
             candidates[count++] = i;
         }
         if (count == 0) return;
@@ -3109,6 +3150,18 @@ void ring_updateNativeBattleRetro(SpmState* menu, int state)
     extern Vec2s16 _080D9654;
     extern Vec2s16 _080D9658;
     if (!menu) return;
+    {
+        extern bool32 ringMirror_hasMultiPakStockPeer(void);
+        if (ringMirror_hasMultiPakStockPeer())
+        {
+            if (menu->gamemode == GAMEMODE_BATTLE)
+            {
+                menu->trackPage = 0;
+                if (menu != sNativeCourseMenu) sMultiPakBattleRetro = 0;
+            }
+            return;
+        }
+    }
     if ((menu->gamemode == GAMEMODE_QUICKRUN || menu->gamemode == GAMEMODE_VS || menu->gamemode == GAMEMODE_BATTLE) &&
         (state == 3 || state == 5))
     {
@@ -3473,14 +3526,29 @@ cancelled:
  * create its four-player rows. Elimination ties use software ID order. */
 bool32 ring_checkRoundEnd(void)
 {
+    extern bool32 ringMirror_isDefinitiveMultiPak(void);
     RaceState* state = &gSceneState.raceState;
     u32 i, finished = 0, alive = 0;
+    bool32 mpDef;
+    bool32 isBattle;
+    bool32 isGp;
     if (ringTimeTrial_tick(state)) return TRUE;
-    if (!sRing.enabled || !sRing.inGame) return FALSE;
+    mpDef = !sRing.enabled && ringMirror_isDefinitiveMultiPak() &&
+            !(state->curRaceStateUnknown & RACE_CUR_RACE_STATE_UNKNOWN_GP_MODE);
+    if ((!sRing.enabled || !sRing.inGame) && !mpDef) return FALSE;
+    if (mpDef && gSceneState.field10 <= 2)
+    {
+        for (i = 0; i < 8; i++)
+            sBattlePlaces[i] = 0xFF;
+        sEliminated = 0;
+        sRoundEndGrace = 0;
+    }
+    isBattle = sRing.enabled ? sBattle : ((state->curRaceStateUnknown & RACE_CUR_RACE_STATE_UNKNOWN_MG_MODE) != 0);
+    isGp = sRing.enabled ? (sGame == GP_MODE) : FALSE;
     for (i = 0; i < state->driverCount; i++)
     {
         Driver* driver = state->drivers[i];
-        if (sBattle)
+        if (isBattle)
         {
             if (driver->balloonsRemaining) alive++;
             else if (sBattlePlaces[i] == 0xFF)
@@ -3488,9 +3556,9 @@ bool32 ring_checkRoundEnd(void)
         }
         /* Native GP uses five laps on Retro tracks, three on Super tracks.
          * Keep its initialized finish-lap byte instead of the Vs. constant. */
-        else if (driver->lap >= (sGame == GP_MODE ? state->finishLap : 0x83)) finished++;
+        else if (driver->lap >= (isGp ? state->finishLap : 0x83)) finished++;
     }
-    if ((sBattle && alive <= 1) || (!sBattle && finished >= state->driverCount - 1))
+    if ((isBattle && alive <= 1) || (!isBattle && finished >= state->driverCount - 1))
     {
         if (++sRoundEndGrace < 75)
             return FALSE;
@@ -3505,8 +3573,56 @@ bool32 ring_checkRoundEnd(void)
  * character/results arrays. Race physics and the native pause menu are retained. */
 bool32 ring_finishRace(void)
 {
+    extern bool32 ringMirror_isDefinitiveMultiPak(void);
+    extern int sub_800EDB0(int charId);
     RaceState* state = &gSceneState.raceState;
     u32 i, choice;
+    if (!sRing.enabled)
+    {
+        bool32 isBattle;
+        u32 count;
+        static const u8 mpLinkPlacePoints[8] = {10,8,6,4,3,2,1,0};
+        if (!ringMirror_isDefinitiveMultiPak()) return FALSE;
+        if (state->curRaceStateUnknown & RACE_CUR_RACE_STATE_UNKNOWN_GP_MODE) return FALSE;
+        choice = *((u8*)state + 0x7E8);
+        if (choice != 0) return FALSE;
+        isBattle = (state->curRaceStateUnknown & RACE_CUR_RACE_STATE_UNKNOWN_MG_MODE) != 0;
+        count = state->driverCount > 8 ? 8 : state->driverCount;
+        sBattle = isBattle;
+        sGame = isBattle ? BATTLE_MODE : VS_MODE;
+        sEngine = state->engineClass;
+        sCourse = (int)(*(u32*)0x03000008);
+        sRetro = isBattle ? sMultiPakBattleRetro : (state->headerTableIdx >= 24u && state->headerTableIdx < 44u ? 1 : 0);
+        for (i = 0; i < count; i++)
+            sCharacters[i] = (u8)sub_800EDB0(state->drivers[i]->characterFlags & 7);
+        for (i = 0; i < count; i++)
+        {
+            if (isBattle)
+            {
+                u32 place = sBattlePlaces[i] == 0xFF ? 0 : sBattlePlaces[i];
+                sPlaces[place] = i;
+            }
+            else
+            {
+                Driver* driver = state->rankedDrivers[i];
+                sPlaces[i] = driver->playerId;
+            }
+        }
+        for (i = 0; i < 8; i++)
+            sRoundPrevScores[i] = sRoundScores[i];
+        if (ringSettings_activeModernScoring())
+        {
+            for (i = 0; i < count; i++)
+                if (sPlaces[i] < 8)
+                    sRoundScores[sPlaces[i]] += mpLinkPlacePoints[i];
+        }
+        else if (count > 0 && sPlaces[0] < 8)
+        {
+            sRoundScores[sPlaces[0]] += 1;
+        }
+        scene_setMainFunc(results_main);
+        return TRUE;
+    }
     if (!sSession || !sRing.inGame) return FALSE;
     choice = *((u8*)state + 0x7E8);
     sRing.inGame = FALSE;
@@ -3762,7 +3878,7 @@ static void ring_loadResultsHeading(void)
 static void ring_resultsFadeOut(void)
 {
     u32 step;
-    if (sRing.monitor)
+    if (sRing.enabled && sRing.monitor)
         return;
     REG_BLDCNT = 0x00FF; /* fade all layers to black */
     for (step = 1; step <= 16; step++)
@@ -3771,7 +3887,7 @@ static void ring_resultsFadeOut(void)
         oam_update();
         main_frameProc();
         ring_updateResultsBackground();
-        if (!ring_active())
+        if (sRing.enabled ? !ring_active() : !sio2_isConnected())
             return;
     }
 }
@@ -3781,10 +3897,20 @@ static bool32 results_main(void)
     extern u16 gKeyTriggerBuf[8], gKeyBuf[8];
     extern void results_loadStandingsGraphics(void);
     extern void results_drawStandingRow(int row, NativeResultRow* result, int kind, u16* map);
+    extern void sub_8002B68(RaceState*);
+    extern void sub_8002BD4(RaceState*);
+    extern void sio2_stop(void);
+    extern bool32 spm_main(void);
+    extern bool32 error_main(void);
+    extern const u32 gBattleCup[4];
+    extern u32 track_getRetroBattleTrack(int);
     NativeResultRow* rows = sub_800EDDC()->rows.results;
     u32 i, entryRound = sRing.rounds, frame = 0;
     u32 quitConfirmFrame = 0;
     bool32 musicStarted = FALSE;
+    bool32 isRing = sRing.enabled;
+    u32 rowCount = isRing ? (sGame == GP_MODE ? 8u : sRing.count)
+                          : (gSceneState.raceState.driverCount > 8u ? 8u : gSceneState.raceState.driverCount);
     if (sGame == GP_MODE)
     {
         extern void results_buildStandings(void);
@@ -3801,7 +3927,7 @@ static bool32 results_main(void)
             sPlaces[i] = id;
         }
     }
-    else for (i = 0; i < sRing.count; i++)
+    else for (i = 0; i < rowCount; i++)
     {
         u32 id = sPlaces[i];
         rows[i].place = i;
@@ -3816,17 +3942,18 @@ static bool32 results_main(void)
             gSceneState.raceState.drivers[i]->field_48 =
                 (gSceneState.raceState.drivers[i]->field_48 & ~0x8000) | 0x2000;
     ring_diag.stage = RING_STAGE_RESULTS;
-    sRing.inGame = TRUE;
+    if (isRing)
+        sRing.inGame = TRUE;
     sMusicRacing = FALSE;
     m4aMPlayStop(gMPlayTable[1].info);
     m4aMPlayStop(gMPlayTable[3].info);
     /* The display follows the same standings and input barrier while
      * retaining its whole-course map instead of loading score-page art. */
-    if (!sRing.monitor)
+    if (!(isRing && sRing.monitor))
     {
         results_loadStandingsGraphics();
         ring_loadResultsHeading();
-        for (i = 0; i < (sGame == GP_MODE ? 8 : sRing.count); i++)
+        for (i = 0; i < rowCount; i++)
             results_drawStandingRow(i, &rows[i], 2, map_getBufferPtr(0));
         map_setBufferDestination(0, (void*)0x06003800);
         map_setBufferDirty(1);
@@ -3843,19 +3970,20 @@ static bool32 results_main(void)
     }
     while (1)
     {
+        u32 elapsed;
         frame++;
         /* Smooth 16-frame BG0 alpha fade-in on entry. */
-        if (!sRing.monitor && frame <= 16)
+        if (!(isRing && sRing.monitor) && frame <= 16)
         {
             REG_BLDALPHA = (u16)(frame | ((16 - frame) << 8));
             if (frame == 16)
                 REG_BLDCNT = 0;
         }
         /* Animate Vs/Battle score tally from previousPoints up to final total. */
-        if (!sRing.monitor && sGame != GP_MODE && frame >= 24 && (frame & 3) == 0)
+        if (!(isRing && sRing.monitor) && sGame != GP_MODE && frame >= 24 && (frame & 3) == 0)
         {
             bool32 anyLeft = FALSE;
-            for (i = 0; i < sRing.count; i++)
+            for (i = 0; i < rowCount; i++)
             {
                 if (rows[i].awardedPoints > 0)
                 {
@@ -3877,7 +4005,11 @@ static bool32 results_main(void)
         oam_update();
         main_frameProc();
         ring_updateResultsBackground();
-        if (!ring_active()) { scene_setMainFunc(connectionError_main); return TRUE; }
+        if (isRing ? !ring_active() : !sio2_isConnected())
+        {
+            scene_setMainFunc(isRing ? connectionError_main : error_main);
+            return TRUE;
+        }
         if (quitConfirmFrame && frame - quitConfirmFrame > 120)
             quitConfirmFrame = 0;
         if (sGame != GP_MODE && frame >= 30 && (gKeyTriggerBuf[0] & SELECT_BUTTON))
@@ -3885,34 +4017,67 @@ static bool32 results_main(void)
             gRingShuffleMode ^= 1;
             m4aSongNumStart(0x8E);
         }
-        if (sRing.rounds - entryRound >= 120 &&
+        elapsed = isRing ? (sRing.rounds - entryRound) : frame;
+        if (elapsed >= 120 &&
             ((gKeyTriggerBuf[0] & A_BUTTON) ||
              (ringSettings_activeAutoDrive() == RING_AUTO_DRIVE_ALL &&
-              sRing.rounds - entryRound >= 180 &&
+              elapsed >= 180 &&
               !quitConfirmFrame && !(gKeyBuf[0] & B_BUTTON) &&
               ((sGame == GP_MODE && sGPRace < 3) || (sGame != GP_MODE && gRingShuffleMode)))))
         {
             ring_resultsFadeOut();
-            if (!ring_active()) { scene_setMainFunc(connectionError_main); return TRUE; }
-            if (sGame == GP_MODE && sGPRace < 3)
+            if (isRing ? !ring_active() : !sio2_isConnected())
             {
-                sGPRace++;
-                prepareRace(sCharacters, GP_MODE, sEngine, sCourse + 1, sRetro);
+                scene_setMainFunc(isRing ? connectionError_main : error_main);
                 return TRUE;
             }
-            if (sGame != GP_MODE && gRingShuffleMode)
+            if (isRing)
+            {
+                if (sGame == GP_MODE && sGPRace < 3)
+                {
+                    sGPRace++;
+                    prepareRace(sCharacters, GP_MODE, sEngine, sCourse + 1, sRetro);
+                    return TRUE;
+                }
+                if (sGame != GP_MODE && gRingShuffleMode)
+                {
+                    int nextCourse = sCourse, nextRetro = sRetro;
+                    ring_pickNextShuffleCourse(&nextCourse, &nextRetro, frame);
+                    prepareRace(sCharacters, sGame, sEngine, nextCourse, nextRetro);
+                    return TRUE;
+                }
+                sRing.inGame = FALSE;
+                sResume = sBattle ? ARENA : sGame == GP_MODE ? CUP : COURSE;
+                scene_setMainFunc(ring_main);
+                return TRUE;
+            }
+            if (gRingShuffleMode)
             {
                 int nextCourse = sCourse, nextRetro = sRetro;
-                ring_pickNextShuffleCourse(&nextCourse, &nextRetro);
-                prepareRace(sCharacters, sGame, sEngine, nextCourse, nextRetro);
+                RaceState* state = &gSceneState.raceState;
+                ring_pickNextShuffleCourse(&nextCourse, &nextRetro, frame);
+                sCourse = nextCourse;
+                sRetro = nextRetro;
+                if (sBattle)
+                {
+                    sMultiPakBattleRetro = (u8)nextRetro;
+                    state->headerTableIdx = (u8)(nextRetro ? track_getRetroBattleTrack(nextCourse) : gBattleCup[nextCourse]);
+                }
+                else
+                {
+                    state->headerTableIdx = (u8)(nextRetro ? track_getRetroTrack(nextCourse) : track_getMKSCTrack(nextCourse));
+                }
+                *(u32*)0x03000008 = (u32)nextCourse;
+                sub_8002B68(state);
+                state->curRaceStateUnknown &= 0x7FFF;
+                scene_setMainFunc(race_main);
                 return TRUE;
             }
-            sRing.inGame = FALSE;
-            sResume = sBattle ? ARENA : sGame == GP_MODE ? CUP : COURSE;
-            scene_setMainFunc(ring_main);
+            sub_8002BD4(&gSceneState.raceState);
+            scene_setMainFunc(spm_main);
             return TRUE;
         }
-        if (sRing.rounds - entryRound >= 120 && (gKeyTriggerBuf[0] & B_BUTTON))
+        if (elapsed >= 120 && (gKeyTriggerBuf[0] & B_BUTTON))
         {
             /* Require a second B press within 2s so a stray tap cannot end the session. */
             if (!quitConfirmFrame)
@@ -3923,7 +4088,10 @@ static bool32 results_main(void)
             }
             ring_resultsFadeOut();
             sSession = FALSE;
-            ring_stop();
+            if (isRing)
+                ring_stop();
+            else
+                sio2_stop();
             scene_setMainFunc(title_main);
             return TRUE;
         }

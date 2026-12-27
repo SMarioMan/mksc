@@ -122,16 +122,82 @@ def main():
         assert (alloc_be & 0x00030300) == 0x00030300, f'Expected colored balloons allocated, got {hex(alloc_be)}'
         assert alloc_bo == 0 and patch_bo == 0, (
             f'Expected zero identity tiles/palette patch in ORIGINAL mode, got alloc={hex(alloc_bo)}, patch={patch_bo}')
+        im_be_p1 = Image.open(td / 'battle_enh-0.ppm').convert('RGB')
         im_be = Image.open(td / 'battle_enh-1.ppm').convert('RGB')
         im_bo = Image.open(td / 'battle_org-1.ppm').convert('RGB')
-        # Verify P2's own balloons look visually distinct (green in COLORED vs red in ORIGINAL)
         assert im_be.tobytes() != im_bo.tobytes(), 'Colored and Original Battle screens look identical!'
+
+        def count_rg(im, box):
+            red = green = 0
+            for y in range(box[1], box[3]):
+                for x in range(box[0], box[2]):
+                    r, g, b = im.getpixel((x, y))
+                    if r > g + 50 and r > b + 50:
+                        red += 1
+                    elif g > r + 40 and g > b + 40:
+                        green += 1
+            return red, green
+
+        # World balloons directly behind each player's own kart (above Luigi's hat).
+        wb_box = (104, 90, 136, 108)
+        p1_r, p1_g = count_rg(im_be_p1, wb_box)
+        p2e_r, p2e_g = count_rg(im_be, wb_box)
+        p2o_r, p2o_g = count_rg(im_bo, wb_box)
+        assert p1_r >= 120 and p1_g <= 10, f'Expected red world balloons on P1 COLORED, got r={p1_r} g={p1_g}'
+        assert p2e_g >= 120 and p2e_r <= 10, (
+            f'Expected green world balloons on P2 COLORED (world balloons must not stay stock red!), got r={p2e_r} g={p2e_g}')
+        assert p2o_r >= 150 and p2o_g <= 40, f'Expected red world balloons on P2 ORIGINAL, got r={p2o_r} g={p2o_g}'
+
+        # HUD row 2 balloons (P2, x=27..42 excludes the orange active-portrait frame)
+        hud_p2_box = (27, 46, 42, 58)
+        h2e_r, h2e_g = count_rg(im_be, hud_p2_box)
+        h2o_r, h2o_g = count_rg(im_bo, hud_p2_box)
+        assert h2e_g >= 80 and h2e_r == 0, f'Expected green HUD balloons for P2 COLORED, got r={h2e_r} g={h2e_g}'
+        assert h2o_r >= 80 and h2o_g == 0, f'Expected red HUD balloons for P2 ORIGINAL, got r={h2o_r} g={h2o_g}'
+
+        # 1b. 8P Ring Battle: every player P1..P8 must render distinct 8bpp world balloon tiles in OAM
+        # and P2..P5/P7..P8 world balloons must not fall back to P1's stock red color.
+        ev_b8 = build_events('battle', players=8)
+        d_b8, _ = run_link(
+            a.runner, a.bios, a.rom_enhanced, 8, 4150, ev_b8,
+            [(0x07000000, 256)],
+            screens=td / 'battle8_enh',
+        )
+        own_balloon_tiles = []
+        for slot in range(8):
+            oam = d_b8['nodes'][slot]['dump']
+            tiles = []
+            for idx in range(128):
+                w0, w1 = oam[idx * 2], oam[idx * 2 + 1]
+                a0, a1, a2 = w0 & 0xFFFF, (w0 >> 16) & 0xFFFF, w1 & 0xFFFF
+                y, x = a0 & 0xFF, a1 & 0x1FF
+                if (a0 & 0x0300) != 0x0200 and 88 <= y <= 106 and 102 <= x <= 126:
+                    assert (a0 & 0x2000) != 0, (
+                        f'8P P{slot + 1} own world balloon OAM#{idx} at ({x},{y}) is 4bpp instead of colored 8bpp!')
+                    tiles.append(a2 & 0x3FF)
+            assert len(tiles) == 3 and len(set(tiles)) == 1, (
+                f'8P P{slot + 1} expected 3 identical 8bpp own world balloon OAM sprites, got {tiles}')
+            own_balloon_tiles.append(tiles[0])
+            im8 = Image.open(td / f'battle8_enh-{slot}.ppm').convert('RGB')
+            r8, g8 = count_rg(im8, wb_box)
+            if slot == 0:
+                assert r8 >= 120 and g8 <= 10, f'8P P1 world balloons expected red, got r={r8} g={g8}'
+            elif slot == 1:
+                assert g8 >= 120 and r8 <= 10, f'8P P2 world balloons expected green, got r={r8} g={g8}'
+            elif slot in (2, 3, 4, 6, 7):
+                assert r8 <= 15, f'8P P{slot + 1} world balloons look red (r={r8}) instead of player color!'
+        assert len(set(own_balloon_tiles)) == 8, (
+            f'8P Battle players must use 8 distinct world balloon 8bpp tiles, got {[hex(t) for t in own_balloon_tiles]}')
+
         if a.out_dir:
             cmp_b = Image.new('RGB', (480, 160))
             cmp_b.paste(im_be, (0, 0))
             cmp_b.paste(im_bo, (240, 0))
             cmp_b.save(a.out_dir / 'balloons_colored_vs_original.png')
-        print(f'PASS Battle Balloons COLORED ({hex(alloc_be)}) vs ORIGINAL (alloc=0, patch=0)')
+        print(
+            f'PASS Battle Balloons COLORED ({hex(alloc_be)}, P2 world g={p2e_g}/r={p2e_r}, '
+            f'8P tiles={[hex(t) for t in own_balloon_tiles]}) vs ORIGINAL (alloc=0, patch=0, P2 world r={p2o_r}/g={p2o_g})'
+        )
 
         # 2. 2P VS: PLAYER MARKERS ON + MINIMAP COLORED vs PLAYER MARKERS OFF + MINIMAP ORIGINAL
         ev_v = build_events('vs', players=2)

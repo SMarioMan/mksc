@@ -77,6 +77,7 @@ def main():
     p.add_argument('--bios', type=Path, required=True)
     p.add_argument('--rom', type=Path, default=root / 'mksc-ring.gba')
     p.add_argument('--sym', type=Path, default=root / 'mksc-ring.sym')
+    p.add_argument('--stock-rom', type=Path, default=root / 'mksc.gba')
     p.add_argument('--out-dir', type=Path, default=None)
     a = p.parse_args()
 
@@ -220,7 +221,76 @@ def main():
                 strip.paste(im, (idx * w, 0))
             strip.save(a.out_dir / 'mirror_charselect_strip.png')
 
-        print('PASS Mirror Mode: 4th CC bar, gRingMirrorMode=1, mirrored road, mirrored sky art, mirrored HUD minimap, and Char Select forward drive-off verified!')
+        # 8. Verify stale gRingMirrorMode is cleared when backing out of Mirror Mode
+        # and selecting a mode that skips Class Select (Time Trial / Battle Mode).
+        stale_ev = list(menu_ev)
+        press(stale_ev, 1170, 0x001)  # Confirm MIRROR -> Character Select (gRingMirrorMode = 1)
+        press(stale_ev, 1300, 0x002)  # Back to Class Select
+        press(stale_ev, 1420, 0x002)  # Back to Mode Select
+        press(stale_ev, 1540, 0x080)  # Down -> Time Trial (skips Class Select)
+        press(stale_ev, 1600, 0x001)  # Confirm Time Trial -> Character Select
+        val_stale, _ = run_capture(a.runner, a.bios, a.rom, stale_ev, 1720, mirror_addr,
+                                   td_path / 'stale_tt', save_file=sav_unlock)
+        assert (val_stale & 0xFF) == 0, (
+            f'Expected gRingMirrorMode==0 after backing out of Mirror into Time Trial, got {val_stale & 0xFF}')
+        print('PASS Stale Mirror Clear: backing out of Mirror into Time Trial clears gRingMirrorMode=0')
+
+        # 9. Verify 2P Multi-Pak Mirror unlock union (Definitive locked + Definitive unlocked)
+        # and stock-cart compatibility guard (Definitive unlocked + Stock mksc.gba hides Mirror).
+        def press_p(ev_list, frame, player, keys, dur=8):
+            ev_list.append((frame, player, keys))
+            ev_list.append((frame + dur, player, 0))
+
+        def run_multipak_2p(rom1, rom2, sav1, sav2, ev_list, frames, dump_addr):
+            with tempfile.TemporaryDirectory() as mp_td:
+                csv = Path(mp_td) / 'in.csv'
+                csv.write_text('\n'.join(f'{f},{p},{k:x}' for f, p, k in sorted(ev_list)) + '\n')
+                res = subprocess.run([
+                    str(a.runner), '--players', '2',
+                    '--rom', str(rom1), '--rom-p2', str(rom2),
+                    '--bios', str(a.bios),
+                    '--save-file', str(sav1), '--save-p2', str(sav2),
+                    '--input', str(csv), '--frames', str(frames),
+                    '--dump', hex(dump_addr), '--dump-words', '2',
+                ], capture_output=True, text=True, timeout=60, check=True)
+                return json.loads(res.stdout)['nodes']
+
+        sav_empty = td_path / 'empty.sav'
+        sav_empty.write_bytes(b'\xFF' * 65536)
+        mp_ev = []
+        for pl in (0, 1):
+            press_p(mp_ev, 420, pl, 0x008, 6)  # Start past intro
+            press_p(mp_ev, 500, pl, 0x008, 6)  # Start -> Title menu
+            press_p(mp_ev, 580, pl, 0x080, 6)  # Down -> Multi
+            press_p(mp_ev, 620, pl, 0x001, 6)  # A -> Multi submenu
+            press_p(mp_ev, 700, pl, 0x001, 6)  # A -> Multi-Pak lobby (option 0)
+        press_p(mp_ev, 1050, 0, 0x001, 8)      # P1 confirms Multi-Pak lobby -> unlock handshake
+        press_p(mp_ev, 1350, 0, 0x001, 8)      # P1 picks MARIO GP -> Class Select
+        press_p(mp_ev, 1480, 0, 0x080, 8)      # Down -> 100cc
+        press_p(mp_ev, 1520, 0, 0x080, 8)      # Down -> 150cc
+        press_p(mp_ev, 1560, 0, 0x080, 8)      # Down -> MIRROR (if unlocked)
+        press_p(mp_ev, 1610, 0, 0x001, 8)      # A -> confirm Class
+
+        mp_nodes = run_multipak_2p(a.rom, a.rom, sav_empty, sav_unlock, mp_ev, 1750, mirror_addr)
+        for idx, node in enumerate(mp_nodes):
+            w = node['dump'][0]
+            assert (w & 0xFF) == 1 and ((w >> 8) & 0xFF) == 1, (
+                f'Multi-Pak Def+Def P{idx+1} expected mirrorMode=1 & unlockedRemote=1, got raw={hex(w)}')
+        print('PASS Multi-Pak Mirror Union: P1 (locked) + P2 (unlocked) both enter Mirror Mode in lockstep')
+
+        if a.stock_rom.exists():
+            scene_addr = sym_addr(a.sym, 'gSceneState')
+            spm_main_addr = sym_addr(a.sym, 'spm_main')
+            st_nodes = run_multipak_2p(a.rom, a.stock_rom, sav_unlock, sav_empty, mp_ev, 1750, mirror_addr)
+            w0 = st_nodes[0]['dump'][0]
+            assert (w0 & 0xFF) == 0 and ((w0 >> 8) & 0xFF) == 0, (
+                f'Multi-Pak Def+Stock P1 should disable Mirror Mode, got raw={hex(w0)}')
+            sc_nodes = run_multipak_2p(a.rom, a.stock_rom, sav_unlock, sav_empty, mp_ev, 1750, scene_addr)
+            assert (sc_nodes[0]['dump'][0] & ~1) == (spm_main_addr & ~1), (
+                f'Multi-Pak Def+Stock P1 left spm_main (link error?): {hex(sc_nodes[0]["dump"][0])}')
+            print('PASS Multi-Pak Stock Compatibility: P1 (unlocked) + Stock P2 hides Mirror Mode and stays linked')
+
+        print('PASS Mirror Mode: 4th CC bar, gRingMirrorMode=1, mirrored road, mirrored sky art, mirrored HUD minimap, Char Select forward drive-off, stale mode clear, and Multi-Pak unlock union verified!')
 
 
 if __name__ == '__main__':

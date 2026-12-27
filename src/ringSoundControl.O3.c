@@ -89,7 +89,7 @@ void ring_updateStereoPan(void)
     if (sActivePanCount == 0)
         return;
 
-    if (!ringSettings_stereoPanning() || (ring_active() && ringSettings_activeSharedAudio()))
+    if (!ringSettings_stereoPanning() || ring_sharedAudioEnabled())
     {
         /* Reset active tracks back to center once when switching to mono or shared audio. */
         for (s = 0; s < MAX_PAN_TRACKS; s++)
@@ -204,7 +204,7 @@ void m4aMPlayVolumeControl(struct MusicPlayerInfo* player, u16 selected, u16 vol
         {
             if (hadPending && pendingPos != NULL && pendingState != NULL &&
                 origSelected != 0 && ringSettings_stereoPanning() &&
-                !(ring_active() && ringSettings_activeSharedAudio()))
+                !ring_sharedAudioEnabled())
             {
                 int slot = -1;
                 for (s = 0; s < MAX_PAN_TRACKS; s++)

@@ -47,6 +47,7 @@ typedef uint32_t bool32;
 #define MKSC_RING 1
 
 #include "ringGhostArchive.h"
+u32 ring_ewramScratch[128];
 
 static void build_stock_ghost(u8 buf4088[4088], u8 trackId, u8 charFlags, u16 frames, u8 fillTag) {
     memset(buf4088, 0, 4088);

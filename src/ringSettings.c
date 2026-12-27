@@ -375,6 +375,9 @@ bool32 ringSettings_jpSunset(void)
 bool32 ringSettings_activeJpBc2(void)
 {
 #ifdef MKSC_RING_JP_BC2
+    extern bool32 ringMirror_hasMultiPakStockPeer(void);
+    if (ringMirror_hasMultiPakStockPeer())
+        return FALSE;
     if (sHostActive)
         return sHostJpBc2 != 0;
     return ringSettings_getFlag(RING_OPT_JP_BC2);
@@ -427,6 +430,9 @@ bool32 ringSettings_activeModernScoring(void)
 
 u8 ringSettings_activeBattleCpuFill(void)
 {
+    extern bool32 ringMirror_hasMultiPakStockPeer(void);
+    if (ringMirror_hasMultiPakStockPeer())
+        return RING_BATTLE_CPU_OFF;
     if (sHostActive)
         return sHostBattleCpuFill;
     return ringSettings_getBattleCpuFill();

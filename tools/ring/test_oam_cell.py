@@ -16,6 +16,8 @@ static u16 queuedTiles[128][4];
 int gSinTable[1024];
 void* memset(void* dst,int value,unsigned count) { volatile u8* at=dst;while(count--)*at++=value;return dst; }
 bool32 ring_active(void) { return TRUE; }
+bool32 ring_isInRace(void) { return TRUE; }
+u32 ring_balloonOffsetCache[16];
 void ring_serviceAudio(void) {}
 void ring_serviceRenderAudio(void) {}
 void ring_drawNativeMenuCursors(void) {}

@@ -7,6 +7,7 @@
 #include "ringMirror.h"
 #include "ringSettings.h"
 #include "ringLink.h"
+#include "sio2.h"
 
 extern bool32 race_main(void);
 
@@ -245,5 +246,13 @@ u16 ringAutoDrive_sampleKeys(u16 physicalKeys, bool32 inRingLink, u32 localPlaye
         keys = ringMirror_swapKeys(keys);
 
     return keys;
+}
+
+u16 ringAutoDrive_sampleSio2KeyInput(void)
+{
+    u16 phys = (u16)(~REG_KEYINPUT & 0x03FFu);
+    u32 localId = (sio2_sMPlayerId.mPlayerId >= 0) ? (u32)sio2_sMPlayerId.mPlayerId : 0u;
+    u16 active = ringAutoDrive_sampleKeys(phys, FALSE, localId);
+    return (u16)(~active & 0x03FFu);
 }
 #endif

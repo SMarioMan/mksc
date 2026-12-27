@@ -163,6 +163,11 @@ def main():
         mir_cmd += ['--out-dir', a.preview_dir]
     step('mirror', mir_cmd)
 
+    mir8_cmd = ['python3', 'tools/ring/test_mirror_8p.py', '--runner', runner, '--bios', bios, '--rom', def_rom, '--elf', def_elf]
+    if a.preview_dir:
+        mir8_cmd += ['--out-dir', a.preview_dir]
+    step('mirror-8p', mir8_cmd)
+
     step('battle-ai',
          ['python3', 'tools/ring/test_battle_ai.py', '--runner', runner, '--bios', bios, '--rom', ms_rom, '--sym', ms_sym])
     step('singlepak-all',

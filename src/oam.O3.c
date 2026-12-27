@@ -348,10 +348,12 @@ static inline __attribute__((always_inline)) bool32 ring_tryRenderCachedBalloon(
     return FALSE;
 }
 
+extern u32 ring_balloonOffsetCache[16];
+
 static void __attribute__((noinline)) ring_renderAllCellsNoSub(void)
 {
     extern u8 gRingMirrorMode;
-    BalloonOffsetCache cache[8];
+    BalloonOffsetCache* cache = (BalloonOffsetCache*)ring_balloonOffsetCache;
     OamCellListEntry* entry = sCellListHead;
     u32 i;
     for (i = 0; i < 8; i++) cache[i].scaleX = 0;
@@ -466,20 +468,13 @@ static void __attribute__((noinline)) ring_renderAllCellsNoSub(void)
     }
 }
 
-static void ring_renderAllCells(void)
+static void __attribute__((noinline)) ring_renderAllCellsSub(void)
 {
     extern u8 gRingMirrorMode;
-    BalloonOffsetCache cache[8];
+    BalloonOffsetCache* cache = (BalloonOffsetCache*)ring_balloonOffsetCache;
     OamCellListEntry* entry = sCellListHead;
-    bool32 mirror;
+    bool32 mirror = gRingMirrorMode != 0;
     u32 i;
-    if (ring_active()) ring_serviceRenderAudio();
-    if (!gRingSubpixelEnabled)
-    {
-        ring_renderAllCellsNoSub();
-        return;
-    }
-    mirror = gRingMirrorMode != 0;
     for (i = 0; i < 8; i++) cache[i].scaleX = 0;
     while (entry)
     {
@@ -545,6 +540,15 @@ static void ring_renderAllCells(void)
         ring_applyCellSubpixel(cell, (u16)(u32)entry->prev, startOffset, sBufferOffset);
         entry = entry->next;
     }
+}
+
+static void ring_renderAllCells(void)
+{
+    if (ring_isInRace()) ring_serviceRenderAudio();
+    if (!gRingSubpixelEnabled)
+        ring_renderAllCellsNoSub();
+    else
+        ring_renderAllCellsSub();
 }
 bool32 oam_renderCell(OamCell* cell)
 {
@@ -771,24 +775,7 @@ bool32 oam_renderCell(OamCell* cell)
  * stack-local OamCell. Most Battle objects need no rotation and write directly
  * into their final stable-sort entry. Rotated/UI cells retain the general path. */
 static void oam_renderCellDataGeneral(const u16*, Vec2s16*, int, int, int, struc_6*) __attribute__((noinline));
-static void ring_queueWorldCellCold(OamCellListEntry* entry, const u16* data, Vec2s16* position, int scaleX, u32 count, u32 attr2)
-    __attribute__((noinline));
-static void ring_queueWorldCellCold(OamCellListEntry* entry, const u16* data, Vec2s16* position, int scaleX, u32 count, u32 attr2)
-{
-    extern u8 gRingMirrorMode;
-    if (gRingSubpixelEnabled)
-        entry->prev = (OamCellListEntry*)(u32)ring_lookupSubpixel(position);
-    if (gRingMirrorMode)
-    {
-        /* Keep floating rank digits (4bpp tile 0x132) and multiplayer
-         * P1-P8 labels (virtual tile 0x3E0..0x3E7, pal < 8) unflipped. */
-        u32 tile = attr2 & 0x3FF;
-        if (!(count == 1 &&
-              ((tile == 0x132 && !(data[1] & 0x2000)) ||
-               ((tile - 0x3E0) < 8 && (attr2 >> 12) < 8))))
-            *(u32*)&entry->cell.affinePa = (u16)(s16)-scaleX;
-    }
-}
+static u16 (*const volatile sLookupSubpixelFn)(const Vec2s16*) = ring_lookupSubpixel;
 
 static void ring_queueWorldCell(const u16* data, Vec2s16* position, int scaleX, int scaleY, struc_6* priority)
     __attribute__((section(".ring_irq"), noinline));
@@ -826,8 +813,18 @@ static void ring_queueWorldCell(const u16* data, Vec2s16* position, int scaleX, 
     *(u32*)&cell->affinePc = (u32)(u16)scaleY << 16;
     *(u32*)&cell->scaleX = (u16)scaleX | ((u32)(u16)scaleY << 16);
     sCellListEntryCount = index + 1;
-    if (gRingSubpixelEnabled || gRingMirrorMode)
-        ring_queueWorldCellCold(entry, data, position, scaleX, count, attr2);
+    if (gRingMirrorMode)
+    {
+        /* Keep floating rank digits (4bpp tile 0x132) and multiplayer
+         * P1-P8 labels (virtual tile 0x3E0..0x3E7, pal < 8) unflipped. */
+        u32 tile = attr2 & 0x3FF;
+        if (!(count == 1 &&
+              ((tile == 0x132 && !(data[1] & 0x2000)) ||
+               ((tile - 0x3E0) < 8 && (attr2 >> 12) < 8))))
+            *(u32*)&cell->affinePa = (u16)(s16)-scaleX;
+    }
+    if (gRingSubpixelEnabled)
+        entry->prev = (OamCellListEntry*)(u32)sLookupSubpixelFn(position);
 }
 
 /* AAPCS: r0=data, r1=px, r2=py, r3=dst, [sp+0]=count (must be > 0). */

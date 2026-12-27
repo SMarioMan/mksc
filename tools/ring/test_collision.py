@@ -14,6 +14,7 @@ SceneState gSceneState;
 void* sGhostWorld;
 bool32 ringGhostWorld_shouldSkipNativeCollision(const Actor* a, const Actor* b) { (void)a; (void)b; return FALSE; }
 void ringGhostWorld_collideGhosts(RaceState* state) { (void)state; }
+u32 ring_ewramScratch[128];
 u8 col_sCpoiStartIndicesActive[128],col_sCpoiStartIndicesPassive[128];
 static Actor nativeActors[88], optimizedActors[88];
 static CollisionList nativeList, optimizedList;

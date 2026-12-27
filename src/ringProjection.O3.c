@@ -20,11 +20,26 @@ typedef struct
 static RingSubpixelEntry sProjSubpixel[64];
 u16 gRingSubpixelOam[128];
 u8 gRingSubpixelWasActive;
+/* Shared non-reentrant main-thread scratch (512 B) and balloon offset cache
+ * (64 B) placed in ringProjection EWRAM (0x0203D000..0x0203E000) so hot
+ * menus, race collision, OAM, and ghost paths stay well off sp_usr. */
+u32 ring_ewramScratch[128];
+u32 ring_balloonOffsetCache[16];
+/* Dedicated 512-byte stack for ring_runWithSerialIrq() so VBlank graphics/
+ * palette publication never adds stack depth onto the interrupted sp_usr. */
+u32 ring_vblankStack[128] __attribute__((aligned(8)));
 
 void ring_resetSubpixel(void)
 {
-    CpuFastFill(0, sProjSubpixel, sizeof(sProjSubpixel));
-    CpuFastFill(0, gRingSubpixelOam, sizeof(gRingSubpixelOam));
+    /* Called from oam_reset() inside VBlank IRQ: never invoke BIOS SWI here,
+     * since VBlank can preempt an outer SWI (Div/ArcTan2/LZ77/CpuFastSet). */
+    u32* p = (u32*)sProjSubpixel;
+    u32 i;
+    for (i = 0; i < sizeof(sProjSubpixel) / sizeof(u32); i++)
+        p[i] = 0;
+    p = (u32*)gRingSubpixelOam;
+    for (i = 0; i < sizeof(gRingSubpixelOam) / sizeof(u32); i++)
+        p[i] = 0;
 }
 
 u16 ring_lookupSubpixel(const Vec2s16* position)

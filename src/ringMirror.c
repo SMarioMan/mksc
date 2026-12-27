@@ -44,6 +44,10 @@ static const ClassOptionDesc sRingMirrorClassDescs[4] = {
 
 u8 gRingMirrorMode;
 u8 gRingMirrorUnlockedRemote;
+static u8 sMultiPakDefinitiveMask;
+static u8 sMultiPakMirrorMask;
+static u8 sMultiPakStockPeer;
+static u16 sMultiPakHostSettings;
 
 static RingMirrorSave* ringMirror_savePtr(void)
 {
@@ -69,13 +73,11 @@ void ringMirror_ensureSaveInit(void)
     ms->pad[0] = ms->pad[1] = ms->pad[2] = 0;
 }
 
-bool32 ringMirror_isUnlocked(void)
+static bool32 ringMirror_isUnlockedLocally(void)
 {
     Save* save;
     int cup;
     if (ringSettings_unlockAll())
-        return TRUE;
-    if (gRingMirrorUnlockedRemote)
         return TRUE;
     save = save_getSavePointer();
     for (cup = 0; cup < 5; cup++)
@@ -85,6 +87,102 @@ bool32 ringMirror_isUnlocked(void)
             return FALSE;
     }
     return TRUE;
+}
+
+bool32 ringMirror_isUnlocked(void)
+{
+    if (sMultiPakStockPeer)
+        return FALSE;
+    if (gRingMirrorUnlockedRemote)
+        return TRUE;
+    return ringMirror_isUnlockedLocally();
+}
+
+bool32 ringMirror_hasMultiPakStockPeer(void)
+{
+    return sMultiPakStockPeer != 0;
+}
+
+bool32 ringMirror_isDefinitiveMultiPak(void)
+{
+    extern bool32 ring_active(void);
+    extern bool32 sio2_isConnected(void);
+    return !ring_active() && sio2_isConnected() && !sMultiPakStockPeer && sMultiPakDefinitiveMask != 0;
+}
+
+void ringMirror_resetSession(void)
+{
+    extern void ring_resetMultiPakSession(void);
+    gRingMirrorMode = 0;
+    gRingMirrorUnlockedRemote = 0;
+    sMultiPakDefinitiveMask = 0;
+    sMultiPakMirrorMask = 0;
+    sMultiPakStockPeer = 0;
+    sMultiPakHostSettings = 0;
+    ringSettings_clearHostOverrides();
+    ring_resetMultiPakSession();
+}
+
+void ringMirror_multiPakReset(void)
+{
+    extern void ring_resetMultiPakSession(void);
+    gRingMirrorUnlockedRemote = 0;
+    sMultiPakDefinitiveMask = 0;
+    sMultiPakMirrorMask = 0;
+    sMultiPakStockPeer = 0;
+    sMultiPakHostSettings = 0;
+    ringSettings_clearHostOverrides();
+    ring_resetMultiPakSession();
+}
+
+void ringMirror_multiPakPackTx(u16* txPacket)
+{
+    /* sub_8013B38 only uses bits 0..2 of txPacket[1] (Special Cup lock flags)
+     * and leaves txPacket[3] completely unused (0 in stock). Carry Definitive
+     * presence in txPacket[1] bit 4, local Mirror unlock in bit 3, and P1's
+     * host-authoritative settings word in txPacket[3] so stock carts stay
+     * 100% compatible while Definitive-only Multi-Pak sessions sync cleanly. */
+    u16 w = txPacket[1] | 0x0010u;
+    if (ringMirror_isUnlockedLocally())
+        w |= 0x0008u;
+    txPacket[1] = w;
+    txPacket[3] = ringSettings_packHostWord();
+}
+
+void ringMirror_multiPakOnRx(u32 peerId, const u16* rxPacket)
+{
+    u16 rxWord1;
+    if (peerId >= 4u || !rxPacket)
+        return;
+    rxWord1 = rxPacket[1];
+    if (rxWord1 & 0x0010u)
+    {
+        sMultiPakDefinitiveMask |= (u8)(1u << peerId);
+        if (peerId == 0)
+            sMultiPakHostSettings = rxPacket[3];
+    }
+    if (rxWord1 & 0x0008u)
+        sMultiPakMirrorMask |= (u8)(1u << peerId);
+}
+
+void ringMirror_multiPakFinalize(u32 receivedMask)
+{
+    u8 mask = (u8)(receivedMask & 0x0Fu);
+    if (!mask)
+        return;
+    if ((sMultiPakDefinitiveMask & mask) != mask)
+    {
+        /* At least one connected Multi-Pak peer is a stock cart: disable
+         * Mirror Mode and stock-incompatible host overrides for this session. */
+        sMultiPakStockPeer = 1;
+        gRingMirrorUnlockedRemote = 0;
+        gRingMirrorMode = 0;
+        ringSettings_clearHostOverrides();
+        return;
+    }
+    sMultiPakStockPeer = 0;
+    gRingMirrorUnlockedRemote = ((sMultiPakMirrorMask & mask) != 0) ? 1 : 0;
+    ringSettings_applyHostWord(sMultiPakHostSettings);
 }
 
 u8 ringMirror_getTrophy(u8 cup, u8 is2P)
@@ -161,6 +259,11 @@ void ringMirror_setupClassMenu(u32* widgetBlock)
         widgetBlock[4] = (u32)_080D9094;
         widgetBlock[5] = 3;
     }
+}
+
+void ringMirror_clearMode(void)
+{
+    gRingMirrorMode = 0;
 }
 
 s32 ringMirror_onSelectClass(s32 selectedValue)

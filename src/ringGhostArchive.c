@@ -52,8 +52,9 @@ static inline u32 lzHash3(const u8* p)
 
 u32 ringGhost_compress(const u8* src, u32 srcLen, u8* dst, u32 dstCap)
 {
-    u16 head[128];
-    u16 prev[128];
+    extern u32 ring_ewramScratch[128];
+    u16* head = (u16*)&ring_ewramScratch[0];
+    u16* prev = (u16*)&ring_ewramScratch[64];
     u32 sp = 0;
     u32 dp = 0;
     u32 i;
@@ -180,10 +181,11 @@ static inline u32 tupleHash3(const u8* p)
 
 u32 ringGhost_compressTuple(const u8* src, u32 srcLen, u8* dst, u32 dstCap)
 {
-    u16 uniqW[32];
-    u16 uniqC[32];
+    extern u32 ring_ewramScratch[128];
+    u16* uniqW = (u16*)&ring_ewramScratch[0];
+    u16* uniqC = (u16*)&ring_ewramScratch[16];
+    u16* tHead = (u16*)&ring_ewramScratch[32];
     u16 pal[15];
-    u16 tHead[64];
     u32 nUniq = 0;
     u32 palCount = 0;
     u32 pos = 32u;

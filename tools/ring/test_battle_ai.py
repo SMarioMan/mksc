@@ -165,7 +165,26 @@ def main():
                 if dpx > max_px:
                     max_px = dpx
         assert max_px <= 6.0, f'8P CPU-filled Battle DESYNC! max delta={max_px:.2f}px'
-        print(f'PASS 2P->8P Ring Link CPU-Filled Battle: 8 karts, cpuMask=0xFC, aiTicks={ticks1}, lockstep maxDelta={max_px:.2f}px!')
+
+        # Verify CPU-filled Battle also allocates all 8 players' identity tiles and
+        # populates valid unique HUD IDs (0..7) without reading uninitialized stack.
+        hud_lo = min(syms['sBattleHudIds'], syms['ring_identityAllocated']) & ~3
+        hud_hi = max(syms['sBattleHudIds'] + 4, syms['ring_identityAllocated'] + 4)
+        mp_hud = run_emu(a.runner, a.bios, a.rom, 2, 4300, ev2, dump_addr=hud_lo,
+                         dump_words=(hud_hi - hud_lo + 3) // 4, ring=True)
+        for slot, node in enumerate(mp_hud['nodes']):
+            words = node['dump']
+            alloc = words[(syms['ring_identityAllocated'] - hud_lo) // 4]
+            hud_word = words[(syms['sBattleHudIds'] - hud_lo) // 4]
+            hud_off = (syms['sBattleHudIds'] - hud_lo) & 3
+            hud_bytes = [(hud_word >> ((hud_off + k) * 8)) & 0xFF if hud_off + k < 4
+                         else (words[(syms['sBattleHudIds'] - hud_lo) // 4 + 1] >> ((hud_off + k - 4) * 8)) & 0xFF
+                         for k in range(4)]
+            assert all(x < 8 for x in hud_bytes) and len(set(hud_bytes)) == 4, (
+                f'P{slot + 1} corrupt sBattleHudIds in 2P->8P CPU-fill Battle: {hud_bytes}')
+            assert alloc == 0xFFFFFFFF, (
+                f'P{slot + 1} expected all 8 identity sets allocated (0xFFFFFFFF) in CPU-fill Battle, got {hex(alloc)}')
+        print(f'PASS 2P->8P Ring Link CPU-Filled Battle: 8 karts, cpuMask=0xFC, aiTicks={ticks1}, lockstep maxDelta={max_px:.2f}px, 8P identity+HUD OK!')
 
 
 if __name__ == '__main__':

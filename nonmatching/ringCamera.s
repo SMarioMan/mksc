@@ -168,11 +168,16 @@ ring_runWithSerialIrq:
     push {r3, r4}
     and r3, r3, #0x80
     strh r3, [r5]
+    msr cpsr_c, #0x9F
+    mov r1, sp
+    ldr sp, =ring_vblankStack + 512
+    push {r1, lr}
     msr cpsr_c, #0x1F
-    push {r0, lr}
     mov lr, pc
     bx r0
-    pop {r0, lr}
+    msr cpsr_c, #0x9F
+    pop {r1, lr}
+    mov sp, r1
     msr cpsr_c, #0x92
     pop {r3, r4}
     strh r3, [r5]

@@ -57,7 +57,8 @@ static int ttGlyphIdx(char c)
 
 static void uploadSplitHudSprite(s32 deltaFrames)
 {
-    u16 tiles[256];
+    extern u32 ring_ewramScratch[128];
+    u16* tiles = (u16*)ring_ewramScratch;
     char text[8];
     s32 absFrames = deltaFrames < 0 ? -deltaFrames : deltaFrames;
     u32 cs;
@@ -139,7 +140,7 @@ static void uploadSplitHudSprite(s32 deltaFrames)
         }
     }
 
-    CpuCopy16(tiles, (void*)(OBJ_VRAM0 + 0x7E00), sizeof(tiles));
+    CpuCopy16(tiles, (void*)(OBJ_VRAM0 + 0x7E00), 256 * sizeof(u16));
 
     /* Use OBJ palette 8 (unused in 1P Time Trial) for green/red/white split colors */
     objPltt = pltt_getBuffer(PLTT_BUFFER_OBJ);

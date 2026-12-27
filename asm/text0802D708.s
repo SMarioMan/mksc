@@ -526,10 +526,15 @@ _0802DB0C: .4byte 0x000003FF
 _0802DB10: .4byte sio2_sKeyBuf
 _0802DB14: .4byte 0x03004F38
 _0802DB18:
+.ifdef MKSC_RING
+	bl ringAutoDrive_sampleSio2KeyInput
+	adds r1, r0, #0
+.else
 	ldr r0, _0802DB30 @ =0x04000130
 	ldrh r0, [r0]
 	ldr r1, _0802DB34 @ =0x000003FF
 	ands r1, r0
+.endif
 	ldr r0, _0802DB38 @ =0x03004F50
 	ldrh r2, [r0]
 	movs r0, #0xe0
