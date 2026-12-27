@@ -2171,6 +2171,7 @@ typedef struct NativeMenuExtras
     u8 randomCells[8];
     u8 randomSteps[8];
     u8 randomStopSteps[8];
+    u8 allReadyFrames;
     bool32 randomPortraitsDone;
 } NativeMenuExtras;
 
@@ -2507,7 +2508,18 @@ void ring_nativeMenuFrame(void)
     readyBefore = sNativeCharactersReady;
     allReady = (1 << sRing.count) - 1;
     phase = sNativeCharacterMenu->characterPhases[0];
-    if (!sNativeCharacterConfirm && !sNativeCharacterBack)
+    if (phase < 2)
+    {
+        /* sub_8006E08 (13 frames on fresh resume) and phases 0..1 (intro
+         * slide-in) run before the character grid is interactive. Ignore all
+         * inputs here so an early B cannot latch sNativeCharacterBack = 2
+         * before spm_chooseCharacter resets characterPhases[0] = 0. */
+        gKeyBuf[0] = held & ~(A_BUTTON | B_BUTTON | START_BUTTON);
+        gKeyTriggerBuf[0] = 0;
+        gKeyRepeatTriggerBuf[0] = 0;
+        return;
+    }
+    if (phase <= 4 && !sNativeCharacterConfirm && !sNativeCharacterBack)
     {
         for (i = 0; i < sRing.count; i++)
         {
@@ -2519,7 +2531,7 @@ void ring_nativeMenuFrame(void)
                 if (sNativeCharactersReady & (1 << i)) ring_animateRemoteConfirmation(i, FALSE);
                 sNativeCharactersReady &= ~(1 << i);
             }
-            if (!(sNativeCharactersReady & (1 << i)))
+            else if (!(sNativeCharactersReady & (1 << i)))
             {
                 u16 direction = gKeyRepeatTriggerBuf[i];
                 int next = direction & DPAD_UP ? choice->up :
@@ -2542,11 +2554,22 @@ void ring_nativeMenuFrame(void)
                 }
             }
         }
-        if (readyBefore == allReady && sNativeCharactersReady == allReady &&
-            (gKeyTriggerBuf[0] & (A_BUTTON | START_BUTTON)))
+        if (sNativeCharactersReady == allReady)
         {
-            ring_selectRandomCharacters();
-            sNativeCharacterConfirm = TRUE;
+            /* Wait 2 frames after the last player locks in so every console
+             * has finished phase 2 -> 3 -> 4 and enters phase 5 in lockstep. */
+            if (readyBefore == allReady && sNativeMenuExtras->allReadyFrames >= 2 &&
+                (gKeyTriggerBuf[0] & (A_BUTTON | START_BUTTON)))
+            {
+                ring_selectRandomCharacters();
+                sNativeCharacterConfirm = TRUE;
+            }
+            if (sNativeMenuExtras->allReadyFrames < 255)
+                sNativeMenuExtras->allReadyFrames++;
+        }
+        else
+        {
+            sNativeMenuExtras->allReadyFrames = 0;
         }
     }
     if (phase == 2)
@@ -2576,6 +2599,9 @@ void ring_nativeMenuFrame(void)
     if (phase == 2 && (sNativeCharactersReady & (1 << ring_viewPlayerId()))) gKeyTriggerBuf[0] |= A_BUTTON;
     if ((phase == 3 || phase == 4) && (readyBefore & (1 << ring_viewPlayerId())) &&
         !(sNativeCharactersReady & (1 << ring_viewPlayerId()))) gKeyTriggerBuf[0] |= B_BUTTON;
+    else if (phase == 4 && !sNativeCharacterConfirm && sNativeCharactersReady != allReady &&
+             (sNativeCharactersReady & (1 << ring_viewPlayerId())))
+        sNativeCharacterMenu->characterPhases[0] = 3;
     if (phase == 4 && sNativeCharacterConfirm) gKeyTriggerBuf[0] |= A_BUTTON;
     if (sNativeCharacterBack == 1)
     {
@@ -2861,9 +2887,11 @@ static int ring_chooseNativeCharacters(u8* characters, int mode, int engine)
     sNativeMenuExtras->randomSpinning = 0;
     sNativeMenuExtras->randomFrameTick = 0;
     sNativeMenuExtras->randomRouletteInit = 0;
+    sNativeMenuExtras->allReadyFrames = 0;
     sNativeMenuExtras->randomPortraitsDone = FALSE;
     *(u8*)0x03000019 = sNativeCharacterChoices[ring_viewPlayerId()];
     sNativeCharactersReady = sNativeCharacterConfirm = sNativeCharacterBack = 0;
+    menu->characterPhases[0] = 0;
     sNativeCharacterMenu = menu;
     scene_setVBlankFunc(sub_8001DDC);
     vcount_reset();
@@ -2914,7 +2942,7 @@ static int ring_chooseNativeMode(int* mode, int* engine, bool32 chooseMode)
     menu->localPlayerId = 0;
     menu->selectedPlayerLimit = 0;
     menu->gamemode = *mode == GP_MODE ? GAMEMODE_GP : *mode == BATTLE_MODE ? GAMEMODE_BATTLE : GAMEMODE_VS;
-    menu->raceSpeed = *engine;
+    menu->raceSpeed = chooseMode ? RACE_SPEED_UNSET : *engine;
     menu->character = -1;
     menu->cup = -1;
     menu->track = -1;
@@ -3565,7 +3593,7 @@ connected:
             else
             {
                 if (!ring_active()) goto lost;
-                phase = GAME;
+                goto cancelled;
             }
             drawnPhase = -1;
             }
