@@ -41,10 +41,23 @@ def main():
 
     for orig_off, new_off in sorted(sample_map.items()):
         assert (new_off & 3) == 0, f'Unaligned WaveData offset 0x{new_off:X} (orig 0x{orig_off:X})'
-        _typ, _stat, _freq, _loop, size = struct.unpack_from('<HHIII', raw_samples, orig_off)
-        expected_wave = raw_samples[orig_off:min(len(raw_samples), orig_off + 16 + size + 1)]
-        actual_wave = blob_bytes[new_off:new_off + len(expected_wave)]
-        assert actual_wave == expected_wave, f'WaveData mismatch at orig=0x{orig_off:X} -> new=0x{new_off:X}'
+        o_typ, o_stat, o_freq, o_loop, o_size = struct.unpack_from('<HHIII', raw_samples, orig_off)
+        n_typ, n_stat, n_freq, n_loop, n_size = struct.unpack_from('<HHIII', blob_bytes, new_off)
+        assert n_typ == o_typ and n_stat == o_stat, (
+            f'WaveData type/stat mismatch at orig=0x{orig_off:X} -> new=0x{new_off:X}: '
+            f'({o_typ},{o_stat}) vs ({n_typ},{n_stat})'
+        )
+        if n_freq == o_freq:
+            expected_wave = raw_samples[orig_off:min(len(raw_samples), orig_off + 16 + o_size + 1)]
+            actual_wave = blob_bytes[new_off:new_off + len(expected_wave)]
+            assert actual_wave == expected_wave, f'WaveData mismatch at orig=0x{orig_off:X} -> new=0x{new_off:X}'
+        else:
+            assert 0 < n_freq < o_freq, f'Unexpected resampled freq {n_freq} vs {o_freq}'
+            expected_size = max(1, int(round(o_size * (n_freq / o_freq))))
+            assert abs(n_size - expected_size) <= 1, f'Size mismatch {n_size} vs {expected_size}'
+            if n_stat & 0x4000:
+                assert 0 <= n_loop < n_size, f'Invalid resampled loop {n_loop} >= {n_size}'
+            assert new_off + 16 + n_size + 1 <= len(blob_bytes), 'WaveData extends past blob'
 
     objects = count = 0
     sample_targets = set()

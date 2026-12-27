@@ -27,6 +27,7 @@
 #define RING_OPT_MINIMAP_COLORS   (1u << 11) /* Per-user: colored (1) vs original (0) minimap dots */
 #define RING_OPT_MODERN_SCORING   (1u << 12) /* Host-authoritative: Modern (1) vs Original 1-pt (0) */
 #define RING_OPT_TT_QUICK_RESET   (1u << 13) /* Per-user: L+R+SELECT instant Time Trial restart */
+#define RING_OPT_ENHANCED_SFX     (1u << 14) /* Per-user: Enhanced N64 SFX (1) vs Original (0) */
 
 /* Battle CPU fill modes (host-authoritative in multiplayer). */
 #define RING_BATTLE_CPU_OFF       0u
@@ -103,6 +104,7 @@ void ringSettings_setVoiceMode(u8 mode);
 bool32 ringSettings_unlockAll(void);
 bool32 ringSettings_activeSharedAudio(void);
 bool32 ringSettings_restoredAudio(void);
+bool32 ringSettings_enhancedSfx(void);
 bool32 ringSettings_stereoPanning(void);
 bool32 ringSettings_jpSunset(void);
 bool32 ringSettings_activeJpBc2(void);

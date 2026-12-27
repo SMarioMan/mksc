@@ -1921,24 +1921,21 @@ static const char* ring_stageName(u8 stage)
     }
 }
 
-#ifndef MKSC_RING_DEBUG
-#define MKSC_RING_DEBUG 1
+#ifndef MKSC_RING_SHOW_DIAG
+#define MKSC_RING_SHOW_DIAG 0
 #endif
 
-static u8 sShowDiag;
+static u8 sShowDiag = MKSC_RING_SHOW_DIAG;
 
 static void drawDiscoveryScreen(u32 packets, u32 ffWords, u32 lastTx, u32 lastRx,
                                 u16 siocnt, u8 owner, u8 id)
 {
-#if MKSC_RING_DEBUG || defined(MKSC_RING_SINGLEPAK_BOOT)
     char line[40];
     char* p;
-#endif
     screen("RING LINK");
     text(12, 38, "CONNECT ALL GBAS IN A RING", 0x7FFF);
     text(12, 52, "PRESS START ON ONE CONSOLE", 0x03FF);
     text(12, 66, owner ? "DISCOVERING CONSOLES" : "WAITING FOR OTHER PLAYERS", 0x7FFF);
-#if MKSC_RING_DEBUG
     if (sShowDiag)
     {
         p = ring_appendStr(line, owner ? "ROLE:HOST ID:" : "ROLE:PEER ID:");
@@ -1963,9 +1960,6 @@ static void drawDiscoveryScreen(u32 packets, u32 ffWords, u32 lastTx, u32 lastRx
         p = ring_appendHex(p, lastRx, 8);
         text(12, 116, line, 0x7FFF);
     }
-#else
-    (void)packets; (void)ffWords; (void)lastTx; (void)lastRx; (void)siocnt; (void)id;
-#endif
 #ifdef MKSC_RING_SINGLEPAK_BOOT
     {
         extern u8 gRingMbBootedCount;
@@ -3445,6 +3439,7 @@ bool32 ring_main(void)
         u32 lastMbProbeFrame = gSceneState.field14;
 #endif
         u16 drawnSio = REG_SIOCNT;
+        sShowDiag = MKSC_RING_SHOW_DIAG;
         drawDiscoveryScreen(0, 0, 0, 0, drawnSio, sRing.owner, sRing.id);
         if (!ringSettings_activeSharedAudio())
             m4aSongNumStart(SONG_LINK);
@@ -3460,7 +3455,6 @@ bool32 ring_main(void)
             trigger = keys & ~previous;
             previous = keys;
             if (trigger & B_BUTTON) goto cancelled;
-#if MKSC_RING_DEBUG
             if ((trigger & SELECT_BUTTON) && !sRing.owner && !sRing.packets)
             {
                 sShowDiag ^= 1;
@@ -3469,7 +3463,6 @@ bool32 ring_main(void)
                 drawDiscoveryScreen(ring_diag.packets, ring_diag.ffWords, ring_diag.lastTx, ring_diag.lastRx,
                                     drawnSio, sRing.owner, sRing.id);
             }
-#endif
             if ((trigger & START_BUTTON) && sRing.id == RING_INVALID && !sRing.monitor)
             {
                 sRing.owner = TRUE;
@@ -3863,12 +3856,9 @@ static bool32 connectionError_main(void)
 {
     u16 previous = ~REG_KEYINPUT & 1023;
     resetMenuDisplay();
-    sShowDiag = 0;
-#if MKSC_RING_DEBUG
+    sShowDiag = MKSC_RING_SHOW_DIAG;
     redraw_lost:
-#endif
     screen("LINK CONNECTION LOST");
-#if MKSC_RING_DEBUG
     if (sShowDiag)
     {
         char line[40];
@@ -3959,7 +3949,6 @@ static bool32 connectionError_main(void)
         text(12, 128, line, 0x7FFF);
     }
     else
-#endif
     {
         text(12, 64, "CHECK ALL LINK CABLES", 0x7FFF);
     }
@@ -3973,13 +3962,11 @@ static bool32 connectionError_main(void)
         trigger = keys & ~previous;
         previous = keys;
         if (trigger & (A_BUTTON | B_BUTTON)) break;
-#if MKSC_RING_DEBUG
         if (trigger & SELECT_BUTTON)
         {
             sShowDiag ^= 1;
             goto redraw_lost;
         }
-#endif
     }
     sSession = FALSE;
     sResume = 0;

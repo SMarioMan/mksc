@@ -21,8 +21,149 @@ import json
 from pathlib import Path
 import re
 import struct
+import subprocess
+import tempfile
 
 SAMPLE_REF_RE = re.compile(r'ring_restoredAudioSamples(?:\s*\+\s*(0x[0-9a-fA-F]+|\d+))?')
+
+RESAMPLER_C = r'''
+#include <stdio.h>
+#include <stdlib.h>
+#include <stdint.h>
+#include <math.h>
+
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
+static double lanczos6(double x) {
+    if (x == 0.0) return 1.0;
+    double ax = fabs(x);
+    if (ax >= 6.0) return 0.0;
+    double px = M_PI * x;
+    return (sin(px) / px) * (sin(px / 6.0) / (px / 6.0));
+}
+
+int main(int argc, char** argv) {
+    /* argv: <in.pcm8> <out.pcm8> <in_len> <out_len> <loop_flag> <in_loop> */
+    if (argc < 7) return 2;
+    int in_len = atoi(argv[3]);
+    int out_len = atoi(argv[4]);
+    int looped = atoi(argv[5]);
+    int in_loop = atoi(argv[6]);
+    if (in_len <= 0 || out_len <= 0) return 3;
+
+    FILE* fi = fopen(argv[1], "rb");
+    if (!fi) return 4;
+    int8_t* src = (int8_t*)malloc((size_t)in_len);
+    if (!src) { fclose(fi); return 5; }
+    size_t nr = fread(src, 1, (size_t)in_len, fi);
+    fclose(fi);
+    for (size_t i = nr; i < (size_t)in_len; i++) src[i] = 0;
+
+    int8_t* dst = (int8_t*)malloc((size_t)out_len);
+    if (!dst) { free(src); return 5; }
+
+    double ratio = (double)in_len / (double)out_len; /* > 1.0 when downsampling */
+    double filter_scale = (ratio > 1.0) ? (1.0 / ratio) : 1.0;
+    double support = 6.0 / filter_scale;
+    int loop_span = (looped && in_loop >= 0 && in_loop < in_len) ? (in_len - in_loop) : 0;
+
+    for (int i = 0; i < out_len; i++) {
+        double center = ((double)i + 0.5) * ratio - 0.5;
+        int j0 = (int)floor(center - support);
+        int j1 = (int)ceil(center + support);
+        double acc = 0.0, wsum = 0.0;
+        for (int j = j0; j <= j1; j++) {
+            double w = lanczos6((center - (double)j) * filter_scale);
+            if (w == 0.0) continue;
+            int idx = j;
+            if (idx < 0) {
+                idx = 0;
+            } else if (idx >= in_len) {
+                if (loop_span > 0) {
+                    idx = in_loop + ((idx - in_loop) % loop_span);
+                } else {
+                    idx = in_len - 1;
+                }
+            }
+            acc += (double)src[idx] * w;
+            wsum += w;
+        }
+        double v = (wsum != 0.0) ? (acc / wsum) : 0.0;
+        int iv = (int)lrint(v);
+        if (iv > 127) iv = 127;
+        if (iv < -128) iv = -128;
+        dst[i] = (int8_t)iv;
+    }
+
+    FILE* fo = fopen(argv[2], "wb");
+    if (!fo) { free(src); free(dst); return 6; }
+    fwrite(dst, 1, (size_t)out_len, fo);
+    fclose(fo);
+    free(src);
+    free(dst);
+    return 0;
+}
+'''
+
+
+def resample_samples(samples: bytes, refs: set[int], max_rate: int) -> tuple[bytes, dict[int, int]]:
+    """Resample every referenced WaveData block whose base rate exceeds max_rate
+    using a band-limited Lanczos-6 anti-aliasing filter (wrapping cleanly across
+    MP2000 loop seams) and deduplicate identical WaveData blocks."""
+    out = bytearray()
+    remap: dict[int, int] = {}
+    seen: dict[bytes, int] = {}
+
+    with tempfile.TemporaryDirectory() as td:
+        td_path = Path(td)
+        c_path = td_path / 'resamp.c'
+        bin_path = td_path / 'resamp'
+        c_path.write_text(RESAMPLER_C)
+        subprocess.run(['gcc', '-O2', str(c_path), '-lm', '-o', str(bin_path)], check=True)
+
+        in_pcm_path = td_path / 'in.pcm'
+        out_pcm_path = td_path / 'out.pcm'
+
+        for off in sorted(refs):
+            typ, stat, freq, loop, size = struct.unpack_from('<HHIII', samples, off)
+            orig_rate = freq / 1024.0
+            pcm = samples[off + 16:min(len(samples), off + 16 + size)]
+            if len(pcm) < size:
+                pcm = pcm + bytes(size - len(pcm))
+
+            if max_rate > 0 and orig_rate > max_rate and size > 1:
+                ratio = max_rate / orig_rate
+                new_freq = int(round(max_rate * 1024))
+                new_size = max(1, int(round(size * ratio)))
+                looped = 1 if (stat & 0x4000) else 0
+                new_loop = min(new_size - 1, int(round(loop * ratio))) if looped else 0
+                in_pcm_path.write_bytes(pcm)
+                subprocess.run([
+                    str(bin_path), str(in_pcm_path), str(out_pcm_path),
+                    str(size), str(new_size), str(looped), str(loop),
+                ], check=True)
+                new_pcm = out_pcm_path.read_bytes()
+                guard = new_pcm[new_loop:new_loop + 1] if looped else b'\x00'
+                wave_block = struct.pack('<HHIII', typ, stat, new_freq, new_loop, new_size) + new_pcm + guard
+            else:
+                orig_end = min(len(samples), off + 16 + size + 1)
+                wave_block = samples[off:orig_end]
+
+            if wave_block in seen:
+                remap[off] = seen[wave_block]
+            else:
+                while len(out) & 3:
+                    out.append(0)
+                new_off = len(out)
+                seen[wave_block] = new_off
+                out.extend(wave_block)
+                remap[off] = new_off
+
+    while len(out) & 3:
+        out.append(0)
+    return bytes(out), remap
 
 
 def compact_samples(samples: bytes, refs: set[int]) -> tuple[bytes, dict[int, int]]:
@@ -73,6 +214,8 @@ def main():
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--samples-output', type=Path, default=None)
     parser.add_argument('--map-output', type=Path, default=None)
+    parser.add_argument('--max-rate', type=int, default=0,
+                        help='If >0, Lanczos-6 downsample WaveData exceeding this Hz rate (e.g. 26280)')
     args = parser.parse_args()
 
     samples_output = args.samples_output or (args.output.parent / 'restored-samples.bin')
@@ -95,7 +238,10 @@ def main():
         for m in SAMPLE_REF_RE.finditer(text):
             sample_refs.add(int(m.group(1), 0) if m.group(1) else 0)
 
-    compacted, remap = compact_samples(raw_samples, sample_refs)
+    if args.max_rate > 0:
+        compacted, remap = resample_samples(raw_samples, sample_refs, args.max_rate)
+    else:
+        compacted, remap = compact_samples(raw_samples, sample_refs)
 
     def rewrite_sample_ref(match: re.Match) -> str:
         old_off = int(match.group(1), 0) if match.group(1) else 0

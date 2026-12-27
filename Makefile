@@ -279,9 +279,13 @@ $(ROM): $(ELF)
 
 ifeq ($(RING_MUSIC_RESTORE),1)
 ifeq ($(RING),1)
+RING_MUSIC_MAX_RATE ?= 26280
 $(OBJ_DIR)/restored-banks.s $(OBJ_DIR)/restored-samples.bin: data/restored-audio/manifest.json data/restored-audio/samples.bin tools/ring/generate_dual_audio.py
-	python3 tools/ring/generate_dual_audio.py --input-dir data/restored-audio --output $(OBJ_DIR)/restored-banks.s --samples-output $(OBJ_DIR)/restored-samples.bin --map-output $(OBJ_DIR)/restored-samples-map.json
+	python3 tools/ring/generate_dual_audio.py --input-dir data/restored-audio --output $(OBJ_DIR)/restored-banks.s --samples-output $(OBJ_DIR)/restored-samples.bin --map-output $(OBJ_DIR)/restored-samples-map.json --max-rate $(RING_MUSIC_MAX_RATE)
 $(OBJ_DIR)/asm/ringRestoredAudio.o: $(OBJ_DIR)/restored-samples.bin $(OBJ_DIR)/restored-banks.s
+endif
+ifeq ($(RING_N64_VOICES),1)
+$(OBJ_DIR)/asm/ringN64Voices.o: $(OBJ_DIR)/n64-voices.s $(OBJ_DIR)/n64-voices.bin
 endif
 endif
 
