@@ -417,6 +417,33 @@ void sub_8030F88(Vec2s16* arg0, Vec2s16* arg1, s32 arg2, s16 arg3) {
     }
     arg1->x = (s16) arg0->x;
     arg1->y = (s16) ((arg0->y) - var_r2);
+#ifdef MKSC_RING
+    {
+        extern u8 gRingSubpixelEnabled;
+        extern u16 ring_lookupSubpixel(const Vec2s16* position);
+        extern void ring_storeSubpixel(const Vec2s16* position, s8 fx, s8 fy);
+        if (gRingSubpixelEnabled)
+        {
+            u16 baseSub = ring_lookupSubpixel(arg0);
+            int fx = (s8)(baseSub & 0xFF);
+            int fy = (s8)(baseSub >> 8);
+            if (arg2 != 0 && why > 0)
+            {
+                u32 absZ = (u32)(arg2 < 0 ? -arg2 : arg2);
+                s32 num = (s32)((absZ >> 14) << 8);
+                s32 q = (why == 256) ? (num >> 8) : Div(num, why);
+                s32 rem = num - q * why;
+                int fz = (rem && why != 256) ? Div(rem * 16, why) : 0;
+                /* Include sub-1/16384th Z fraction as well: ((absZ & 0x3FFF) << 4) / (why << 6) */
+                if (arg2 < 0) fy += fz;
+                else fy -= fz;
+                if (fy > 31) fy = 31;
+                else if (fy < -31) fy = -31;
+            }
+            ring_storeSubpixel(arg1, (s8)fx, (s8)fy);
+        }
+    }
+#endif
 }
 
 void cam_ProjectActor(Camera *camera,Actor *actor)

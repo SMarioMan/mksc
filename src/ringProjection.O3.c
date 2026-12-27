@@ -17,7 +17,7 @@ typedef struct
     s8 fracY;
 } RingSubpixelEntry;
 
-static RingSubpixelEntry sProjSubpixel[64];
+static RingSubpixelEntry sProjSubpixel[128];
 u16 gRingSubpixelOam[128];
 u8 gRingSubpixelWasActive;
 /* Shared non-reentrant main-thread scratch (512 B) and balloon offset cache
@@ -42,15 +42,23 @@ void ring_resetSubpixel(void)
         p[i] = 0;
 }
 
+void ring_storeSubpixel(const Vec2s16* position, s8 fx, s8 fy)
+{
+    RingSubpixelEntry* e = &sProjSubpixel[((u32)position >> 2) & 127];
+    e->keyLo = (u16)(u32)position;
+    e->fracX = fx;
+    e->fracY = fy;
+}
+
 u16 ring_lookupSubpixel(const Vec2s16* position)
 {
     u16 keyLo = (u16)(u32)position;
-    const RingSubpixelEntry* e = &sProjSubpixel[((u32)position >> 2) & 63];
+    const RingSubpixelEntry* e = &sProjSubpixel[((u32)position >> 2) & 127];
     if (e->keyLo == keyLo)
         return (u16)((u8)e->fracX | ((u16)(u8)e->fracY << 8));
     /* Course objects project ground position to obj+0x1C, then copy/elevate
      * to obj+0x20 via sub_804AF24 before calling oam_renderMipmapCellData. */
-    e = &sProjSubpixel[(((u32)position - 4) >> 2) & 63];
+    e = &sProjSubpixel[(((u32)position - 4) >> 2) & 127];
     if (e->keyLo == (u16)(keyLo - 4))
         return (u16)((u8)e->fracX | ((u16)(u8)e->fracY << 8));
     return 0;
@@ -187,15 +195,9 @@ static void __attribute__((noinline)) ring_projectActorSubpixel(Camera* camera, 
             px = -px;
             fx = -fx;
         }
-        if (py < 0)
-            fy += 8;
-        else if (py > 0)
-            fy -= 8;
-        else
-            fy -= fy / 2;
         position->x = px + camera->screenPos.x;
         position->y = py + camera->screenPos.y + camera->unk380;
-        e = &sProjSubpixel[((u32)position >> 2) & 63];
+        e = &sProjSubpixel[((u32)position >> 2) & 127];
         e->keyLo = (u16)(u32)position;
         e->fracX = fx;
         e->fracY = fy;

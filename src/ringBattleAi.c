@@ -160,6 +160,22 @@ static inline u16 translateBattleInput(u16 held, u16 trigger)
 }
 
 static u8 sBattleTarget[8];
+static u8 sStuckTimer[8];
+static u8 sItemHoldTimer[8];
+static u8 sLastTileX[8];
+static u8 sLastTileY[8];
+
+typedef struct
+{
+    u8 tx;
+    u8 ty;
+} BattlePoint;
+
+static const void* sArenaTrackData;
+static BattlePoint sArenaBoxes[10];
+static u8 sArenaBoxCount;
+static BattlePoint sArenaWps[13];
+static u8 sArenaWpCount;
 
 typedef struct
 {
@@ -178,11 +194,87 @@ static inline void initBattleArenaMap(const RaceState* state, BattleArenaMap* ma
 
 static inline bool32 isClearFast(const BattleArenaMap* map, s32 x, s32 y)
 {
-    u8 tileIdx;
+    u8 tileIdx, m;
     if (x < 56 || x > 968 || y < 56 || y > 968)
         return FALSE;
     tileIdx = map->tiles[(u32)(y >> 3) * map->stride + (u32)(x >> 3)];
-    return (map->mat[tileIdx] & 0x80) == 0;
+    m = map->mat[tileIdx];
+    /* Avoid solid walls (0x80) and pit/water/lava hazards (0x20..0x2F). */
+    return (m & 0x80) == 0 && (m < 0x20 || m >= 0x30);
+}
+
+static void refreshArenaCache(const RaceState* state, const BattleArenaMap* map)
+{
+    static const s16 gridCoords[4] = { 160, 384, 640, 864 };
+    const u8* trackData = (const u8*)state->trackData;
+    u32 o94, o98, pos;
+    int gx, gy, i;
+
+    if (sArenaTrackData == state->trackData)
+        return;
+    sArenaTrackData = state->trackData;
+    sArenaBoxCount = 0;
+    sArenaWpCount = 0;
+
+    for (i = 0; i < 8; i++)
+    {
+        sBattleTarget[i] = 0;
+        sStuckTimer[i] = 0;
+        sItemHoldTimer[i] = 0;
+        sLastTileX[i] = 0;
+        sLastTileY[i] = 0;
+    }
+
+    /* Parse live Item Box spawn table from track header offset 0x94 (type == 1). */
+    o94 = *(const u32*)(trackData + 0x94);
+    o98 = *(const u32*)(trackData + 0x98);
+    if (o94 && o98 > o94 && (o98 - o94) <= 512u)
+    {
+        for (pos = o94; pos + 4 <= o98 && sArenaBoxCount < 10; pos += 4)
+        {
+            u8 type = trackData[pos];
+            if (type == 0)
+                break;
+            if (type == 1)
+            {
+                u8 btx = trackData[pos + 1];
+                u8 bty = trackData[pos + 2];
+                if (btx >= 7 && btx <= 120 && bty >= 7 && bty <= 120)
+                {
+                    sArenaBoxes[sArenaBoxCount].tx = btx;
+                    sArenaBoxes[sArenaBoxCount].ty = bty;
+                    sArenaBoxCount++;
+                }
+            }
+        }
+    }
+
+    /* Build clear navigation waypoints across the arena (center + 4x4 grid, max 13). */
+    if (isClearFast(map, 512, 512))
+    {
+        sArenaWps[sArenaWpCount].tx = 64;
+        sArenaWps[sArenaWpCount].ty = 64;
+        sArenaWpCount++;
+    }
+    for (gy = 0; gy < 4 && sArenaWpCount < 13; gy++)
+    {
+        for (gx = 0; gx < 4 && sArenaWpCount < 13; gx++)
+        {
+            s32 wx = gridCoords[gx];
+            s32 wy = gridCoords[gy];
+            if (!isClearFast(map, wx, wy))
+            {
+                if (isClearFast(map, wx + 32, wy)) wx += 32;
+                else if (isClearFast(map, wx - 32, wy)) wx -= 32;
+                else if (isClearFast(map, wx, wy + 32)) wy += 32;
+                else if (isClearFast(map, wx, wy - 32)) wy -= 32;
+                else continue;
+            }
+            sArenaWps[sArenaWpCount].tx = (u8)(wx >> 3);
+            sArenaWps[sArenaWpCount].ty = (u8)(wy >> 3);
+            sArenaWpCount++;
+        }
+    }
 }
 
 static void computeBattleAction(const RaceState* state, const BattleArenaMap* map,
@@ -195,9 +287,12 @@ static void computeBattleAction(const RaceState* state, const BattleArenaMap* ma
     s32 tx = 512, ty = 512;
     s32 bestDist = 0x7FFFFFFF;
     s32 targetYaw, dYaw;
-    u32 j;
+    u32 j, slot = i & 7;
     bool32 frontBlocked;
     bool32 closeBlocked;
+    bool32 hasItem;
+    bool32 seekingBox = FALSE;
+    bool32 rearThreat = FALSE;
     u8 cachedTgt;
 
     d = state->drivers[i];
@@ -211,6 +306,27 @@ static void computeBattleAction(const RaceState* state, const BattleArenaMap* ma
     px = d->actor.posX >> 16;
     py = d->actor.posY >> 16;
     yaw = (s32)d->yaw;
+    hasItem = (d->statusFlag & 0x10000u) != 0;
+
+    /* Stuck detector: every 32 frames check if bot moved < 2 tiles; if so reverse+turn out. */
+    if (((step + slot * 4) & 31) == 0)
+    {
+        u8 curTx = (u8)(px >> 3);
+        u8 curTy = (u8)(py >> 3);
+        s32 mv = (curTx > sLastTileX[slot] ? curTx - sLastTileX[slot] : sLastTileX[slot] - curTx)
+               + (curTy > sLastTileY[slot] ? curTy - sLastTileY[slot] : sLastTileY[slot] - curTy);
+        if (sLastTileX[slot] != 0 && mv < 2)
+            sStuckTimer[slot] = 20;
+        sLastTileX[slot] = curTx;
+        sLastTileY[slot] = curTy;
+    }
+    if (sStuckTimer[slot] > 0)
+    {
+        sStuckTimer[slot]--;
+        *heldOut = B_BUTTON | (((slot ^ (step >> 6)) & 1) ? DPAD_LEFT : DPAD_RIGHT);
+        *trigOut = 0;
+        return;
+    }
 
     /* Check near (24px) and mid (52px) probes straight ahead for walls/hazards. */
     closeBlocked = !isClearFast(map, px + ((math_sin(yaw) * 24) >> 15),
@@ -219,7 +335,7 @@ static void computeBattleAction(const RaceState* state, const BattleArenaMap* ma
                                                      py - ((math_cos(yaw) * 52) >> 15));
 
     /* Refresh opponent target every 4 frames (staggered per bot), or if target is eliminated. */
-    cachedTgt = sBattleTarget[i & 7];
+    cachedTgt = sBattleTarget[slot];
     if (cachedTgt == 0 || (u32)(cachedTgt - 1) >= count || (u32)(cachedTgt - 1) == i ||
         !state->drivers[cachedTgt - 1] || state->drivers[cachedTgt - 1]->field106_0x17d == 0 ||
         ((step + i) & 3) == 0)
@@ -239,8 +355,15 @@ static void computeBattleAction(const RaceState* state, const BattleArenaMap* ma
             dx = ox - px;
             dy = oy - py;
             dist = dx * dx + dy * dy;
-            /* Penalize targets behind an immediate wall so AI navigates around or picks open prey. */
-            score = dist;
+            /* Detect close pursuer behind us for defensive item drops. */
+            if (dist < 140 * 140)
+            {
+                s32 oppAng = (s16)(ArcTan2(-dy, dx) - yaw);
+                if (oppAng > 0x5C00 || oppAng < -0x5C00)
+                    rearThreat = TRUE;
+            }
+            /* Penalize targets behind an immediate wall; slightly favor low-balloon prey. */
+            score = dist + ((s32)opp->field106_0x17d * 4000);
             if (!isClearFast(map, px + (dx >> 2), py + (dy >> 2)))
                 score += 180 * 180;
             if (score < bestDist)
@@ -251,7 +374,7 @@ static void computeBattleAction(const RaceState* state, const BattleArenaMap* ma
                 bestIdx = (u8)(j + 1);
             }
         }
-        sBattleTarget[i & 7] = bestIdx;
+        sBattleTarget[slot] = bestIdx;
     }
     else
     {
@@ -262,6 +385,65 @@ static void computeBattleAction(const RaceState* state, const BattleArenaMap* ma
         dx = tx - px;
         dy = ty - py;
         bestDist = dx * dx + dy * dy;
+    }
+
+    /* If unarmed, seek the nearest reachable Item Box when within effective range. */
+    if (!hasItem && sArenaBoxCount > 0)
+    {
+        s32 bestBoxDist = 380 * 380;
+        s32 bxBest = tx, byBest = ty;
+        u32 b;
+        for (b = 0; b < sArenaBoxCount; b++)
+        {
+            s32 bx = (s32)sArenaBoxes[b].tx * 8 + 4;
+            s32 by = (s32)sArenaBoxes[b].ty * 8 + 4;
+            s32 dx = bx - px;
+            s32 dy = by - py;
+            s32 bdist = dx * dx + dy * dy;
+            if (bdist < bestBoxDist)
+            {
+                bestBoxDist = bdist;
+                bxBest = bx;
+                byBest = by;
+                seekingBox = TRUE;
+            }
+        }
+        if (seekingBox)
+        {
+            tx = bxBest;
+            ty = byBest;
+        }
+    }
+
+    /* 1-hop waypoint routing when direct line-of-sight to goal is blocked by a wall. */
+    if (sArenaWpCount > 0 && !isClearFast(map, (px + tx) >> 1, (py + ty) >> 1))
+    {
+        s32 bestWpScore = 0x7FFFFFFF;
+        s32 wtx = tx, wty = ty;
+        u32 w;
+        for (w = 0; w < sArenaWpCount; w++)
+        {
+            s32 wx = (s32)sArenaWps[w].tx * 8 + 4;
+            s32 wy = (s32)sArenaWps[w].ty * 8 + 4;
+            s32 d1x = wx - px, d1y = wy - py;
+            s32 d1 = d1x * d1x + d1y * d1y;
+            if (d1 < 36 * 36)
+                continue;
+            if (!isClearFast(map, (px + wx) >> 1, (py + wy) >> 1))
+                continue;
+            {
+                s32 d2x = tx - wx, d2y = ty - wy;
+                s32 score = d1 + d2x * d2x + d2y * d2y;
+                if (score < bestWpScore)
+                {
+                    bestWpScore = score;
+                    wtx = wx;
+                    wty = wy;
+                }
+            }
+        }
+        tx = wtx;
+        ty = wty;
     }
 
     targetYaw = ArcTan2(-(ty - py), tx - px);
@@ -316,13 +498,43 @@ static void computeBattleAction(const RaceState* state, const BattleArenaMap* ma
         }
     }
 
-    /* Fire held items when aligned with an opponent at effective range (or periodically). */
-    if ((!frontBlocked && dYaw > -0x1200 && dYaw < 0x1200 && bestDist < 260 * 260 &&
-         ((step + i * 3) & 15) == 0) ||
-        ((step + i * 7) & 63) == 0)
+    /* Item-aware combat & defense:
+     * - Rear pursuer: drop/throw backward (L + DOWN).
+     * - Lined up opponent ahead: throw forward (L + UP).
+     * - Held > 80 frames (Star/Boo/Lightning/Mushroom): activate (L).
+     * - Unarmed roulette spin: tap L periodically to stop roulette quickly. */
+    if (hasItem)
     {
-        held |= L_BUTTON;
-        trig |= L_BUTTON;
+        if (sItemHoldTimer[slot] < 255)
+            sItemHoldTimer[slot]++;
+        if (rearThreat && ((step + slot * 3) & 7) == 0)
+        {
+            held |= L_BUTTON | DPAD_DOWN;
+            trig |= L_BUTTON;
+            sItemHoldTimer[slot] = 0;
+        }
+        else if (!seekingBox && !frontBlocked && dYaw > -0x1400 && dYaw < 0x1400 &&
+                 bestDist < 280 * 280 && ((step + slot * 3) & 15) == 0)
+        {
+            held |= L_BUTTON | DPAD_UP;
+            trig |= L_BUTTON;
+            sItemHoldTimer[slot] = 0;
+        }
+        else if (sItemHoldTimer[slot] >= 80 && ((step + slot * 7) & 31) == 0)
+        {
+            held |= L_BUTTON;
+            trig |= L_BUTTON;
+            sItemHoldTimer[slot] = 0;
+        }
+    }
+    else
+    {
+        sItemHoldTimer[slot] = 0;
+        if (((step + slot * 7) & 31) == 0)
+        {
+            held |= L_BUTTON;
+            trig |= L_BUTTON;
+        }
     }
 
     *heldOut = held;
@@ -342,6 +554,7 @@ u16 ringBattleAi_computeRawKeys(RaceState* state, u32 slot, u32 step)
     if (slot >= count)
         return 0;
     initBattleArenaMap(state, &map);
+    refreshArenaCache(state, &map);
     computeBattleAction(state, &map, slot, count, step, &held, &trig);
     return (u16)(held | trig);
 }
@@ -362,6 +575,7 @@ void ringBattleAi_fillInputs(RaceState* state)
         count = 8;
 
     initBattleArenaMap(state, &map);
+    refreshArenaCache(state, &map);
     for (i = 0; i < count; i++)
     {
         u16 held = 0, trig = 0;

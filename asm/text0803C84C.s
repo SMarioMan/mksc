@@ -812,6 +812,14 @@ _0803CE14: .4byte 0x000003FF
 _0803CE18:
 	movs r1, #2
 _0803CE1A:
+	.ifdef MKSC_RING
+	ldr r0, .LringFullResLod_3CE1A
+	ldrb r0, [r0]
+	cmp r0, #0
+	beq .LringKeepLod_3CE1A
+	movs r1, #0
+.LringKeepLod_3CE1A:
+	.endif
 	strb r1, [r7, #2]
 	movs r2, #0xce
 	lsls r2, r2, #1
@@ -862,6 +870,9 @@ _0803CE64:
 	b _0803CE8E
 	.align 2, 0
 _0803CE80: .4byte 0x030022E8
+	.ifdef MKSC_RING
+.LringFullResLod_3CE1A: .4byte gRingForceFullResSprites
+	.endif
 _0803CE84:
 	adds r0, r6, #0
 	adds r0, #0x88

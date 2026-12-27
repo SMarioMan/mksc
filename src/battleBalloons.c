@@ -127,6 +127,28 @@ void battle_updateBalloon(BalloonEffect* balloon)
 #else
     invScale = 0x10000 / (s16)driver->actor.drawScale;
 #endif
+#ifdef MKSC_RING
+    {
+        extern u8 gRingSubpixelEnabled;
+        extern u16 ring_lookupSubpixel(const Vec2s16* position);
+        extern void ring_storeSubpixel(const Vec2s16* position, s8 fx, s8 fy);
+        s32 rawX = offsetX * invScale;
+        s32 rawY = offsetY * invScale;
+        offsetX = rawX / 0x1000000;
+        offsetY = rawY / 0x1000000;
+        balloon->screenX = (s16)(driver->actor.positionS16.x + offsetX);
+        balloon->screenY = (s16)(driver->actor.positionS16.y + offsetY);
+        if (gRingSubpixelEnabled)
+        {
+            u16 baseSub = ring_lookupSubpixel(&driver->actor.positionS16);
+            int fx = (s8)(baseSub & 0xFF) + (s32)((rawX - offsetX * 0x1000000) / 0x100000);
+            int fy = (s8)(baseSub >> 8) + (s32)((rawY - offsetY * 0x1000000) / 0x100000);
+            if (fx > 31) fx = 31; else if (fx < -31) fx = -31;
+            if (fy > 31) fy = 31; else if (fy < -31) fy = -31;
+            ring_storeSubpixel((const Vec2s16*)&balloon->screenX, (s8)fx, (s8)fy);
+        }
+    }
+#else
     offsetX = (offsetX * invScale) / 0x1000000;
     offsetY = (offsetY * invScale) / 0x1000000;
 
@@ -138,6 +160,7 @@ void battle_updateBalloon(BalloonEffect* balloon)
         s32 sy = driver->actor.positionS16.y + offsetY;
         balloon->screenY = sy;
     }
+#endif
     balloon->scaleX = (s16)driver->actor.drawScale;
     balloon->scaleY = (s16)driver->actor.drawScale;
 

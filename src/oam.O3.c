@@ -255,7 +255,7 @@ static void ring_applyCellSubpixel(const OamCell* cell, u16 baseSub, int startOf
     int baseFy = (s8)(baseSub >> 8);
     int sx = cell->scaleX;
     int sy = cell->scaleY;
-    bool32 scaled = (sx != 256 || sy != 256 || cell->affinePa != 256 || cell->affinePb != 0);
+    bool32 scaled = (sx != 256 || sy != 256 || (cell->affinePa != 256 && cell->affinePa != -256) || cell->affinePb != 0);
     int offset;
 
     if (endOffset <= startOffset)
@@ -299,17 +299,13 @@ static void ring_applyCellSubpixel(const OamCell* cell, u16 baseSub, int startOf
                     if (remX)
                         ancFx = ring_spriteDivide(remX * 16, sx);
                 }
-                if (y)
+                if (y && sy != 256)
                 {
-                    if (sy != 256)
-                    {
-                        int numY = y * 256;
-                        int qY = ring_spriteDivide(numY, sy);
-                        int remY = numY - qY * sy;
-                        if (remY)
-                            ancFy = ring_spriteDivide(remY * 16, sy);
-                    }
-                    ancFy += (y < 0) ? 8 : -8;
+                    int numY = y * 256;
+                    int qY = ring_spriteDivide(numY, sy);
+                    int remY = numY - qY * sy;
+                    if (remY)
+                        ancFy = ring_spriteDivide(remY * 16, sy);
                 }
             }
             fx = baseFx + ancFx;
