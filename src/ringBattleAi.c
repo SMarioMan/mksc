@@ -159,14 +159,34 @@ static inline u16 translateBattleInput(u16 held, u16 trigger)
          | ((trigger & 4) << 11) | ((trigger & 8) << 9);
 }
 
-static inline bool32 isClear(RaceState* state, s32 x, s32 y)
+static u8 sBattleTarget[8];
+
+typedef struct
 {
-    if (x < 56 || x > 968 || y < 56 || y > 968)
-        return FALSE;
-    return (sub_8032990(state, x, y, 0) & 0x80) == 0;
+    const u8* tiles;
+    const u8* mat;
+    u32 stride;
+} BattleArenaMap;
+
+static inline void initBattleArenaMap(const RaceState* state, BattleArenaMap* map)
+{
+    const u8* trackData = (const u8*)state->trackData;
+    map->tiles = (const u8*)0x02010400;
+    map->stride = (*(const u32*)((const u8*)state + 0xE8)) << 1;
+    map->mat = trackData + *(const u32*)(trackData + 0x88);
 }
 
-static void computeBattleAction(RaceState* state, u32 i, u32 count, u32 step, u16* heldOut, u16* trigOut)
+static inline bool32 isClearFast(const BattleArenaMap* map, s32 x, s32 y)
+{
+    u8 tileIdx;
+    if (x < 56 || x > 968 || y < 56 || y > 968)
+        return FALSE;
+    tileIdx = map->tiles[(u32)(y >> 3) * map->stride + (u32)(x >> 3)];
+    return (map->mat[tileIdx] & 0x80) == 0;
+}
+
+static void computeBattleAction(const RaceState* state, const BattleArenaMap* map,
+                                u32 i, u32 count, u32 step, u16* heldOut, u16* trigOut)
 {
     Driver* d;
     u16 held = A_BUTTON;
@@ -178,6 +198,7 @@ static void computeBattleAction(RaceState* state, u32 i, u32 count, u32 step, u1
     u32 j;
     bool32 frontBlocked;
     bool32 closeBlocked;
+    u8 cachedTgt;
 
     d = state->drivers[i];
     if (!d || d->field106_0x17d == 0)
@@ -192,36 +213,55 @@ static void computeBattleAction(RaceState* state, u32 i, u32 count, u32 step, u1
     yaw = (s32)d->yaw;
 
     /* Check near (24px) and mid (52px) probes straight ahead for walls/hazards. */
-    closeBlocked = !isClear(state, px + ((math_sin(yaw) * 24) >> 15),
-                                   py - ((math_cos(yaw) * 24) >> 15));
-    frontBlocked = closeBlocked || !isClear(state, px + ((math_sin(yaw) * 52) >> 15),
-                                                   py - ((math_cos(yaw) * 52) >> 15));
+    closeBlocked = !isClearFast(map, px + ((math_sin(yaw) * 24) >> 15),
+                                     py - ((math_cos(yaw) * 24) >> 15));
+    frontBlocked = closeBlocked || !isClearFast(map, px + ((math_sin(yaw) * 52) >> 15),
+                                                     py - ((math_cos(yaw) * 52) >> 15));
 
-    /* Find nearest alive opponent (preferring ones with clear line-of-sight). */
-    for (j = 0; j < count; j++)
+    /* Refresh opponent target every 4 frames (staggered per bot), or if target is eliminated. */
+    cachedTgt = sBattleTarget[i & 7];
+    if (cachedTgt == 0 || (u32)(cachedTgt - 1) >= count || (u32)(cachedTgt - 1) == i ||
+        !state->drivers[cachedTgt - 1] || state->drivers[cachedTgt - 1]->field106_0x17d == 0 ||
+        ((step + i) & 3) == 0)
     {
-        Driver* opp;
-        s32 ox, oy, dx, dy, dist, score;
-        if (j == i)
-            continue;
-        opp = state->drivers[j];
-        if (!opp || opp->field106_0x17d == 0)
-            continue;
-        ox = opp->actor.posX >> 16;
-        oy = opp->actor.posY >> 16;
-        dx = ox - px;
-        dy = oy - py;
-        dist = dx * dx + dy * dy;
-        /* Penalize targets behind an immediate wall so AI navigates around or picks open prey. */
-        score = dist;
-        if (!isClear(state, px + (dx >> 2), py + (dy >> 2)))
-            score += 180 * 180;
-        if (score < bestDist)
+        u8 bestIdx = 0;
+        for (j = 0; j < count; j++)
         {
-            bestDist = score;
-            tx = ox;
-            ty = oy;
+            Driver* opp;
+            s32 ox, oy, dx, dy, dist, score;
+            if (j == i)
+                continue;
+            opp = state->drivers[j];
+            if (!opp || opp->field106_0x17d == 0)
+                continue;
+            ox = opp->actor.posX >> 16;
+            oy = opp->actor.posY >> 16;
+            dx = ox - px;
+            dy = oy - py;
+            dist = dx * dx + dy * dy;
+            /* Penalize targets behind an immediate wall so AI navigates around or picks open prey. */
+            score = dist;
+            if (!isClearFast(map, px + (dx >> 2), py + (dy >> 2)))
+                score += 180 * 180;
+            if (score < bestDist)
+            {
+                bestDist = score;
+                tx = ox;
+                ty = oy;
+                bestIdx = (u8)(j + 1);
+            }
         }
+        sBattleTarget[i & 7] = bestIdx;
+    }
+    else
+    {
+        Driver* opp = state->drivers[cachedTgt - 1];
+        s32 dx, dy;
+        tx = opp->actor.posX >> 16;
+        ty = opp->actor.posY >> 16;
+        dx = tx - px;
+        dy = ty - py;
+        bestDist = dx * dx + dy * dy;
     }
 
     targetYaw = ArcTan2(-(ty - py), tx - px);
@@ -239,8 +279,8 @@ static void computeBattleAction(RaceState* state, u32 i, u32 count, u32 step, u1
         {
             int idx = (k ^ preferRight);
             s32 probeYaw = (yaw + offsets[idx]) & 0xFFFF;
-            if (isClear(state, px + ((math_sin(probeYaw) * 48) >> 15),
-                               py - ((math_cos(probeYaw) * 48) >> 15)))
+            if (isClearFast(map, px + ((math_sin(probeYaw) * 48) >> 15),
+                                 py - ((math_cos(probeYaw) * 48) >> 15)))
             {
                 chosen = idx;
                 break;
@@ -291,6 +331,7 @@ static void computeBattleAction(RaceState* state, u32 i, u32 count, u32 step, u1
 
 u16 ringBattleAi_computeRawKeys(RaceState* state, u32 slot, u32 step)
 {
+    BattleArenaMap map;
     u32 count;
     u16 held = 0, trig = 0;
     if (!state)
@@ -300,12 +341,14 @@ u16 ringBattleAi_computeRawKeys(RaceState* state, u32 slot, u32 step)
         count = 8;
     if (slot >= count)
         return 0;
-    computeBattleAction(state, slot, count, step, &held, &trig);
+    initBattleArenaMap(state, &map);
+    computeBattleAction(state, &map, slot, count, step, &held, &trig);
     return (u16)(held | trig);
 }
 
 void ringBattleAi_fillInputs(RaceState* state)
 {
+    BattleArenaMap map;
     u32 i, count;
     if (!gRingBattleCpuMask || !state)
         return;
@@ -318,12 +361,13 @@ void ringBattleAi_fillInputs(RaceState* state)
     if (count > 8)
         count = 8;
 
+    initBattleArenaMap(state, &map);
     for (i = 0; i < count; i++)
     {
         u16 held = 0, trig = 0;
         if (!(gRingBattleCpuMask & (1u << i)))
             continue;
-        computeBattleAction(state, i, count, sBattleAiStep, &held, &trig);
+        computeBattleAction(state, &map, i, count, sBattleAiStep, &held, &trig);
         ring_sDriverInputs[i] = translateBattleInput(held, trig);
     }
 }

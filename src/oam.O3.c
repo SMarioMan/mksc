@@ -47,6 +47,19 @@ bool32 sub_802FF58(Vec2s16* a1, s16 a2);
 
 inline int oam_bufferCellAffineMtx(OamCell* cell)
 {
+#ifdef MKSC_RING
+    u16 pa = (u16)cell->affinePa;
+    u16 pb = (u16)cell->affinePb;
+    u16 pc = (u16)cell->affinePc;
+    u16 pd = (u16)cell->affinePd;
+    int k;
+    for (k = sNextAffineId - 1; k >= 0; k--)
+    {
+        const u16* prevAff = &sBuffer[3 + (k << 4)];
+        if (prevAff[0] == pa && prevAff[4] == pb && prevAff[8] == pc && prevAff[12] == pd)
+            return k;
+    }
+#endif
     if (sNextAffineId > 31)
         return -1;
 
@@ -166,6 +179,24 @@ static bool32 ring_renderSingleScaledCell(OamCell* cell, BalloonOffsetCache* cac
                         affine = previous;
                         reused = 1;
                     }
+                }
+            }
+        }
+        if (!reused)
+        {
+            int k;
+            for (k = affine - 1; k >= 0; k--)
+            {
+                const u16* prevAff = &sBuffer[3 + (k << 4)];
+                if (prevAff[0] == (u16)pa &&
+                    prevAff[4] == (u16)pb &&
+                    prevAff[8] == (u16)pc &&
+                    prevAff[12] == (u16)pd)
+                {
+                    affine = k;
+                    reused = 1;
+                    if (id >= 0) ring_balloonAffineIndex[id] = affine;
+                    break;
                 }
             }
         }
@@ -1246,10 +1277,10 @@ void oam_reset(void)
     u32* ptr;
 
 #ifdef MKSC_RING
-    /* A ring exchange can span a video frame. Keep a list under construction
-     * until oam_update has published it; VBlank must not reset its allocator
-     * between selecting a cell and filling that cell. */
-    if (ring_active() && sCopyDisabled)
+    /* A heavy frame (e.g. 8P Battle or a ring exchange) can span a video frame.
+     * Keep a list under construction until oam_update has published it; VBlank
+     * must not reset its allocator between selecting a cell and filling it. */
+    if (sCopyDisabled)
         return;
 #endif
 
