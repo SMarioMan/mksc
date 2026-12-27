@@ -39002,6 +39002,14 @@ sub_804F340: @ 0x0804F340
 	ldr r2, _0804F360 @ =0x00000814
 	adds r0, r4, r2
 	ldr r6, [r0]
+	.ifdef MKSC_RING
+	cmp r6, #0
+	beq _0804F364_ring_loop_init
+	adds r0, r6, #0
+	movs r1, #1
+	bl sub_804E7EC
+_0804F364_ring_loop_init:
+	.endif
 	movs r5, #0
 	b _0804F37C
 	.align 2, 0
@@ -39013,12 +39021,20 @@ _0804F364:
 	adds r0, r4, r2
 	adds r0, r0, r1
 	ldr r0, [r0]
+	.ifdef MKSC_RING
+	cmp r0, r6
+	beq _0804F37A_ring_skip
+	movs r1, #0
+	bl sub_804E7EC
+_0804F37A_ring_skip:
+	.else
 	movs r1, #0
 	cmp r0, r6
 	bne _0804F376
 	movs r1, #1
 _0804F376:
 	bl sub_804E7EC
+	.endif
 	adds r5, #1
 _0804F37C:
 	movs r1, #0xfe

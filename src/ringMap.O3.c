@@ -428,6 +428,7 @@ bool32 ring_prepareMapGraphics(void)
     for (i = 0; i < state->driverCount; i++)
     {
         extern u8 gRingMirrorMode;
+        extern u8 gRingMinimapColors;
         Driver* driver = state->drivers[i];
         u16 cell[4];
         Vec2s16 position;
@@ -441,7 +442,10 @@ bool32 ring_prepareMapGraphics(void)
         cell[2] = 0x0000; /* 8x8 dot only, no player number text */
         cell[3] = 0xF3E0 + i;
         oam_renderCellData(cell, &position, 0, 0, 0, 0);
-        palette[15 * 16 + i + 1] = ring_playerColors[i];
+        if (gRingMinimapColors)
+            palette[15 * 16 + i + 1] = ring_playerColors[i];
+        else
+            palette[15 * 16 + i + 1] = (driver->statusFlag & DRIVER_STATUS_AI_CONTROLLED) ? 0x03FFu : 0x7FFFu;
     }
     palette[15 * 16 + 9] = 0;
     pltt_setDirtyFlag(TRUE);
