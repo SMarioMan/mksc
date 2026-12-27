@@ -58,7 +58,9 @@ typedef struct
     u8 spriteLod;
     u8 colorProfile;
     u8 autoDrive;
-    u8 reserved[5];
+    u8 rumbleMode;
+    u8 voiceMode;
+    u8 reserved[3];
 } RingSettings; /* 16 bytes: 0x8D0..0x8DF */
 
 /* Fast EWRAM mirrors read by hot render/audio paths. */
@@ -87,6 +89,8 @@ void ringSettings_refreshSpriteLod(void);
 u8 ringSettings_getColorProfile(void);
 void ringSettings_setColorProfile(u8 mode);
 void ringSettings_applyColorProfile(void);
+u8 ringSettings_getRumbleMode(void);
+void ringSettings_setRumbleMode(u8 mode);
 
 /* Effective runtime getters (respect host-authoritative overrides in MP) */
 bool32 ringSettings_unlockAll(void);

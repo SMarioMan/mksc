@@ -535,6 +535,10 @@ void main_frameProc(void)
     updateKeys();
 #ifdef MKSC_RING
     ring_nativeMenuFrame();
+    {
+        extern void ringRumble_tickFrame(void);
+        ringRumble_tickFrame();
+    }
 #endif
     trns_update();
 }

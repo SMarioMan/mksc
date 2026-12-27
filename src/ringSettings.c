@@ -217,7 +217,9 @@ void ringSettings_ensureInit(void)
     s->spriteLod = (u8)MKSC_RING_DEFAULT_SPRITE_LOD;
     s->colorProfile = (u8)MKSC_RING_DEFAULT_COLOR_PROFILE;
     s->autoDrive = (u8)MKSC_RING_DEFAULT_AUTO_DRIVE;
-    for (i = 0; i < 5; i++)
+    s->rumbleMode = 0; /* RING_RUMBLE_AUTO */
+    s->voiceMode = 0;
+    for (i = 0; i < 3; i++)
         s->reserved[i] = 0;
     syncRuntimeMirrors(s->flags);
 }
@@ -337,6 +339,22 @@ void ringSettings_setColorProfile(u8 mode)
 void ringSettings_applyColorProfile(void)
 {
     ring_setColorProfile(ringSettings_getColorProfile());
+}
+
+u8 ringSettings_getRumbleMode(void)
+{
+    u8 mode;
+    ringSettings_ensureInit();
+    mode = settingsPtr()->rumbleMode;
+    return mode <= 3u ? mode : 0u;
+}
+
+void ringSettings_setRumbleMode(u8 mode)
+{
+    ringSettings_ensureInit();
+    if (mode > 3u)
+        mode = 0u;
+    settingsPtr()->rumbleMode = mode;
 }
 
 /* Effective runtime getters */

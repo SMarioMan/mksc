@@ -7,6 +7,7 @@
 /* Stored in normal EWRAM/BSS via ringColor.o; zero IWRAM cost. */
 u8 ring_colorProfile;
 u8 ring_identityPalettePatched;
+u8 gRingIsGbpHardware;
 static u8 sDetectedColorProfile;
 
 #include "ringGbpLogo.h"
@@ -94,6 +95,7 @@ void ring_detectHardwareColorProfile(void)
     REG_IME = savedIme;
 
     sDetectedColorProfile = gbp ? RING_COLOR_GBP : RING_COLOR_AGB;
+    gRingIsGbpHardware = gbp ? 1 : 0;
     ring_colorProfile = sDetectedColorProfile;
 }
 

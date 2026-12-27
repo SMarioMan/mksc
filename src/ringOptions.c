@@ -370,6 +370,7 @@ enum {
     OPT_ROW_TT_QUICK_RESET,
     OPT_ROW_CON9_AUDIO,
     OPT_ROW_SPRITE_LOD,
+    OPT_ROW_RUMBLE,
     OPT_ROW_COUNT
 };
 
@@ -401,6 +402,7 @@ static const OptRowMeta sOptMeta[OPT_ROW_COUNT] = {
     { "TT QUICK RESET",  FALSE, "L+R+SEL RESTARTS TIME TRIAL" },
     { "SPECTATOR AUDIO", FALSE, "SOUND FOR VIEWER CONSOLES" },
     { "SPRITE DETAIL",   FALSE, "FULL-RES SPRITES IN EMULATOR" },
+    { "RUMBLE",          FALSE, "AUTO GBP CART OR OFF" },
 };
 
 static void optCopyStr(char* dst, const char* src)
@@ -506,6 +508,15 @@ static void optValueText(int row, char* out, u8* colorOut)
             u8 lod = ringSettings_getSpriteLod();
             if (lod == RING_SPRITE_LOD_FULL) { optCopyStr(out, "FORCED"); c = 8; }
             else if (lod == RING_SPRITE_LOD_STOCK) { optCopyStr(out, "OFF"); c = 11; }
+            else { optCopyStr(out, "AUTO"); c = 10; }
+        }
+        break;
+    case OPT_ROW_RUMBLE:
+        {
+            u8 rm = ringSettings_getRumbleMode();
+            if (rm == 1) { optCopyStr(out, "GBP"); c = 8; }
+            else if (rm == 2) { optCopyStr(out, "CART"); c = 8; }
+            else if (rm == 3) { optCopyStr(out, "OFF"); c = 11; }
             else { optCopyStr(out, "AUTO"); c = 10; }
         }
         break;
@@ -631,6 +642,18 @@ static void optToggleRow(int row, int dir, int playingId, bool32 fastTempo)
             if (cur < 0) cur = 2;
             if (cur > 2) cur = 0;
             ringSettings_setSpriteLod((u8)cur);
+        }
+        break;
+    case OPT_ROW_RUMBLE:
+        {
+            extern void ringRumble_testPulse(void);
+            extern void ringRumble_stop(void);
+            int cur = (int)ringSettings_getRumbleMode() + dir;
+            if (cur < 0) cur = 3;
+            if (cur > 3) cur = 0;
+            ringSettings_setRumbleMode((u8)cur);
+            if (cur == 3) ringRumble_stop();
+            else ringRumble_testPulse();
         }
         break;
     }
