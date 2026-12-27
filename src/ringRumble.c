@@ -53,6 +53,8 @@ typedef struct
     u8 wavePri;
     u8 gbpStep;
     u8 gbpActive;
+    u8 cartProbed;
+    u8 cartPresent;
     u8 cartInited;
     u8 cartState;
     u8 prevInRace;
@@ -79,17 +81,40 @@ static void playWave(const char* wave, u8 pri)
     }
 }
 
-static void cartSetMotor(u8 on)
+static void cartSetMotor(u8 on, bool32 forceWrite)
 {
+    if (!sRumble.cartProbed)
+    {
+        u16 ime = REG_IME;
+        u16 ctrl;
+        REG_IME = 0;
+        CART_GPIO_CTRL = 1;
+        ctrl = CART_GPIO_CTRL;
+        REG_IME = ime;
+        sRumble.cartProbed = 1;
+        /* Genuine GBA GPIO chips (Nintendo S-3511A, EZ-Flash Omega DE,
+         * InsideGadgets Rumble, mGBA HW_RUMBLE) read back bit 0 = 1 after
+         * CART_GPIO_CTRL = 1. Plain ROM / NOR flashcarts read 0x0000; never
+         * hammer ROM space 0x080000C4 during gameplay on non-GPIO carts. */
+        sRumble.cartPresent = (ctrl & 1u) ? 1 : 0;
+    }
+    if (!sRumble.cartPresent && !forceWrite)
+        return;
     if (!sRumble.cartInited)
     {
+        u16 ime = REG_IME;
+        REG_IME = 0;
         CART_GPIO_CTRL = 1;
         CART_GPIO_DIR = 0x08;
+        REG_IME = ime;
         sRumble.cartInited = 1;
     }
     if (sRumble.cartState != on)
     {
+        u16 ime = REG_IME;
+        REG_IME = 0;
         CART_GPIO_DATA = on ? 0x08 : 0x00;
+        REG_IME = ime;
         sRumble.cartState = on;
     }
 }
@@ -164,7 +189,7 @@ void ringRumble_stop(void)
     sRumble.wavePos = 0;
     sRumble.wavePri = RUMBLE_PRI_NONE;
     if (sRumble.cartInited && sRumble.cartState)
-        cartSetMotor(0);
+        cartSetMotor(0, TRUE);
     if (sRumble.gbpActive && !linkHardwareBusy())
         gbpSendWord(GBP_CMD_OFF);
 }
@@ -310,7 +335,7 @@ void ringRumble_tickFrame(void)
     if (useGbp)
     {
         if (sRumble.cartInited && sRumble.cartState)
-            cartSetMotor(0);
+            cartSetMotor(0, TRUE);
         gbpOutput(motor);
     }
     else
@@ -320,7 +345,7 @@ void ringRumble_tickFrame(void)
             gbpSendWord(GBP_CMD_OFF);
             sRumble.gbpActive = 0;
         }
-        cartSetMotor(motor == 1 ? 1 : 0);
+        cartSetMotor(motor == 1 ? 1 : 0, mode == RING_RUMBLE_CART);
     }
 }
 #endif
