@@ -542,9 +542,11 @@ static void ring_mixFrameAudio(void)
 /* The serial wait loop and each driver update check this frequently. Keep
  * the common already-serviced path separate from the mixer's register/stack
  * setup, and snapshot the frame/counter atomically only when mixing. */
+extern void ring_runOnAudioStack(void (*fn)(void));
+
 void ring_serviceAudio(void)
 {
-    if (gSceneState.field14 != sLastAudioFrame) ring_mixFrameAudio();
+    if (gSceneState.field14 != sLastAudioFrame) ring_runOnAudioStack(ring_mixFrameAudio);
 }
 
 static void ring_tryPrefetchMaster(void);
@@ -556,7 +558,7 @@ void ring_serviceRenderAudio(void)
 {
     u32 diff = gSceneState.field14 - sLastAudioFrame;
     if (diff > 1u && (diff > 2u || ringSettings_activeSharedAudio()))
-        ring_mixFrameAudio();
+        ring_runOnAudioStack(ring_mixFrameAudio);
     if (sRing.owner && sPipe.active)
         ring_tryPrefetchMaster();
 }

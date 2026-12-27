@@ -186,5 +186,25 @@ ring_runWithSerialIrq:
     bx lr
     .ltorg
 .size ring_runWithSerialIrq, .-ring_runWithSerialIrq
+
+/* Run ring_mixFrameAudio() on a dedicated 1 KiB EWRAM stack so audio rescue
+ * from deep inside race_main never overflows SP_usr into .ring_irq IWRAM code. */
+.text
+.arm
+.align 2
+.global ring_runOnAudioStack
+.type ring_runOnAudioStack, %function
+ring_runOnAudioStack:
+    mov r1, sp
+    ldr r2, =ring_audioStack + 1024
+    stmdb r2!, {r1, lr}
+    mov sp, r2
+    mov lr, pc
+    bx r0
+    ldmia sp!, {r1, lr}
+    mov sp, r1
+    bx lr
+    .ltorg
+.size ring_runOnAudioStack, .-ring_runOnAudioStack
 .thumb
 .text
