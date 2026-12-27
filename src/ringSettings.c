@@ -218,7 +218,11 @@ void ringSettings_ensureInit(void)
     s->colorProfile = (u8)MKSC_RING_DEFAULT_COLOR_PROFILE;
     s->autoDrive = (u8)MKSC_RING_DEFAULT_AUTO_DRIVE;
     s->rumbleMode = 0; /* RING_RUMBLE_AUTO */
-    s->voiceMode = 0;
+#ifdef MKSC_RING_N64_VOICES
+    s->voiceMode = RING_VOICE_N64_US;
+#else
+    s->voiceMode = RING_VOICE_ORIGINAL;
+#endif
     for (i = 0; i < 3; i++)
         s->reserved[i] = 0;
     syncRuntimeMirrors(s->flags);
@@ -355,6 +359,26 @@ void ringSettings_setRumbleMode(u8 mode)
     if (mode > 3u)
         mode = 0u;
     settingsPtr()->rumbleMode = mode;
+}
+
+u8 ringSettings_getVoiceMode(void)
+{
+#ifdef MKSC_RING_N64_VOICES
+    u8 mode;
+    ringSettings_ensureInit();
+    mode = settingsPtr()->voiceMode;
+    return mode <= RING_VOICE_N64_JP ? mode : RING_VOICE_N64_US;
+#else
+    return RING_VOICE_ORIGINAL;
+#endif
+}
+
+void ringSettings_setVoiceMode(u8 mode)
+{
+    ringSettings_ensureInit();
+    if (mode > RING_VOICE_N64_JP)
+        mode = RING_VOICE_ORIGINAL;
+    settingsPtr()->voiceMode = mode;
 }
 
 /* Effective runtime getters */
@@ -544,14 +568,35 @@ void ringSettings_applyAudioMode(void)
 
 const void* ringSettings_remapToneBank(const void* tone)
 {
-#ifdef MKSC_RING_MUSIC_RESTORE
-    u32 i;
-    if (!tone || !ringSettings_restoredAudio())
-        return tone;
-    for (i = 0; i < gRestoredBankRemapCount; i++)
+#ifdef MKSC_RING_N64_VOICES
+    if (tone)
     {
-        if (gRestoredBankRemap[i].stock == tone)
-            return gRestoredBankRemap[i].restored;
+        extern const u8 bank_013[];
+        extern const u8 bank_044[];
+        extern const u8 ring_n64VoiceBank0_US[];
+        extern const u8 ring_n64VoiceBank0_JP[];
+        extern const u8 ring_n64VoiceBank1_US[];
+        extern const u8 ring_n64VoiceBank1_JP[];
+        u8 vmode = ringSettings_getVoiceMode();
+        if (vmode != RING_VOICE_ORIGINAL)
+        {
+            if (tone == (const void*)bank_013)
+                return vmode == RING_VOICE_N64_JP ? (const void*)ring_n64VoiceBank0_JP : (const void*)ring_n64VoiceBank0_US;
+            if (tone == (const void*)bank_044)
+                return vmode == RING_VOICE_N64_JP ? (const void*)ring_n64VoiceBank1_JP : (const void*)ring_n64VoiceBank1_US;
+        }
+    }
+#endif
+#ifdef MKSC_RING_MUSIC_RESTORE
+    {
+        u32 i;
+        if (!tone || !ringSettings_restoredAudio())
+            return tone;
+        for (i = 0; i < gRestoredBankRemapCount; i++)
+        {
+            if (gRestoredBankRemap[i].stock == tone)
+                return gRestoredBankRemap[i].restored;
+        }
     }
 #endif
     return tone;

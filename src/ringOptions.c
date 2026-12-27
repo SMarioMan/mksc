@@ -371,6 +371,9 @@ enum {
     OPT_ROW_CON9_AUDIO,
     OPT_ROW_SPRITE_LOD,
     OPT_ROW_RUMBLE,
+#ifdef MKSC_RING_N64_VOICES
+    OPT_ROW_VOICES,
+#endif
     OPT_ROW_COUNT
 };
 
@@ -403,6 +406,9 @@ static const OptRowMeta sOptMeta[OPT_ROW_COUNT] = {
     { "SPECTATOR AUDIO", FALSE, "SOUND FOR VIEWER CONSOLES" },
     { "SPRITE DETAIL",   FALSE, "FULL-RES SPRITES IN EMULATOR" },
     { "RUMBLE",          FALSE, "AUTO GBP CART OR OFF" },
+#ifdef MKSC_RING_N64_VOICES
+    { "VOICES",          FALSE, "ORIGINAL N64 US OR N64 JP" },
+#endif
 };
 
 static void optCopyStr(char* dst, const char* src)
@@ -520,6 +526,16 @@ static void optValueText(int row, char* out, u8* colorOut)
             else { optCopyStr(out, "AUTO"); c = 10; }
         }
         break;
+#ifdef MKSC_RING_N64_VOICES
+    case OPT_ROW_VOICES:
+        {
+            u8 vm = ringSettings_getVoiceMode();
+            if (vm == RING_VOICE_N64_US) { optCopyStr(out, "N64 US"); c = 10; }
+            else if (vm == RING_VOICE_N64_JP) { optCopyStr(out, "N64 JP"); c = 8; }
+            else { optCopyStr(out, "ORIG"); c = 9; }
+        }
+        break;
+#endif
     default:
         out[0] = 0;
         break;
@@ -656,6 +672,16 @@ static void optToggleRow(int row, int dir, int playingId, bool32 fastTempo)
             else ringRumble_testPulse();
         }
         break;
+#ifdef MKSC_RING_N64_VOICES
+    case OPT_ROW_VOICES:
+        {
+            int cur = (int)ringSettings_getVoiceMode() + dir;
+            if (cur < 0) cur = 2;
+            if (cur > 2) cur = 0;
+            ringSettings_setVoiceMode((u8)cur);
+        }
+        break;
+#endif
     }
 }
 

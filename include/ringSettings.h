@@ -89,8 +89,15 @@ void ringSettings_refreshSpriteLod(void);
 u8 ringSettings_getColorProfile(void);
 void ringSettings_setColorProfile(u8 mode);
 void ringSettings_applyColorProfile(void);
+/* Enhanced N64 voice modes (per-user; Sound Test follows chosen option). */
+#define RING_VOICE_ORIGINAL       0u
+#define RING_VOICE_N64_US         1u
+#define RING_VOICE_N64_JP         2u
+
 u8 ringSettings_getRumbleMode(void);
 void ringSettings_setRumbleMode(u8 mode);
+u8 ringSettings_getVoiceMode(void);
+void ringSettings_setVoiceMode(u8 mode);
 
 /* Effective runtime getters (respect host-authoritative overrides in MP) */
 bool32 ringSettings_unlockAll(void);

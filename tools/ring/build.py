@@ -79,7 +79,13 @@ def main():
                    help="Enhanced audio mixer output rate in Hz (default: 21024)")
     p.add_argument("--music-restoration-ips", type=Path,
                    help="Optional supplied Music Restore IPS: re-import its samples and instruments into data/restored-audio")
-    # Backwards-compatible no-op switches (Enhanced Audio and JP BC2 are always bundled in the 8 MiB ROM)
+    p.add_argument("--mk64-usa", type=Path, default=None,
+                   help="Optional Mario Kart 64 (USA) .z64/.zip to extract N64 US voices")
+    p.add_argument("--mk64-jpn", type=Path, default=None,
+                   help="Optional Mario Kart 64 (Japan) .z64/.zip to extract N64 JP voices")
+    p.add_argument("--compact-8mb", action="store_true",
+                   help="Omit N64 voice banks to keep the ROM within the 8 MiB flashcart ceiling")
+    # Backwards-compatible no-op switches (Enhanced Audio and JP BC2 are always bundled)
     p.add_argument("--music-restoration", action="store_true",
                    help=argparse.SUPPRESS)
     p.add_argument("--jp-bc2", action="store_const", const="jp", dest="bc2",
@@ -321,8 +327,20 @@ def main():
         '        src/flashStorage.o(.rodata*);\n'
         '        asm/ringBattleData.o(.rodata);\n'
         '        asm/ringBootloaderData.o(.rodata);\n'
-        '        asm/ringRestoredAudio.o(.rodata);'
+        '        asm/ringRestoredAudio.o(.rodata);\n'
+        '        asm/ringN64Voices.o(.rodata);'
     )
+    if a.mk64_usa and a.mk64_jpn and not a.compact_8mb:
+        subprocess.run([
+            'python3', 'tools/ring/generate_n64_voices.py',
+            '--mk64-usa', str(a.mk64_usa),
+            '--mk64-jpn', str(a.mk64_jpn),
+            '--out-bin', str(out / 'n64-voices.bin'),
+            '--out-asm', str(out / 'n64-voices.s'),
+        ], cwd=root, check=True)
+    n64_voices = (not a.compact_8mb) and (out / 'n64-voices.s').exists() and (out / 'n64-voices.bin').exists()
+    rom_limit_hex = '0x09000000' if n64_voices else '0x08800000'
+    rom_limit_mb = 16 if n64_voices else 8
     link = link.replace(
         '    /* Discard everything not specifically mentioned above. */',
         '    .ring_irq ALIGN(ADDR(.bss) + SIZEOF(.bss), 4) : AT(ALIGN(LOADADDR(.text) + SIZEOF(.text), 4))\n'
@@ -344,7 +362,7 @@ def main():
         '    /* sIntrMain (pinned at 0x03002400) receives intr_main\'s 512-byte copy. */\n'
         '    ring_collideFastIwram = 0x03002400 + (ring_collideFast - intr_main);\n'
         '    ASSERT(__ring_irq_end <= 0x03007960, "Ring IRQ code overlaps the system stack reserve")\n'
-        '    ASSERT(__ring_irq_load + SIZEOF(.ring_irq) <= 0x08800000, "ROM content exceeds 8 MiB flashcart limit (0x08800000)")\n\n'
+        f'    ASSERT(__ring_irq_load + SIZEOF(.ring_irq) <= {rom_limit_hex}, "ROM content exceeds {rom_limit_mb} MiB flashcart limit ({rom_limit_hex})")\n\n'
         '    /* Discard everything not specifically mentioned above. */'
     )
     (out / 'ld_script.ld').write_text(link)
@@ -381,12 +399,20 @@ def main():
             (out / rel).unlink(missing_ok=True)
         sp_boot_stamp.write_text(sp_boot)
 
+    nv_flag = '1' if n64_voices else '0'
+    nv_stamp = out / 'ring-n64-voices.txt'
+    if not nv_stamp.exists() or nv_stamp.read_text().strip() != nv_flag:
+        for rel in ('src/ringSettings.o', 'src/ringOptions.o', 'asm/ringN64Voices.o'):
+            (out / rel).unlink(missing_ok=True)
+        nv_stamp.write_text(nv_flag)
+
     sunset_make = 'japanese' if cfg['sunset_art'] == 'jp' else 'original'
     subprocess.run([
         'make', 'RING=1',
         f'GAME_CODE={game_code}',
         f'RING_BUILD_HASH={build_hash}',
         'RING_MUSIC_RESTORE=1',
+        f'RING_N64_VOICES={nv_flag}',
         f'RING_AUDIO_FREQ={a.audio_freq}',
         f'RING_BOOT={1 if cfg["boot_ring"] else 0}',
         f'RING_MUSIC={cfg["music"]}',
@@ -404,7 +430,7 @@ def main():
     used = len(rom_bytes.rstrip(b'\xff'))
     print(f'Built {rom_path.name}: {len(rom_bytes)} B ({len(rom_bytes)/1048576:.3f} MiB), '
           f'used {used} B ({used/1048576:.3f} MiB), '
-          f'headroom in 8 MiB: {8*1048576 - used} B', flush=True)
+          f'headroom in {rom_limit_mb} MiB: {rom_limit_mb*1048576 - used} B', flush=True)
     if a.output:
         target = a.output.resolve()
         target.parent.mkdir(parents=True, exist_ok=True)
