@@ -1,4 +1,5 @@
 #include "common.h"
+#include "driver.h"
 #include "scene.h"
 
 extern const u8 _0807B534[];
@@ -69,7 +70,7 @@ void battle_updateBalloon(BalloonEffect* balloon)
 {
     Camera* camera = &scene_getState()->raceState.camera;
     Driver* driver = balloon->owner.driver;
-    s32 remaining = driver->balloonsRemaining;
+    s32 remaining = (u8)driver->field106_0x17d;
     s32 angle;
     s32 offsetX;
     s32 offsetY;
@@ -80,7 +81,7 @@ void battle_updateBalloon(BalloonEffect* balloon)
     extern u8 gRingBalloonColors;
     /* Hidden owners cannot draw balloons. Keep animation and elimination work,
      * but postpone cell lookup, trigonometry, and projection until visible. */
-    if ((driver->drawFlags & 0x10) == 0)
+    if ((driver->field116_0x192 & 0x10) == 0)
     {
         balloon->bobPhase += 2;
         balloon->flags &= ~1;
@@ -93,7 +94,7 @@ void battle_updateBalloon(BalloonEffect* balloon)
         balloon->cellData = ring_balloonCell(driver);
 #endif
 
-    angle = camera->yaw - driver->viewYaw;
+    angle = camera->yaw - (u16)driver->visualHeading;
     switch (balloon->balloonIndex)
     {
         case 1:
@@ -193,7 +194,7 @@ void battle_updateBalloon(BalloonEffect* balloon)
         balloon->depth = baseDepth + depthOffset;
     }
 
-    if ((driver->drawFlags & 0x10)
+    if ((driver->field116_0x192 & 0x10)
         && balloon->screenX >= -16 && balloon->screenX <= 256
         && balloon->screenY <= 176)
         balloon->flags |= 1;

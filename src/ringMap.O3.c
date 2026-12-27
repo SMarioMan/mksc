@@ -2,6 +2,7 @@
 #ifdef MKSC_RING
 #include "gba/gba.h"
 #include "scene.h"
+#include "driver.h"
 #include "oam.h"
 #include "palette.h"
 #include "vcount.h"
@@ -142,7 +143,7 @@ static u8 pickNextTarget(RaceState* state, u8 current, s32 dir)
         current = (u8)next;
         if (!state->drivers[current])
             continue;
-        if (isBattle && state->drivers[current]->balloonsRemaining == 0)
+        if (isBattle && state->drivers[current]->field106_0x17d == 0)
             continue;
         return current;
     }
@@ -164,9 +165,9 @@ static u8 pickAutoDirectorTarget(RaceState* state)
         for (i = 0; i < count; i++)
         {
             Driver* d = state->drivers[i];
-            if (d && d->balloonsRemaining > bestBalloons)
+            if (d && d->field106_0x17d > bestBalloons)
             {
-                bestBalloons = d->balloonsRemaining;
+                bestBalloons = d->field106_0x17d;
                 best = (u8)i;
             }
         }
@@ -180,7 +181,7 @@ static u8 pickAutoDirectorTarget(RaceState* state)
             Driver* d = state->drivers[i];
             u32 score;
             if (!d) continue;
-            score = ((u32)(d->lap & 0x7F) << 8) | (u32)(d->checkpoint & 0x7F);
+            score = ((u32)((d->field79_0xc6 >> 8) & 0x7F) << 8) | (u32)(d->checkpos32 & 0x7F);
             if (score > bestScore)
             {
                 bestScore = score;

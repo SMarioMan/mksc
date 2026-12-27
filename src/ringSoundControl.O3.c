@@ -4,6 +4,7 @@
 #include "ringLink.h"
 #include "ringSettings.h"
 #include "scene.h"
+#include "driver.h"
 #include "songs.h"
 
 u16 ring_raceEffectMusic(const RaceState* state)
@@ -13,9 +14,9 @@ u16 ring_raceEffectMusic(const RaceState* state)
     for (i = 0; i < state->driverCount; i++)
     {
         const Driver* driver = state->drivers[i];
-        if (driver->starTimer > 0) return SONG_STAR_THEME;
-        if (driver->booTimer > 0) invisible = TRUE;
-        if (driver->shrinkTimer > 0) shrunken = TRUE;
+        if (driver->field24_0x6a > 0) return SONG_STAR_THEME;
+        if (driver->driverHitTimer > 0) invisible = TRUE;
+        if (driver->field23_0x68 > 0) shrunken = TRUE;
     }
     /* Native music requests prioritize Star (0x10), Boo (0x08), then
      * lightning (0x04). Combine those states across the entire grid. */

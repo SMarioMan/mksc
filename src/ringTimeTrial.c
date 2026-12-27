@@ -3,6 +3,7 @@
 #include "gba/gba.h"
 #include "gba/m4a_internal.h"
 #include "scene.h"
+#include "driver.h"
 #include "sio2.h"
 #include "oam.h"
 #include "palette.h"
@@ -232,7 +233,7 @@ bool32 ringTimeTrial_tick(void* raceState)
     if (ringSettings_ttLapDeltas() && state->driverCount > 0 && state->drivers[0])
     {
         driver = state->drivers[0];
-        lap = driver->lap;
+        lap = (u8)(driver->field79_0xc6 >> 8);
         if (lap > sPrevLap && lap <= 3)
         {
             u32 lapIdx = (u32)(lap - 1);

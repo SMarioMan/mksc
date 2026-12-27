@@ -1,6 +1,7 @@
 #include "common.h"
 #ifdef MKSC_RING
 #include "scene.h"
+#include "driver.h"
 #include "ringLink.h"
 
 void ring_stockTargetResponse(Driver* driver);
@@ -11,17 +12,17 @@ u8 sub_803CA78(Driver* driver);
 static void applyLookAsideAnimation(Driver* driver, int right)
 {
     extern const u8 _080F2C14[];
-    driver->animationCode = (driver->animationCode & 0xF0) | (right ? 9 : 8);
-    driver->animationPhase = (driver->animationPhase & 1) | (_080F2C14[1] << 1);
-    if (right) driver->animationFlags |= 1;
-    else driver->animationFlags &= ~1;
+    driver->field26_0x6e = (driver->field26_0x6e & 0xF0) | (right ? 9 : 8);
+    driver->field27_0x6f = (driver->field27_0x6f & 1) | (_080F2C14[1] << 1);
+    if (right) driver->field25_0x6c |= 0x100;
+    else driver->field25_0x6c &= ~0x100;
 }
 
 /* The camera query is pure. Check the original animation gates first. */
 void driver_requestLookAsideAnimation(Driver* driver, int right)
 {
     u8 facing;
-    if ((driver->animationCode & 15) || driver->actor.drawScale > 511) return;
+    if ((driver->field26_0x6e & 15) || driver->actor.drawScale > 511) return;
     facing = sub_803CA78(driver);
     if (facing && facing != 127) return;
     applyLookAsideAnimation(driver, right);
@@ -32,10 +33,10 @@ void driver_requestLookAsideAnimation(Driver* driver, int right)
  * difference; its local drift/speed corrections cannot apply. */
 static u8 inactiveLookAsideFacing(Driver* driver)
 {
-    if (driver != gSceneState.raceState.playerDriver || (driver->field_48 & 0x20))
+    if (driver != gSceneState.raceState.playerDriver || (driver->statusFlag & 0x20))
     {
         s16 cameraYaw = *(s16*)((u8*)&gSceneState + 0x85C);
-        u16 driverYaw = driver->viewYaw;
+        u16 driverYaw = driver->visualHeading;
         return ((cameraYaw - driverYaw) >> 9) & 127;
     }
     return sub_803CA78(driver);
@@ -49,7 +50,7 @@ static void respond(Driver* driver, Driver* other, int* currentFacing)
     Driver* target = driver->actor.drawPos.y < other->actor.drawPos.y ? driver : other;
     Driver* behind = target == driver ? other : driver;
     int facing;
-    if ((target->characterFlags & 8) || (target->animationCode & 15) || target->actor.drawScale > 511) return;
+    if ((target->character & 8) || (target->field26_0x6e & 15) || target->actor.drawScale > 511) return;
     if (target == driver)
     {
         if (*currentFacing < 0) *currentFacing = inactiveLookAsideFacing(target);
@@ -67,9 +68,9 @@ void race_updateNearbyTargets(Driver* driver)
     Driver* frontTarget = 0;
     unsigned i, distance, best = 4096;
     int currentFacing = -1;
-    bool32 currentResponded = (driver->characterFlags & 8) || (driver->animationCode & 15) || driver->actor.drawScale > 511;
+    bool32 currentResponded = (driver->character & 8) || (driver->field26_0x6e & 15) || driver->actor.drawScale > 511;
     unsigned nrCheckpoints = state->nrCheckpoints;
-    unsigned cp = driver->checkpoint & 127;
+    unsigned cp = driver->checkpos32 & 127;
     unsigned prev = (cp ? cp - 1 : (u8)nrCheckpoints - 1) & 255;
     unsigned next = cp == nrCheckpoints - 1 ? 0 : cp + 1;
     int depth = driver->actor.drawPos.y;
@@ -85,7 +86,7 @@ void race_updateNearbyTargets(Driver* driver)
         int otherY;
         int delta;
         if (other == driver) continue;
-        peer = other->checkpoint & 127;
+        peer = other->checkpos32 & 127;
         if (peer != cp)
         {
             if (peer != prev && peer != next) continue;

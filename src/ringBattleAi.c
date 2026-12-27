@@ -3,6 +3,7 @@
 #include "gba/gba.h"
 #include "math.h"
 #include "scene.h"
+#include "driver.h"
 #include "ringBattleAi.h"
 #include "ringSettings.h"
 #include "ringSessionState.h"
@@ -95,7 +96,7 @@ void ringBattleAi_setupNativeBattle(RaceState* state)
     for (i = 0; i < humanCount && i < state->driverCount; i++)
     {
         if (state->drivers[i])
-            usedMask |= (1u << (state->drivers[i]->characterFlags & 7));
+            usedMask |= (1u << (state->drivers[i]->character & 7));
     }
 
     for (i = humanCount; i < target; i++)
@@ -179,7 +180,7 @@ static void computeBattleAction(RaceState* state, u32 i, u32 count, u32 step, u1
     bool32 closeBlocked;
 
     d = state->drivers[i];
-    if (!d || d->balloonsRemaining == 0)
+    if (!d || d->field106_0x17d == 0)
     {
         *heldOut = 0;
         *trigOut = 0;
@@ -188,7 +189,7 @@ static void computeBattleAction(RaceState* state, u32 i, u32 count, u32 step, u1
 
     px = d->actor.posX >> 16;
     py = d->actor.posY >> 16;
-    yaw = (s32)d->headingYaw;
+    yaw = (s32)d->yaw;
 
     /* Check near (24px) and mid (52px) probes straight ahead for walls/hazards. */
     closeBlocked = !isClear(state, px + ((math_sin(yaw) * 24) >> 15),
@@ -204,7 +205,7 @@ static void computeBattleAction(RaceState* state, u32 i, u32 count, u32 step, u1
         if (j == i)
             continue;
         opp = state->drivers[j];
-        if (!opp || opp->balloonsRemaining == 0)
+        if (!opp || opp->field106_0x17d == 0)
             continue;
         ox = opp->actor.posX >> 16;
         oy = opp->actor.posY >> 16;

@@ -31,7 +31,7 @@ u8 ringGhostWorld_lookupTile(u32 mapOffset, u8 nativeTile);
 /* Breakable tile (0x82 guardrail / 0x84 ice block) handler called from
  * sub_803B110. Tracks per-driver broken state and only mutates the visible
  * tilemap/VRAM for Driver 0 (or when not racing Ghosts). */
-void ringGhostWorld_onBreakTile(RaceState* state, Driver* driver, s32 x, s32 y);
+void ringGhostWorld_onBreakTile(RaceState* state, struct Driver* driver, s32 x, s32 y);
 
 /* Returns TRUE in collideAfterX to suppress native collision between a Ghost
  * driver and a mutable course actor (0x1008, 0x1009, 0x1012, 0x1018). */
@@ -49,7 +49,7 @@ void ringGhostWorld_stepActors(RaceState* state);
 /* Record that the player driver triggered a destructible tile, mutable course
  * actor, or RNG-phase hazard during Time Trial recording so the saved ghost
  * header can be marked Definitive-only (unsafe to transfer to stock MKSC). */
-void ringGhostWorld_markProblematic(const Driver* driver);
+void ringGhostWorld_markProblematic(const struct Driver* driver);
 
 /* Stamp stock-safety / Retro header flags into recBuf[0x09] (hdr[1]) before
  * copying a completed Time Trial recording from 0x02024400 to 0x02020400. */

@@ -68,7 +68,6 @@ SECTIONS
         src/title.o(.text);
         src/mobileSystemsGBLogo.o(.text);
         src/text08001A84.o(.text);
-        /* asm/text08001A84.o(.text); */
         asm/text08001B4C.o(.text);
         src/menuQueries.o(.text);
         asm/text08001B4C.o(.text.menuQueriesTail);
@@ -104,8 +103,10 @@ SECTIONS
         asm/text08031468.o(.text.trackQueriesTail);
         src/track.o(.text);
         asm/text08033f14.o(.text);
+        src/driver.o(.text);
+        asm/text0803C84C.o(.text);
         src/soundQueries.o(.text);
-        asm/text08033f14.o(.text.soundQueriesTail);
+        asm/text0803C84C.o(.text.soundQueriesTail);
         asm/play.o(.text);
         asm/text08051f84.o(.text);
         src/battleBalloons.o(.text);

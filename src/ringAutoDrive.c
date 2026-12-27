@@ -2,6 +2,7 @@
 #ifdef MKSC_RING
 #include "gba/gba.h"
 #include "scene.h"
+#include "driver.h"
 #include "ringAutoDrive.h"
 #include "ringBattleAi.h"
 #include "ringMirror.h"
@@ -85,7 +86,7 @@ static u16 computeRaceKeys(RaceState* state, Driver* driver, u32 slot)
     }
 
     sAutoDrive.step++;
-    cp = driver->checkpoint & 127u;
+    cp = driver->checkpos32 & 127u;
     while (cp >= nrCheckpoints)
         cp -= nrCheckpoints;
     x = driver->actor.posX >> 16;
@@ -164,7 +165,7 @@ static u16 computeRaceKeys(RaceState* state, Driver* driver, u32 slot)
             dy >>= 1;
         }
         desired = ArcTan2((s16)(-dy), (s16)dx);
-        err = (s16)(desired - driver->headingYaw);
+        err = (s16)(desired - driver->yaw);
 
         keys = (err > 7000 || err < -7000) ? (u16)(A_BUTTON | B_BUTTON | R_BUTTON) : (u16)A_BUTTON;
     }
@@ -227,7 +228,7 @@ u16 ringAutoDrive_sampleKeys(u16 physicalKeys, bool32 inRingLink, u32 localPlaye
     if (slot >= 8u || slot >= state->driverCount)
         return 0;
     driver = state->drivers[slot];
-    if (!driver || !(driver->field_48 & 0x8000u))
+    if (!driver || !(driver->statusFlag & 0x8000u))
         return 0;
 
     if (state->curRaceStateUnknown & RACE_CUR_RACE_STATE_UNKNOWN_MG_MODE)

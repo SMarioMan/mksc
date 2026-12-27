@@ -8,6 +8,7 @@
 #include "main.h"
 #include "sio2.h"
 #include "scene.h"
+#include "driver.h"
 #include "title.h"
 #include "libunk/irq.h"
 #include "oam.h"
@@ -204,7 +205,7 @@ int ring_sharedAudioMuted(struct MusicPlayerInfo* player, struct SongHeader* son
         RaceState* state = &gSceneState.raceState;
         u32 finished = 0;
         for (i = 0; i < state->driverCount; i++)
-            if (state->drivers[i]->lap >= (isGp ? state->finishLap : 0x83)) finished++;
+            if (state->drivers[i]->field79_0xc6 >= ((u16)((isGp ? (state->field7E6 >> 8) : 0x83) << 8))) finished++;
         /* One console finishing must not replace the other racers' music. */
         return finished < state->driverCount - 1;
     }
@@ -264,7 +265,7 @@ int ring_keepSharedRaceMusic(void)
     if (!ring_sharedMusicActive() || ring_sharedMusicMuted() || !sCourseMusicStarted || isBattle ||
         (state->raceOptions & 0x40)) return FALSE;
     for (i = 0; i < state->driverCount; i++)
-        if (state->drivers[i]->lap >= (isGp ? state->finishLap : 0x83)) finished++;
+        if (state->drivers[i]->field79_0xc6 >= ((u16)((isGp ? (state->field7E6 >> 8) : 0x83) << 8))) finished++;
     /* Native local-finish cleanup stops the BGM before requesting a result
      * song. Preserve its playback position while other humans are racing. */
     return finished && finished < state->driverCount - 1;
@@ -301,9 +302,9 @@ static void ring_updateSharedMusic(void)
     for (i = 0; i < state->driverCount; i++)
     {
         Driver* driver = state->drivers[i];
-        if (driver->field_48 & 8) fast = 1;
-        if (driver->lap >= (isGp ? state->finishLap : 0x83)) finished++;
-        if (driver->balloonsRemaining) alive++;
+        if (driver->statusFlag & 8) fast = 1;
+        if (driver->field79_0xc6 >= ((u16)((isGp ? (state->field7E6 >> 8) : 0x83) << 8))) finished++;
+        if (driver->field106_0x17d) alive++;
     }
     /* Preserve the common result jingle during native end-of-race cleanup. */
     if ((!isBattle && finished >= state->driverCount - 1) || (isBattle && alive <= 1)) return;
@@ -368,8 +369,8 @@ void ring_prepareGpGrid(RaceState* state)
             if (rank == 8) rank = i;
         }
         else rank = i < sRing.count ? 8 - sRing.count + i : i - sRing.count;
-        state->drivers[i]->gridPosition = rank * 2;
-        state->drivers[i]->points = sGPPoints[i];
+        state->drivers[i]->finishData = rank * 2;
+        state->drivers[i]->gpPos32s = sGPPoints[i];
         order[rank] = state->drivers[i];
     }
 }
@@ -1616,7 +1617,7 @@ static bool32 ring_isMultiPakBattle(void)
 const u16* ring_balloonCell(Driver* driver)
 {
     extern const u16 _0807B534[];
-    unsigned id = driver->playerId;
+    unsigned id = driver->driverPlayerIdx;
     return gRingBalloonColors && (sRing.enabled || ring_isMultiPakBattle()) && id < 8
         ? sBalloonCells[id] : _0807B534;
 }
@@ -1710,9 +1711,9 @@ void sub_804DCB0(RaceState* state)
         for (i = 1; i < count; i++)
         {
             u8 id = order[i];
-            u32 balloons = state->drivers[id]->balloonsRemaining;
+            u32 balloons = state->drivers[id]->field106_0x17d;
             j = i;
-            while (j && state->drivers[order[j - 1]]->balloonsRemaining < balloons)
+            while (j && state->drivers[order[j - 1]]->field106_0x17d < balloons)
             { order[j] = order[j - 1]; j--; }
             order[j] = id;
         }
@@ -1749,7 +1750,7 @@ void sub_804E7EC(Driver* driver, int local)
     {
         extern u8 gRingMirrorMode;
         int scale = sub_8032D0C(&gSceneState.raceState) + 19;
-        u32 id = driver->playerId;
+        u32 id = driver->driverPlayerIdx;
         int mx;
         if (id >= ring_activeIdentityCount()) return;
         mx = driver->actor.posX >> scale;
@@ -3550,13 +3551,13 @@ bool32 ring_checkRoundEnd(void)
         Driver* driver = state->drivers[i];
         if (isBattle)
         {
-            if (driver->balloonsRemaining) alive++;
+            if (driver->field106_0x17d) alive++;
             else if (sBattlePlaces[i] == 0xFF)
                 sBattlePlaces[i] = state->driverCount - 1 - sEliminated++;
         }
         /* Native GP uses five laps on Retro tracks, three on Super tracks.
          * Keep its initialized finish-lap byte instead of the Vs. constant. */
-        else if (driver->lap >= (isGp ? state->finishLap : 0x83)) finished++;
+        else if (driver->field79_0xc6 >= ((u16)((isGp ? (state->field7E6 >> 8) : 0x83) << 8))) finished++;
     }
     if ((isBattle && alive <= 1) || (!isBattle && finished >= state->driverCount - 1))
     {
@@ -3594,7 +3595,7 @@ bool32 ring_finishRace(void)
         sCourse = (int)(*(u32*)0x03000008);
         sRetro = isBattle ? sMultiPakBattleRetro : (state->headerTableIdx >= 24u && state->headerTableIdx < 44u ? 1 : 0);
         for (i = 0; i < count; i++)
-            sCharacters[i] = (u8)sub_800EDB0(state->drivers[i]->characterFlags & 7);
+            sCharacters[i] = (u8)sub_800EDB0(state->drivers[i]->character & 7);
         for (i = 0; i < count; i++)
         {
             if (isBattle)
@@ -3605,7 +3606,7 @@ bool32 ring_finishRace(void)
             else
             {
                 Driver* driver = state->rankedDrivers[i];
-                sPlaces[i] = driver->playerId;
+                sPlaces[i] = driver->driverPlayerIdx;
             }
         }
         for (i = 0; i < 8; i++)
@@ -3656,7 +3657,7 @@ bool32 ring_finishRace(void)
             else
             {
                 Driver* driver = state->rankedDrivers[i];
-                sPlaces[i] = driver->playerId;
+                sPlaces[i] = driver->driverPlayerIdx;
             }
         }
         if (sGame == GP_MODE)
@@ -3919,7 +3920,7 @@ static bool32 results_main(void)
         /* Populate native racer totals and use the original eight-racer
          * standings builder, including its own tie and human/CPU rules. */
         for (i = 0; i < 8; i++)
-            gSceneState.raceState.drivers[i]->points = sGPPoints[i];
+            gSceneState.raceState.drivers[i]->gpPos32s = sGPPoints[i];
         results_buildStandings();
         for (i = 0; i < 8; i++)
         {
@@ -3939,8 +3940,8 @@ static bool32 results_main(void)
      * Leave the already-captured human standings and scores untouched. */
     if (!sBattle)
         for (i = 0; i < gSceneState.raceState.driverCount; i++)
-            gSceneState.raceState.drivers[i]->field_48 =
-                (gSceneState.raceState.drivers[i]->field_48 & ~0x8000) | 0x2000;
+            gSceneState.raceState.drivers[i]->statusFlag =
+                (gSceneState.raceState.drivers[i]->statusFlag & ~0x8000) | 0x2000;
     ring_diag.stage = RING_STAGE_RESULTS;
     if (isRing)
         sRing.inGame = TRUE;

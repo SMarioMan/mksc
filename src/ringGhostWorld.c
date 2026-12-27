@@ -2,6 +2,7 @@
 #ifdef MKSC_RING
 #include "main.h"
 #include "scene.h"
+#include "driver.h"
 #include "ringGhostArchive.h"
 #include "ringGhostWorld.h"
 
@@ -345,7 +346,7 @@ void ringGhostWorld_collideGhosts(RaceState* state)
                 da->collideFunc(da, &proxy);
 
             /* Match native callbacks: only transition actor state if booTimer == 0. */
-            if (drv->booTimer == 0)
+            if (drv->driverHitTimer == 0)
             {
                 switch (slot->typeFlags)
                 {
