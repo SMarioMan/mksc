@@ -92,6 +92,7 @@ def main():
 
     if a.mode in ('cups', 'all'):
         verify_cup_switching_and_special_cup_race(root, a.runner, a.bios, a.rom, a.sym, a.screens_dir)
+        verify_change_track_and_char_race2(root, a.runner, a.bios, a.rom)
 
 
 def verify_ring_boot_automb(runner: Path, bios: Path, rom: Path, sym: Path):
@@ -171,15 +172,19 @@ def verify_in_session_picker_and_stats(root: Path, runner: Path, bios: Path, rom
             (1080, 0, '1'), (1095, 0, '0'), (1700, 0, '1'), (1715, 0, '0'),
             (2000, 0, '1'), (2015, 0, '0'), (3900, 0, '1'), (3915, 0, '0'),
             (4020, 0, '1'), (4035, 0, '0'),
-            # P1: Right x2 -> Bowser(2), A lock
+            # All 4 players start on Yoshi (7)!
+            # P1: Right x3 (7->0->1->2 Bowser), A lock
             (4260, 0, '10'), (4270, 0, '0'), (4280, 0, '10'), (4290, 0, '0'),
-            (4300, 0, '1'), (4310, 0, '0'),
-            # P2: Right x1 -> skips locked Bowser(2) -> Peach(3), A lock
-            (4340, 1, '10'), (4350, 1, '0'), (4360, 1, '1'), (4370, 1, '0'),
-            # P3 & P4: same-frame collision on DK(4) -> P3 wins DK(4), P4 unlocks -> Wario(5)
-            (4420, 2, '1'), (4430, 2, '0'), (4420, 3, '1'), (4430, 3, '0'),
-            # P4: Right x1 -> Toad(6), A lock
-            (4480, 3, '10'), (4490, 3, '0'), (4500, 3, '1'), (4510, 3, '0'),
+            (4300, 0, '10'), (4310, 0, '0'), (4320, 0, '1'),  (4330, 0, '0'),
+            # P2: Right x3 (7->0->1->skips locked Bowser(2)->Peach(3)), A lock
+            (4350, 1, '10'), (4360, 1, '0'), (4370, 1, '10'), (4380, 1, '0'),
+            (4390, 1, '10'), (4400, 1, '0'), (4410, 1, '1'),  (4420, 1, '0'),
+            # P3 & P4: Left x3 (7->6->5->4 DK), same-frame collision on DK(4) -> P3 wins DK(4), P4 unlocks -> Wario(5)
+            (4440, 2, '20'), (4450, 2, '0'), (4460, 2, '20'), (4470, 2, '0'), (4480, 2, '20'), (4490, 2, '0'),
+            (4440, 3, '20'), (4450, 3, '0'), (4460, 3, '20'), (4470, 3, '0'), (4480, 3, '20'), (4490, 3, '0'),
+            (4510, 2, '1'),  (4520, 2, '0'), (4510, 3, '1'),  (4520, 3, '0'),
+            # P4: Right x1 (5->6 Toad), A lock
+            (4550, 3, '10'), (4560, 3, '0'), (4570, 3, '1'),  (4580, 3, '0'),
         ]
         events.sort(key=lambda e: (e[0], e[1]))
         inp.write_text('\n'.join(f'{f},{p},{k}' for f, p, k in events) + '\n')
@@ -188,7 +193,7 @@ def verify_in_session_picker_and_stats(root: Path, runner: Path, bios: Path, rom
         res = subprocess.run([
             str(runner), '--rom', str(rom), '--bios', str(bios),
             '--players', '4', '--cartless-from', '1',
-            '--frames', '5300', '--input', str(inp),
+            '--frames', '5450', '--input', str(inp),
             '--dump', '0x02000400', '--dump-words', '84',
         ], capture_output=True, text=True, check=True)
         data = json.loads(res.stdout)
@@ -211,7 +216,7 @@ def verify_in_session_picker_and_stats(root: Path, runner: Path, bios: Path, rom
         res2 = subprocess.run([
             str(runner), '--rom', str(rom), '--bios', str(bios),
             '--players', '4', '--cartless-from', '1',
-            '--frames', '5300', '--input', str(inp),
+            '--frames', '5400', '--input', str(inp),
             '--dump', '0x06014B40', '--dump-words', '4',
         ], capture_output=True, text=True, check=True)
         vram_nodes = json.loads(res2.stdout)['nodes']
@@ -225,11 +230,9 @@ def verify_in_session_picker_and_stats(root: Path, runner: Path, bios: Path, rom
 
 def verify_multi_yoshi_colors(root: Path, runner: Path, bios: Path, rom: Path,
                               screens_dir: Path | None):
-    """Verify Yoshi duplicate exception + player-colored Yoshi palettes on 4P Single-Pak:
-    - P1 steps LEFT x1 (0 -> 7 Yoshi) and locks FIRST.
-    - P2 steps LEFT x2 (1 -> 0 -> 7 Yoshi) and locks (verifies Yoshi is NOT skipped when taken!).
-    - P3 steps LEFT x3 (2 -> 7 Yoshi) and P4 steps LEFT x4 (3 -> 7 Yoshi), then P3 & P4 lock on
-      the EXACT SAME FRAME (verifies same-frame tie-break does NOT unlock P4 on Yoshi!).
+    """Verify Yoshi default for all players + Yoshi duplicate exception + player-colored palettes on 4P Single-Pak:
+    - All 4 players default directly to Yoshi (7) with ZERO D-pad input!
+    - P1 locks first, P2 locks next, then P3 & P4 lock on the EXACT SAME FRAME (no tie-break unlock on Yoshi!).
     - All 4 consoles receive authentic Yoshi stats (ch=7) and mbChild's exact player-colored
       Yoshi palettes at 0x02000380 (P1 Green, P2 Red, P3 Blue, P4 Yellow = mbChild 0x0202A0EC).
     """
@@ -245,23 +248,12 @@ def verify_multi_yoshi_colors(root: Path, runner: Path, bios: Path, rom: Path,
             (1080, 0, '1'), (1095, 0, '0'), (1700, 0, '1'), (1715, 0, '0'),
             (2000, 0, '1'), (2015, 0, '0'), (3900, 0, '1'), (3915, 0, '0'),
             (4020, 0, '1'), (4035, 0, '0'),
-            # P1: LEFT x1 -> Yoshi(7), lock A
-            (4260, 0, '20'), (4270, 0, '0'),
+            # Zero D-pad moves! Every player defaults to Yoshi (7):
+            # P1 locks first, P2 locks next, P3 & P4 lock on the exact same frame!
             (4280, 0, '1'),  (4290, 0, '0'),
-            # P2: LEFT x2 -> Yoshi(7) (already locked by P1!), lock A
-            (4320, 1, '20'), (4330, 1, '0'),
-            (4340, 1, '20'), (4350, 1, '0'),
-            (4360, 1, '1'),  (4370, 1, '0'),
-            # P3: LEFT x3 -> Yoshi(7); P4: LEFT x4 -> Yoshi(7); BOTH press A on frame 4500!
-            (4400, 2, '20'), (4410, 2, '0'),
-            (4420, 2, '20'), (4430, 2, '0'),
-            (4440, 2, '20'), (4450, 2, '0'),
-            (4400, 3, '20'), (4410, 3, '0'),
-            (4420, 3, '20'), (4430, 3, '0'),
-            (4440, 3, '20'), (4450, 3, '0'),
-            (4460, 3, '20'), (4470, 3, '0'),
-            (4500, 2, '1'),  (4510, 2, '0'),
-            (4500, 3, '1'),  (4510, 3, '0'),
+            (4320, 1, '1'),  (4330, 1, '0'),
+            (4380, 2, '1'),  (4390, 2, '0'),
+            (4380, 3, '1'),  (4390, 3, '0'),
         ]
         events.sort(key=lambda e: (e[0], e[1]))
         inp.write_text('\n'.join(f'{f},{p},{k}' for f, p, k in events) + '\n')
@@ -432,6 +424,79 @@ def verify_cup_switching_and_special_cup_race(root: Path, runner: Path, bios: Pa
             )
 
         print('PASS Single-Pak 4P SNES Special Cup Rainbow Road race verified on Host + all 3 cartless GBAs!')
+
+
+def verify_change_track_and_char_race2(root: Path, runner: Path, bios: Path, rom: Path):
+    """Verify Race 1 -> Pause -> CHANGE TRACK -> change cup/track + change characters -> Race 2:
+    - Race 1: Mushroom Cup MC1 with default Yoshis (ch=7).
+    - Pause -> CHANGE TRACK -> Flower Cup slot 1 (Choco Island 1) with P1=Mario(0), P2=Luigi(1).
+    - Verifies BOTH Host (P1) and cartless Client (P2) enter Race 2 cleanly (non-black screens)
+      and receive the UPDATED Race 2 character stats (0, 1) at 0x02000400 (regression guard for
+      stale MB_XFER_ADDR=0x0203BC00 on Race 2+ clients!).
+    """
+    stock = (root / 'baserom.gba').read_bytes()
+    exp_r2_chars = [0, 1]  # Mario, Luigi
+
+    with tempfile.TemporaryDirectory() as td:
+        inp = Path(td) / 'r2_change.csv'
+        events = [
+            (700, 0, '8'), (715, 0, '0'), (820, 0, '80'), (835, 0, '0'),
+            (900, 0, '1'), (915, 0, '0'), (1000, 0, '80'), (1015, 0, '0'),
+            (1080, 0, '1'), (1095, 0, '0'), (1700, 0, '1'), (1715, 0, '0'),
+            (2000, 0, '1'), (2015, 0, '0'),
+            # Race 1: MC1, both lock default Yoshi (7)
+            (3900, 0, '1'), (3915, 0, '0'),
+            (4000, 0, '1'), (4015, 0, '0'),
+            (4300, 0, '1'), (4315, 0, '0'),
+            (4300, 1, '1'), (4315, 1, '0'),
+            # Pause -> DOWN (CHANGE TRACK) -> A -> confirm A
+            (5900, 0, '8'),  (5915, 0, '0'),
+            (5940, 0, '80'), (5955, 0, '0'),
+            (5980, 0, '1'),  (5995, 0, '0'),
+            (6040, 0, '1'),  (6055, 0, '0'),
+            # Race 2 CHOOSE A TRACK: R (Flower Cup), DOWN (slot 1), A, A
+            (6400, 0, '100'), (6415, 0, '0'),
+            (6450, 0, '80'),  (6465, 0, '0'),
+            (6500, 0, '1'),   (6515, 0, '0'),
+            (6600, 0, '1'),   (6615, 0, '0'),
+            # Race 2 PICK DRIVER (both default Yoshi 7):
+            # P1: Right x1 -> Mario(0), lock A
+            (6900, 0, '10'), (6915, 0, '0'),
+            (6940, 0, '1'),  (6955, 0, '0'),
+            # P2: Right x1 -> skips locked Mario(0) -> Luigi(1), lock A
+            (6970, 1, '10'), (6985, 1, '0'),
+            (7010, 1, '1'),  (7025, 1, '0'),
+        ]
+        inp.write_text('\n'.join(f'{f},{p},{k}' for f, p, k in sorted(events)) + '\n')
+
+        res = subprocess.run([
+            str(runner), '--rom', str(rom), '--bios', str(bios),
+            '--players', '2', '--cartless-from', '1',
+            '--frames', '7950', '--input', str(inp),
+            '--dump', '0x02000400', '--dump-words', '42',
+            '--screens', str(Path(td) / 'r2'),
+        ], capture_output=True, text=True, check=True)
+        for n in json.loads(res.stdout)['nodes']:
+            raw = b''.join(struct.pack('<I', w) for w in n['dump'])
+            for i, ch in enumerate(exp_r2_chars):
+                bs = struct.unpack_from('<I', raw, i * 84 + 0)[0]
+                wt = struct.unpack_from('<I', raw, i * 84 + 80)[0]
+                exp_bs = struct.unpack_from('<I', stock, 0x0EBF58 + ch * 4)[0]
+                exp_wt = struct.unpack_from('<I', stock, 0x0EC6DC + ch * 4)[0]
+                assert (bs, wt) == (exp_bs, exp_wt), (
+                    f'Race 2 P{n["slot"]+1} slot[{i}] stat mismatch for char {ch}: got ({hex(bs)}, {hex(wt)})'
+                )
+            ppm = (Path(td) / f'r2-{n["slot"]}.ppm').read_bytes()
+            nl = 0
+            idx = 0
+            while nl < 3:
+                if ppm[idx] == 10:
+                    nl += 1
+                idx += 1
+            nz = sum(1 for b in ppm[idx:] if b > 0)
+            assert nz > 20000, f'Race 2 P{n["slot"]+1} stuck on black screen (nonzero={nz})!'
+
+        print('PASS Single-Pak Race 1 -> CHANGE TRACK -> Race 2 (track + char change) verified on Host & Client!')
 
 
 if __name__ == '__main__':

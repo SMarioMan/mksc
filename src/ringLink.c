@@ -2165,6 +2165,12 @@ typedef struct NativeMenuExtras
     u16 extendedCursorTiles[1024];
     bool32 extendedCursorReady;
     u8 randomCharacters;
+    u8 randomSpinning;
+    u8 randomFrameTick;
+    u8 randomRouletteInit;
+    u8 randomCells[8];
+    u8 randomSteps[8];
+    u8 randomStopSteps[8];
     bool32 randomPortraitsDone;
 } NativeMenuExtras;
 
@@ -2395,6 +2401,13 @@ const u16* ring_nativeCountPalette(const u16* original)
     return sRing.count <= 4 ? _080D8EBC[sRing.count - 1].palette : sNativeMenuExtras->countPalette;
 }
 
+int ring_nativeCountIndex(int original)
+{
+    if (!sNativeMenuContext)
+        return sMultiPakCountOverride >= 2 && sMultiPakCountOverride < 4 ? (int)sMultiPakCountOverride : original;
+    return sRing.count <= 4 ? (int)sRing.count - 1 : 3;
+}
+
 typedef struct
 {
     s16 x, y;
@@ -2574,19 +2587,94 @@ void ring_nativeMenuFrame(void)
     }
 }
 
+int ring_nativeRandomTick(void)
+{
+    extern const u8 _080D947C[9], _080D9485[9];
+    extern const u16 _080D92C4[9];
+    extern const u8* _080D93D0[9];
+    u32 i, viewId;
+    bool32 anyStepped = FALSE;
+    if (!sNativeCharacterMenu) return 0;
+    if (!sNativeMenuExtras->randomCharacters) return 2;
+    if (!sNativeMenuExtras->randomRouletteInit)
+    {
+        u32 rank = 0;
+        for (i = 0; i < sRing.count; i++)
+        {
+            sNativeMenuExtras->randomCells[i] = sNativeCharacterChoices[i];
+            sNativeMenuExtras->randomSteps[i] = 0;
+            if (sNativeMenuExtras->randomCharacters & (1 << i))
+                sNativeMenuExtras->randomStopSteps[i] = (u8)(24 + rank++ * 8);
+            else
+                sNativeMenuExtras->randomStopSteps[i] = 0;
+        }
+        sNativeMenuExtras->randomSpinning = sNativeMenuExtras->randomCharacters;
+        sNativeMenuExtras->randomFrameTick = 0;
+        sNativeMenuExtras->randomRouletteInit = 1;
+        /* Keep stock phase 7's 60-frame confirmation hold after the roulette finishes. */
+        *(u32*)((u8*)sNativeCharacterMenu + 0x6D0) = 1;
+        return 1;
+    }
+    if (!sNativeMenuExtras->randomSpinning)
+    {
+        sNativeMenuExtras->randomPortraitsDone = TRUE;
+        return 2;
+    }
+    if (++sNativeMenuExtras->randomFrameTick <= 3) return 1;
+    sNativeMenuExtras->randomFrameTick = 0;
+    viewId = ring_viewPlayerId();
+    for (i = 0; i < sRing.count; i++)
+    {
+        if (!(sNativeMenuExtras->randomSpinning & (1 << i))) continue;
+        if (sNativeMenuExtras->randomSteps[i] < sNativeMenuExtras->randomStopSteps[i])
+        {
+            u8 cell = sNativeMenuExtras->randomCells[i];
+            cell = (i & 1) ? _080D9485[cell] : _080D947C[cell];
+            sNativeMenuExtras->randomCells[i] = cell;
+            sNativeMenuExtras->randomSteps[i]++;
+            anyStepped = TRUE;
+            if (i == viewId)
+            {
+                int ch = cell - (cell > 4);
+                sNativeCharacterMenu->characterCells[0] = cell;
+                LZ77UnCompWram((const u32*)_080D93D0[ch], (void*)0x02014000);
+                sNativeCharacterMenu->nameTilesDirty = 1;
+            }
+        }
+        else
+        {
+            u8 cell = sNativeCharacterChoices[i];
+            sNativeMenuExtras->randomCells[i] = cell;
+            sNativeMenuExtras->randomSpinning &= (u8)~(1 << i);
+            if (i == viewId)
+            {
+                NativeCharacterPortrait* portraits = (NativeCharacterPortrait*)((u8*)sNativeCharacterMenu + 0x5E4);
+                int ch = cell - (cell > 4);
+                sNativeCharacterMenu->characterCells[0] = cell;
+                LZ77UnCompWram((const u32*)_080D93D0[ch], (void*)0x02014000);
+                sNativeCharacterMenu->nameTilesDirty = 1;
+                portraits[cell].dirty = 1;
+                portraits[cell].animation = 1;
+                portraits[cell].selectedStyle = 2;
+                m4aSongNumStart(_080D92C4[cell]);
+            }
+            else
+            {
+                ring_animateRemoteConfirmation(i, TRUE);
+            }
+        }
+    }
+    if (anyStepped) m4aSongNumStart(0x8D);
+    return 1;
+}
+
 static unsigned ring_animatedNativeCharacter(unsigned id)
 {
-    extern const u8 _080D947C[9];
-    unsigned choice = sNativeCharacterChoices[id];
     if (sNativeCharacterMenu->characterPhases[0] == 6 &&
+        sNativeMenuExtras->randomRouletteInit &&
         (sNativeMenuExtras->randomCharacters & (1 << id)))
-    {
-        /* Each console runs the original local roulette slot. Use its
-         * native step counter to animate the other confirmed markers too. */
-        unsigned steps = *(u32*)((u8*)sNativeCharacterMenu + 0x6C0);
-        if (steps < 25) while (steps--) choice = _080D947C[choice];
-    }
-    return choice;
+        return sNativeMenuExtras->randomCells[id];
+    return sNativeCharacterChoices[id];
 }
 
 /* Native 4-bpp sprites never display palette-zero entries. Reserve those
@@ -2770,6 +2858,9 @@ static int ring_chooseNativeCharacters(u8* characters, int mode, int engine)
     }
     sNativeMenuExtras->extendedCursorReady = FALSE;
     sNativeMenuExtras->randomCharacters = 0;
+    sNativeMenuExtras->randomSpinning = 0;
+    sNativeMenuExtras->randomFrameTick = 0;
+    sNativeMenuExtras->randomRouletteInit = 0;
     sNativeMenuExtras->randomPortraitsDone = FALSE;
     *(u8*)0x03000019 = sNativeCharacterChoices[ring_viewPlayerId()];
     sNativeCharactersReady = sNativeCharacterConfirm = sNativeCharacterBack = 0;

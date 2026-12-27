@@ -87,18 +87,20 @@ void mb_onEnterState30(void)
         bg[11 * 32 + 2 + i] = bg[10 * 32 + 2 + i];
         bg[10 * 32 + 2 + i] = bg[8 * 32 + 2 + i];
         if (i < 24)
-        {
-            bg[7 * 32 + 3 + i] = SP;
-            bg[9 * 32 + 3 + i] = SP;
-        }
+            bg[7 * 32 + 3 + i] = bg[9 * 32 + 3 + i] = SP;
         if (i < 20)
             bg[2 * 32 + 5 + i] = (i < 11) ? sTitlePick[i] : SP;
     }
 
-    *(u32*)st = 1u | ((u32)(MB_LOCAL_ID & 3u) << 16);
+    *(u32*)st = 1u | (7u << 16);
     st->taken = 0;
     st->prevKeys = (u16)((~REG_KEYINPUT) & 0x3FFu);
     MB_CUR_PHASE = 0;
+    {
+        vu32* xfer = (vu32*)0x03002FE0u;
+        xfer[0] = 0x02037800u;
+        xfer[1] = 0;
+    }
 }
 
 void mb_pickerTick(u8* r6, u32 post)
@@ -137,6 +139,7 @@ void mb_pickerTick(u8* r6, u32 post)
 
             tx[0] = PICKER_MAGIC;
             tx[1] = (u8)(st->cursor | (st->locked << 7));
+            tx[5] = 0;
             ctrl[0] = 0;
         }
         else if (ctrl[1] && linkOk)
@@ -161,7 +164,7 @@ void mb_pickerTick(u8* r6, u32 post)
         {
             vu16* row = BG0_MAP + (7u + i) * 32u + 5u;
             u8 valid = (rxBuf[i * 8] == PICKER_MAGIC);
-            u8 val = valid ? rxBuf[i * 8 + 1] : (u8)i;
+            u8 val = valid ? rxBuf[i * 8 + 1] : 7u;
             u8 ch = (u8)(val & 7u);
             u8 lck = (u8)(valid ? (val >> 7) : 0u);
             u32 bit = (1u << ch) & 0x7Fu;
@@ -201,7 +204,6 @@ void mb_pickerTick(u8* r6, u32 post)
                 HOST_BUILD_BUNDLE_FN(st->selected, pCount);
             st->active = 0;
             st->flags = 0;
-            MB_XFER_ADDR = 0x02037800u;
         }
         return;
     }

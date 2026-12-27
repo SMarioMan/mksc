@@ -4852,7 +4852,13 @@ sub_8004180: @ 0x08004180
 	sub sp, #4
 	adds r6, r0, #0
 	adds r6, #0x54
+.ifdef MKSC_RING
+	ldr r0, [r0, #8]
+	bl ring_nativeCountIndex
+	adds r1, r0, #0
+.else
 	ldr r1, [r0, #8]
+.endif
 	cmp r1, #1
 	beq _080041B4
 	cmp r1, #1
@@ -12495,6 +12501,20 @@ _08007E22:
 	str r2, [sp, #0x74]
 	b _080084AE
 _08007E28:
+.ifdef MKSC_RING
+	bl ring_nativeRandomTick
+	cmp r0, #1
+	beq _08007E28_stay
+	cmp r0, #2
+	beq _08007E28_done
+	b _08007E28_stock
+_08007E28_stay:
+	b _080084AE
+_08007E28_done:
+	ldr r3, [r7, #8]
+	b _08007E60
+_08007E28_stock:
+.endif
 	movs r5, #0
 	ldr r3, [r7, #8]
 	cmp r5, r3
