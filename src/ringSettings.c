@@ -404,15 +404,6 @@ bool32 ringSettings_restoredAudio(void)
 #endif
 }
 
-bool32 ringSettings_enhancedSfx(void)
-{
-#ifdef MKSC_RING_N64_VOICES
-    return ringSettings_getFlag(RING_OPT_ENHANCED_SFX);
-#else
-    return FALSE;
-#endif
-}
-
 bool32 ringSettings_stereoPanning(void)
 {
     return ringSettings_getFlag(RING_OPT_STEREO_PANNING);

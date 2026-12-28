@@ -23,7 +23,6 @@ PROFILES = {
         "link_scoring": "modern",
         "auto_drive": "off",
         "audio_quality": "enhanced",
-        "sfx_quality": "enhanced",
         "stereo": "on",
         "sunset_art": "jp",
         "color_profile": "auto",
@@ -44,7 +43,6 @@ PROFILES = {
         "link_scoring": "modern",
         "auto_drive": "off",
         "audio_quality": "enhanced",
-        "sfx_quality": "enhanced",
         "stereo": "on",
         "sunset_art": "jp",
         "color_profile": "gbp",
@@ -110,8 +108,6 @@ def main():
                    help="Default Auto-Drive endurance test mode on a fresh save")
     p.add_argument("--audio-quality", choices=("enhanced", "original"), default=None,
                    help="Default Audio Quality on a fresh save")
-    p.add_argument("--sfx-quality", choices=("enhanced", "original"), default=None,
-                   help="Default SFX Quality on a fresh save")
     p.add_argument("--stereo", choices=("on", "off"), default=None,
                    help="Default Stereo audio setting on a fresh save")
     p.add_argument("--sunset-art", choices=("jp", "us", "japanese", "original"), default=None,
@@ -181,7 +177,6 @@ def main():
         f"-DMKSC_RING_DEFAULT_MODERN_SCORING={1 if cfg['link_scoring'] == 'modern' else 0}",
         f"-DMKSC_RING_DEFAULT_AUTO_DRIVE={AUTO_DRIVE_MAP[cfg['auto_drive']]}",
         f"-DMKSC_RING_DEFAULT_RESTORED_AUDIO={1 if cfg['audio_quality'] == 'enhanced' else 0}",
-        f"-DMKSC_RING_DEFAULT_ENHANCED_SFX={1 if cfg['sfx_quality'] == 'enhanced' else 0}",
         f"-DMKSC_RING_DEFAULT_STEREO={1 if cfg['stereo'] == 'on' else 0}",
         f"-DMKSC_RING_DEFAULT_JP_SUNSET={1 if cfg['sunset_art'] == 'jp' else 0}",
         f"-DMKSC_RING_DEFAULT_COLOR_PROFILE={COLOR_PROFILE_MAP[cfg['color_profile']]}",
