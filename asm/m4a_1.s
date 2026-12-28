@@ -283,6 +283,10 @@ _0805F3D8:
 	tst r0, r6
 	beq _0805F3F8
 	ldrb r0, [r4, o_SoundChannel_release]
+.ifdef MKSC_RING_N64_VOICES
+	cmp r0, #0xFF
+	beq _0805F428
+.endif
 	muls r5, r0
 	lsrs r5, r5, #0x08
 	ldrb r0, [r4, o_SoundChannel_iev]

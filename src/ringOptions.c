@@ -363,7 +363,6 @@ enum {
     OPT_ROW_STEREO,
 #ifdef MKSC_RING_N64_VOICES
     OPT_ROW_VOICES,
-    OPT_ROW_SFX,
 #endif
     OPT_ROW_CON9_AUDIO,
     /* HUD & visual options */
@@ -404,7 +403,6 @@ static const OptRowMeta sOptMeta[OPT_ROW_COUNT] = {
     { "STEREO",          FALSE, "MONO OR STEREO SOUND" },
 #ifdef MKSC_RING_N64_VOICES
     { "VOICES",          FALSE, "ORIGINAL N64 US OR N64 JP" },
-    { "SFX QUALITY",     FALSE, "ORIGINAL OR ENHANCED SFX" },
 #endif
     { "SPECTATOR AUDIO", FALSE, "SOUND FOR VIEWER CONSOLES" },
     /* HUD & visual options */
@@ -546,10 +544,6 @@ static void optValueText(int row, char* out, u8* colorOut)
             else if (vm == RING_VOICE_N64_JP) { optCopyStr(out, "N64 JP"); c = 8; }
             else { optCopyStr(out, "ORIGINAL"); c = 9; }
         }
-        break;
-    case OPT_ROW_SFX:
-        if (ringSettings_enhancedSfx()) { optCopyStr(out, "ENHANCED"); c = 10; }
-        else { optCopyStr(out, "ORIGINAL"); c = 9; }
         break;
 #endif
     default:
@@ -696,9 +690,6 @@ static void optToggleRow(int row, int dir, int playingId, bool32 fastTempo)
             if (cur > 2) cur = 0;
             ringSettings_setVoiceMode((u8)cur);
         }
-        break;
-    case OPT_ROW_SFX:
-        ringSettings_setFlag(RING_OPT_ENHANCED_SFX, !ringSettings_getFlag(RING_OPT_ENHANCED_SFX));
         break;
 #endif
     }

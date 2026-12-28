@@ -51,14 +51,6 @@ extern const u32 gRestoredBankRemapCount;
 #endif
 #endif
 
-#ifndef MKSC_RING_DEFAULT_ENHANCED_SFX
-#ifdef MKSC_RING_N64_VOICES
-#define MKSC_RING_DEFAULT_ENHANCED_SFX 1
-#else
-#define MKSC_RING_DEFAULT_ENHANCED_SFX 0
-#endif
-#endif
-
 #ifndef MKSC_RING_DEFAULT_STEREO
 #define MKSC_RING_DEFAULT_STEREO 1
 #endif
@@ -205,9 +197,6 @@ static u16 defaultFlags(void)
 #endif
 #if MKSC_RING_DEFAULT_TT_QUICK_RESET
     flags |= RING_OPT_TT_QUICK_RESET;
-#endif
-#if MKSC_RING_DEFAULT_ENHANCED_SFX && defined(MKSC_RING_N64_VOICES)
-    flags |= RING_OPT_ENHANCED_SFX;
 #endif
     return flags;
 }
@@ -592,22 +581,11 @@ const void* ringSettings_remapToneBank(const void* tone)
     if (tone)
     {
         extern const u8 bank_013[];
-        extern const u8 bank_044[];
-        extern const u8 bank_045[];
         extern const u8 ring_n64VoiceBank0_US[];
         extern const u8 ring_n64VoiceBank0_JP[];
-        extern const u8 ring_n64SfxBank1[];
-        extern const u8 ring_n64SfxBank2[];
         u8 vmode = ringSettings_getVoiceMode();
         if (tone == (const void*)bank_013 && vmode != RING_VOICE_ORIGINAL)
             return vmode == RING_VOICE_N64_JP ? (const void*)ring_n64VoiceBank0_JP : (const void*)ring_n64VoiceBank0_US;
-        if (ringSettings_enhancedSfx())
-        {
-            if (tone == (const void*)bank_044)
-                return (const void*)ring_n64SfxBank1;
-            if (tone == (const void*)bank_045)
-                return (const void*)ring_n64SfxBank2;
-        }
     }
 #endif
 #ifdef MKSC_RING_MUSIC_RESTORE

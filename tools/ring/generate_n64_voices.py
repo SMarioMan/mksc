@@ -1,18 +1,16 @@
 #!/usr/bin/env python3
-"""Extract authentic N64 US/JP character voice banks and upgraded MK64 SFX stems
-from Mario Kart 64 ROMs for Mario Kart: Super Circuit Definitive Edition.
+"""Extract authentic N64 US/JP character voice banks from Mario Kart 64 and
+Yoshi's Story ROMs for Mario Kart: Super Circuit Definitive Edition.
 
-Decodes Nintendo N64 VADPCM Bank 0 samples from MK64 USA and MK64 Japan using:
-  - Character-verified 1:1 voice mapping for bank_013 (Mario, Luigi, Peach,
-    Toad, Wario, Yoshi, Bowser; DK stays stock because MKSC uses DK64 voices
-    absent from MK64, and bank_044 V20..V27 stay stock because they are horns).
-  - Authentic MK64 playback rates (~16,065 Hz = 32000 * 0.5970 * 2^(-3/12) for
-    voices played at A3 in Audio64, fixing the +3-semitone chipmunk bug).
-  - High-correlation MK64 SFX stems for low-rate bank_044 and bank_045 entries
-    with loop-aware resampling and independent SFX QUALITY runtime toggling.
+Decodes Nintendo N64 VADPCM samples using:
+  - User-audited 1:1 voice mapping for all 23 bank_013 voices:
+      * Mario Kart 64 (USA & Japan Bank 0 @ 16,065 Hz): Mario, Luigi, Peach,
+        Toad, Wario, DK, Bowser, and V63 ("Congratulations!" announcer).
+      * Yoshi's Story (USA/JP SF1 @ 22,050 Hz): all 3 Yoshi voices (V26/V28/V29).
+  - Full-length playback (release=255 hold in SoundMainRAM) so N64 lines play to
+    natural completion without getting chopped by stock short sequence gates.
   - Band-limited Lanczos-6 resampling to 18,157 Hz 8-bit signed PCM.
-  - Per-clip RMS loudness matching to stock GBA levels with soft-knee limiting
-    so enhanced voices and SFX sit seamlessly in the original game mix.
+  - Per-clip RMS loudness matching to stock GBA levels with soft-knee limiting.
 """
 import argparse
 import math
@@ -25,57 +23,55 @@ import zipfile
 
 TARGET_RATE = 18157
 
-# Verified bank_013 character voice mapping:
+# User-audited bank_013 MK64 character & announcer voice mapping:
 # (gba_inst, mk64_inst, src_rate_hz, target_rms, jp_diff, label)
 # Notes:
-#   - src_rate_hz is acoustically verified against stock mksc.gba via pitch sweep.
+#   - 16,065 Hz = 32000 * 0.5970 * 2^((39-42)/12) (authentic MK64 Audio64 rate).
 #   - target_rms is the measured stock GBA RMS (out of 127) for each wave.
-#   - DK (V26, V28, V29) is intentionally omitted (MKSC uses DK64 voices, not MK64).
+#   - Slots without an exact match in 9 retail N64 ROMs (V4, V6, V9, V14, V16,
+#     V19, V21) use the user's selected best MK64 substitute for actor/clarity
+#     consistency across both N64 JP and N64 US modes.
 VOICE_MAP = [
     # Mario (identical in US & JP)
-    ( 1,  12, 16065.0, 23.9, False, 'mario_cheer'),
-    ( 3,  11, 17020.0, 21.5, False, 'mario_select'),
-    ( 4,   7, 17020.0, 28.1, False, 'mario_hit'),
+    ( 1,   6, 16065.0, 23.9, False, 'mario_cheer'),
+    ( 3,  11, 16065.0, 21.5, False, 'mario_select'),
+    ( 4,   9, 16065.0, 28.1, False, 'mario_hit'),
     # Luigi (US Charles Martinet vs JP Julien Bardakoff)
-    ( 6,  14, 16065.0, 26.1, True,  'luigi_cheer'),
+    ( 6,  15, 16065.0, 26.1, True,  'luigi_cheer'),
     ( 7,  20, 16065.0, 31.8, True,  'luigi_select'),
-    ( 9,  18, 17020.0, 17.9, True,  'luigi_hit'),
+    ( 9,  18, 16065.0, 17.9, True,  'luigi_hit'),
     # Peach (US Leslie Swan vs JP Asako Kozuki) -- bank_013 V11..V14
     (11,  60, 16065.0, 32.4, True,  'peach_cheer'),
     (12,  59, 16065.0, 25.4, True,  'peach_select'),
-    (13,  65, 16065.0, 36.0, True,  'peach_hit2'),
-    (14,  58, 16065.0, 34.0, True,  'peach_hit1'),
+    (13,  63, 16065.0, 36.0, True,  'peach_hit2'),
+    (14,  60, 16065.0, 32.4, True,  'peach_hit1'),
     # Toad (US Isaac Marshall vs JP Tomoko Maruno) -- bank_013 V16..V19
-    (16,  31, 16065.0, 26.4, True,  'toad_cheer'),
-    (17,  38, 15163.0, 24.2, True,  'toad_select'),
-    (18,  34, 16065.0, 30.2, True,  'toad_hit2'),
+    (16,  33, 16065.0, 26.4, True,  'toad_cheer'),
+    (17,  38, 16065.0, 24.2, True,  'toad_select'),
+    (18,  36, 16065.0, 30.2, True,  'toad_hit2'),
     (19,  35, 16065.0, 18.0, True,  'toad_hit1'),
     # Wario (US Charles Martinet vs JP Thomas Spindler) -- bank_013 V21..V24
-    (21,  50, 15163.0, 27.7, True,  'wario_cheer'),
-    (22,  51, 16065.0, 16.9, True,  'wario_select'),
-    (24,  54, 15163.0, 34.9, True,  'wario_hit'),
-    # Yoshi (identical in US & JP) -- bank_013 V30
-    (30,  25, 16065.0, 29.5, False, 'yoshi_voice'),
+    (21,  51, 16065.0, 27.7, True,  'wario_cheer'),
+    (22,  56, 16065.0, 16.9, True,  'wario_select'),
+    (24,  54, 16065.0, 34.9, True,  'wario_hit'),
+    # Donkey Kong (identical in US & JP) -- bank_013 V30
+    (30,  25, 16065.0, 29.5, False, 'dk_voice'),
     # Bowser (identical in US & JP) -- bank_013 V35
     (35,  27, 16065.0, 25.8, False, 'bowser_voice'),
+    # Announcer "Congratulations!" (JP announcer vs US Charles Martinet) -- bank_013 V63
+    (63, 115, 16065.0, 24.7, True,  'congratulations'),
 ]
 
-# Verified MK64 Bank 0 SFX upgrades for low-rate bank_044 (bank_idx=1) and
-# bank_045 (bank_idx=2) entries (all corr >= 0.73, loop-matched, RMS-matched):
-# (bank_idx, gba_inst, mk64_inst, src_rate_hz, target_rms, want_loop, label)
-SFX_MAP = [
-    # bank_044 SFX stems
-    (1, 30, 89, 20240.0, 24.7, True,  'b44_v30_loop'),
-    (1, 62, 95, 30204.0, 17.8, False, 'b44_v62_hit'),
-    (1, 82, 72, 15163.0, 27.4, False, 'b44_v82_pop'),
-    (1, 84, 95, 38055.0, 16.4, False, 'b44_v84_spark'),
-    (1, 85, 72, 21444.0, 20.0, False, 'b44_v85_bounce'),
-    (1, 89, 95, 22627.0, 28.6, False, 'b44_v89_crash'),
-    # bank_045 SFX stems (all stock 7.8-8.0 kHz)
-    (2, 12, 73, 45255.0, 32.6, True,  'b45_v12_loop'),
-    (2, 14, 72, 27018.0, 21.4, False, 'b45_v14_pop'),
-    (2, 15, 71, 13509.0, 37.8, False, 'b45_v15_boom'),
+# Yoshi's Story SF1 (22,050 Hz base rate, identical in US & JP) -- bank_013 V26/V28/V29
+# (gba_inst, ys_sf1_inst, src_rate_hz, target_rms, label)
+YOSHI_VOICE_MAP = [
+    (26,  57, 22050.0, 34.6, 'yoshi_cheer'),
+    (28,  16, 22050.0, 25.9, 'yoshi_select'),
+    (29,  48, 22050.0, 30.0, 'yoshi_hit'),
 ]
+
+# Confirmed by 676-stem 2D Log-STFT audit: 0 low-rate MKSC SFX match MK64/SM64/YS.
+SFX_MAP = []
 
 DECODER_C = r'''
 #include <stdio.h>
@@ -159,26 +155,49 @@ int main(int argc, char** argv) {
     uint8_t* rom = malloc(sz);
     size_t _r = fread(rom, 1, sz, f); (void)_r; fclose(f);
 
-    uint32_t ctl_off = (uint32_t)strtoul(argv[2], NULL, 0);
-    uint32_t tbl_off = (uint32_t)strtoul(argv[3], NULL, 0);
     uint32_t inst = (uint32_t)strtoul(argv[4], NULL, 0);
     double src_rate = atof(argv[5]);
     double dst_rate = atof(argv[6]);
     double target_rms = atof(argv[7]);
     int want_loop = atoi(argv[8]);
 
-    uint32_t co = rd32be(rom + ctl_off + 4), to = rd32be(rom + tbl_off + 4), tl = rd32be(rom + tbl_off + 8);
-    const uint8_t* bank = rom + ctl_off + co;
-    const uint8_t* base = bank + 16;
-    const uint8_t* tbl_base = rom + tbl_off + to;
-    uint32_t ioff = rd32be(base + 4 + inst * 4);
-    uint32_t s1 = rd32be(base + ioff + 16);
-    uint32_t addr = rd32be(base + s1 + 4), loop_off = rd32be(base + s1 + 8), book_off = rd32be(base + s1 + 12);
-    uint32_t lstart = rd32be(base + loop_off + 0);
-    uint32_t nsamp = rd32be(base + loop_off + 4);
-    uint32_t lcount = rd32be(base + loop_off + 8);
+    const uint8_t *tbl_base, *book_ptr;
+    uint32_t addr, tl, lstart = 0, nsamp = 0, lcount = 0;
 
-    int16_t* pcm = decode_vadpcm(tbl_base + addr, tl - addr, base + book_off, (int)nsamp);
+    if (strcmp(argv[2], "ys") == 0) {
+        /* Yoshi's Story USA Audio64 v2: SF1 (65 Yoshi voices) in Audiobank @ 0x0B58B0, Audiotable @ 0x0E1AD0 */
+        uint32_t sf1_off = rd32be(rom + 0x0B4F60 + 32);
+        uint32_t sb0_off = rd32be(rom + 0x0B5880 + 16);
+        uint32_t sb0_len = rd32be(rom + 0x0B5880 + 20);
+        const uint8_t* sf = rom + 0x0B58B0 + sf1_off;
+        tbl_base = rom + 0x0E1AD0 + sb0_off;
+        tl = sb0_len;
+        uint32_t ioff = rd32be(sf + 4 + inst * 4);
+        uint32_t s1 = rd32be(sf + ioff + 16);
+        uint32_t w0 = rd32be(sf + s1);
+        uint32_t raw_sz = w0 & 0xFFFFFFu;
+        addr = rd32be(sf + s1 + 4);
+        book_ptr = sf + rd32be(sf + s1 + 12);
+        nsamp = (raw_sz / 9u) * 16u;
+    } else {
+        uint32_t ctl_off = (uint32_t)strtoul(argv[2], NULL, 0);
+        uint32_t tbl_off = (uint32_t)strtoul(argv[3], NULL, 0);
+        uint32_t co = rd32be(rom + ctl_off + 4), to = rd32be(rom + tbl_off + 4);
+        tl = rd32be(rom + tbl_off + 8);
+        const uint8_t* bank = rom + ctl_off + co;
+        const uint8_t* base = bank + 16;
+        tbl_base = rom + tbl_off + to;
+        uint32_t ioff = rd32be(base + 4 + inst * 4);
+        uint32_t s1 = rd32be(base + ioff + 16);
+        addr = rd32be(base + s1 + 4);
+        uint32_t loop_off = rd32be(base + s1 + 8), book_off = rd32be(base + s1 + 12);
+        lstart = rd32be(base + loop_off + 0);
+        nsamp = rd32be(base + loop_off + 4);
+        lcount = rd32be(base + loop_off + 8);
+        book_ptr = base + book_off;
+    }
+
+    int16_t* pcm = decode_vadpcm(tbl_base + addr, tl - addr, book_ptr, (int)nsamp);
     if (!pcm) return 4;
 
     int peak = 1;
@@ -264,8 +283,10 @@ def read_rom_or_zip(path: Path, tmpdir: Path, name: str) -> Path:
     return path
 
 
-def emit_cloned_bank(src_path: Path, sym_name: str, replacements: dict) -> list:
-    """Clone a sound/bank/bank_XXX.s file, replacing .word wave_XXX on matched indices."""
+def emit_cloned_bank(src_path: Path, sym_name: str, replacements: dict, full_length: bool = False) -> list:
+    """Clone a sound/bank/bank_XXX.s file, replacing .word wave_XXX on matched indices.
+    When full_length=True, also set ADSR release=255 so SoundMainRAM holds full volume
+    until the one-shot N64 voice finishes naturally."""
     lines = src_path.read_text().splitlines()
     out = [
         '.balign 4',
@@ -274,11 +295,13 @@ def emit_cloned_bank(src_path: Path, sym_name: str, replacements: dict) -> list:
     ]
     cur_voice = -1
     in_body = False
+    replaced_word = False
     for line in lines:
         s = line.strip()
         if s.startswith('@**************** Voice '):
             in_body = True
             cur_voice = int(s.split()[2])
+            replaced_word = False
             out.append(line)
             continue
         if not in_body:
@@ -287,6 +310,15 @@ def emit_cloned_bank(src_path: Path, sym_name: str, replacements: dict) -> list:
             continue
         if cur_voice in replacements and s.startswith('.word'):
             out.append(f'\t.word\tring_n64VoiceSamples + {replacements[cur_voice]}')
+            replaced_word = True
+        elif full_length and replaced_word and s.startswith('.byte') and ',' in s:
+            parts = [p.strip() for p in s[5:].split(',')]
+            if len(parts) == 4:
+                parts[3] = '255'
+                out.append(f'\t.byte\t{", ".join(parts)}')
+            else:
+                out.append(line)
+            replaced_word = False
         else:
             out.append(line)
     out.append('')
@@ -309,9 +341,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--mk64-usa', type=Path, required=True)
     ap.add_argument('--mk64-jpn', type=Path, required=True)
+    ap.add_argument('--yoshis-story', type=Path, default=None,
+                    help="Optional Yoshi's Story (USA) ROM (.z64 or .zip) for Yoshi voices V26/V28/V29")
     ap.add_argument('--bank0', type=Path, default=Path('sound/bank/bank_013.s'))
-    ap.add_argument('--bank1', type=Path, default=Path('sound/bank/bank_044.s'))
-    ap.add_argument('--bank2', type=Path, default=Path('sound/bank/bank_045.s'))
     ap.add_argument('--out-bin', type=Path, required=True)
     ap.add_argument('--out-asm', type=Path, required=True)
     ap.add_argument('--export-wavs', type=Path, default=None,
@@ -327,10 +359,11 @@ def main():
 
         usa_rom = read_rom_or_zip(args.mk64_usa, td_path, 'mk64_usa.z64')
         jpn_rom = read_rom_or_zip(args.mk64_jpn, td_path, 'mk64_jpn.z64')
+        ys_rom = read_rom_or_zip(args.yoshis_story, td_path, 'ys_usa.z64') if args.yoshis_story else None
 
         blob = bytearray()
         voice_offsets = {}
-        sfx_offsets = {1: {}, 2: {}}
+        wave_cache = {}
         max_rms_err_db = 0.0
 
         def append_wave(pcm8: bytes, looped: int, loop_start: int) -> int:
@@ -346,13 +379,13 @@ def main():
             blob.append(guard)  # 1-byte guard for MP2000 interpolation
             return off
 
-        def decode_clip(rom_path: Path, ctl: str, tbl: str, mk64_inst: int,
+        def decode_clip(rom_path: Path, ctl: str, tbl: str, src_inst: int,
                         src_rate: float, target_rms: float, want_loop: bool, tag: str) -> tuple[bytes, int, int]:
             nonlocal max_rms_err_db
             out_pcm = td_path / f'{tag}.pcm'
             res = subprocess.run([
                 str(dec_bin), str(rom_path), ctl, tbl,
-                str(mk64_inst), f'{src_rate:.2f}', str(TARGET_RATE),
+                str(src_inst), f'{src_rate:.2f}', str(TARGET_RATE),
                 f'{target_rms:.2f}', '1' if want_loop else '0', str(out_pcm),
             ], check=True, capture_output=True, text=True)
             looped, loop_start, _n = [int(x) for x in res.stdout.strip().split()]
@@ -370,26 +403,36 @@ def main():
             return pcm8, looped, loop_start
 
         for gba_inst, mk64_inst, src_rate, target_rms, jp_diff, label in VOICE_MAP:
-            pcm_us, lp_us, ls_us = decode_clip(
-                usa_rom, '0x966260', '0x979aa0', mk64_inst, src_rate, target_rms, False, f'us_{label}'
-            )
-            off_us = append_wave(pcm_us, lp_us, ls_us)
+            k_us = ('mk64_us', mk64_inst, src_rate, target_rms)
+            if k_us not in wave_cache:
+                pcm_us, lp_us, ls_us = decode_clip(
+                    usa_rom, '0x966260', '0x979aa0', mk64_inst, src_rate, target_rms, False, f'us_{label}'
+                )
+                wave_cache[k_us] = append_wave(pcm_us, lp_us, ls_us)
+            off_us = wave_cache[k_us]
             voice_offsets[(gba_inst, 'US')] = off_us
 
             if jp_diff:
-                pcm_jp, lp_jp, ls_jp = decode_clip(
-                    jpn_rom, '0x965840', '0x979100', mk64_inst, src_rate, target_rms, False, f'jp_{label}'
-                )
-                off_jp = append_wave(pcm_jp, lp_jp, ls_jp)
-                voice_offsets[(gba_inst, 'JP')] = off_jp
+                k_jp = ('mk64_jp', mk64_inst, src_rate, target_rms)
+                if k_jp not in wave_cache:
+                    pcm_jp, lp_jp, ls_jp = decode_clip(
+                        jpn_rom, '0x965840', '0x979100', mk64_inst, src_rate, target_rms, False, f'jp_{label}'
+                    )
+                    wave_cache[k_jp] = append_wave(pcm_jp, lp_jp, ls_jp)
+                voice_offsets[(gba_inst, 'JP')] = wave_cache[k_jp]
             else:
                 voice_offsets[(gba_inst, 'JP')] = off_us
 
-        for bank_idx, gba_inst, mk64_inst, src_rate, target_rms, want_loop, label in SFX_MAP:
-            pcm_sfx, lp_sfx, ls_sfx = decode_clip(
-                usa_rom, '0x966260', '0x979aa0', mk64_inst, src_rate, target_rms, want_loop, f'sfx_{label}'
-            )
-            sfx_offsets[bank_idx][gba_inst] = append_wave(pcm_sfx, lp_sfx, ls_sfx)
+        n_ys = 0
+        if ys_rom is not None:
+            for gba_inst, ys_inst, src_rate, target_rms, label in YOSHI_VOICE_MAP:
+                pcm_ys, lp_ys, ls_ys = decode_clip(
+                    ys_rom, 'ys', '0', ys_inst, src_rate, target_rms, False, f'ys_{label}'
+                )
+                off_ys = append_wave(pcm_ys, lp_ys, ls_ys)
+                voice_offsets[(gba_inst, 'US')] = off_ys
+                voice_offsets[(gba_inst, 'JP')] = off_ys
+                n_ys += 1
 
         args.out_bin.parent.mkdir(parents=True, exist_ok=True)
         args.out_bin.write_bytes(bytes(blob))
@@ -407,19 +450,15 @@ def main():
 
         for var in ('US', 'JP'):
             reps = {k: voice_offsets[(k, var)] for (k, v) in voice_offsets if v == var}
-            asm_lines.extend(emit_cloned_bank(args.bank0, f'ring_n64VoiceBank0_{var}', reps))
-
-        asm_lines.extend(emit_cloned_bank(args.bank1, 'ring_n64SfxBank1', sfx_offsets[1]))
-        asm_lines.extend(emit_cloned_bank(args.bank2, 'ring_n64SfxBank2', sfx_offsets[2]))
+            asm_lines.extend(emit_cloned_bank(args.bank0, f'ring_n64VoiceBank0_{var}', reps, full_length=True))
 
         args.out_asm.parent.mkdir(parents=True, exist_ok=True)
         args.out_asm.write_text('\n'.join(asm_lines) + '\n')
-        n_us = len(VOICE_MAP)
+        n_us = len(VOICE_MAP) + n_ys
         n_jp = sum(1 for x in VOICE_MAP if x[4])
-        n_sfx = len(SFX_MAP)
         print(
             f'Generated {args.out_bin}: {len(blob)/1024:.1f} KB '
-            f'({n_us} US + {n_jp} JP voices + {n_sfx} MK64 SFX @ {TARGET_RATE} Hz, '
+            f'({n_us} US + {n_jp} JP voices [{n_ys} Yoshi Story] @ {TARGET_RATE} Hz, '
             f'max RMS delta {max_rms_err_db:.2f} dB)'
         )
 

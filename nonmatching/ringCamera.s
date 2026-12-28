@@ -203,10 +203,12 @@ ring_runWithSerialIrq:
 .global ring_runOnAudioStack
 .type ring_runOnAudioStack, %function
 ring_runOnAudioStack:
-    cmp sp, #0x03000000
-    bllo 1f
+    ldr r2, =ring_audioStack
+    sub r1, sp, r2
+    cmp r1, #2048
+    bls 1f
     mov r1, sp
-    ldr r2, =ring_audioStack + 2048
+    add r2, r2, #2048
     stmdb r2!, {r1, lr}
     mov sp, r2
     mov lr, pc

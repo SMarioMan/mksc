@@ -85,6 +85,8 @@ def main():
                    help="Optional Mario Kart 64 (USA) .z64/.zip to extract N64 US voices")
     p.add_argument("--mk64-jpn", type=Path, default=None,
                    help="Optional Mario Kart 64 (Japan) .z64/.zip to extract N64 JP voices")
+    p.add_argument("--yoshis-story", type=Path, default=None,
+                   help="Optional Yoshi's Story (USA) .z64/.zip to extract Yoshi voices V26/V28/V29")
     p.add_argument("--compact-8mb", action="store_true",
                    help="Omit N64 voice banks to keep the ROM within the 8 MiB flashcart ceiling")
     # Backwards-compatible no-op switches (Enhanced Audio and JP BC2 are always bundled)
@@ -338,13 +340,16 @@ def main():
         '        asm/ringN64Voices.o(.rodata);'
     )
     if a.mk64_usa and a.mk64_jpn and not a.compact_8mb:
-        subprocess.run([
+        gen_cmd = [
             'python3', 'tools/ring/generate_n64_voices.py',
             '--mk64-usa', str(a.mk64_usa),
             '--mk64-jpn', str(a.mk64_jpn),
             '--out-bin', str(out / 'n64-voices.bin'),
             '--out-asm', str(out / 'n64-voices.s'),
-        ], cwd=root, check=True)
+        ]
+        if a.yoshis_story:
+            gen_cmd.extend(['--yoshis-story', str(a.yoshis_story)])
+        subprocess.run(gen_cmd, cwd=root, check=True)
     n64_voices = (not a.compact_8mb) and (out / 'n64-voices.s').exists() and (out / 'n64-voices.bin').exists()
     rom_limit_hex = '0x08800000'
     rom_limit_mb = 8
@@ -409,7 +414,7 @@ def main():
     nv_flag = '1' if n64_voices else '0'
     nv_stamp = out / 'ring-n64-voices.txt'
     if not nv_stamp.exists() or nv_stamp.read_text().strip() != nv_flag:
-        for rel in ('src/ringSettings.o', 'src/ringOptions.o', 'asm/ringN64Voices.o'):
+        for rel in ('src/ringSettings.o', 'src/ringOptions.o', 'asm/ringN64Voices.o', 'asm/m4a_1.o'):
             (out / rel).unlink(missing_ok=True)
         nv_stamp.write_text(nv_flag)
 

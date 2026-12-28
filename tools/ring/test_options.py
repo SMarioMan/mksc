@@ -13,25 +13,30 @@ from PIL import Image
 
 A, B, SELECT, START, RIGHT, LEFT, UP, DOWN, R, L = (1 << i for i in range(10))
 
-# Row indices in src/ringOptions.c (HOST rows 0..4, LOCAL rows 5..17)
-ROW_BC2 = 0
-ROW_BATTLE_CPU = 1
-ROW_SHARED_AUDIO = 2
-ROW_LINK_SCORING = 3
-ROW_AUTO_DRIVE = 4
-ROW_AUDIO = 5
-ROW_STEREO = 6
-ROW_SUNSET = 7
-ROW_COLOR = 8
-ROW_BALLOONS = 9
-ROW_PLAYER_MARKERS = 10
-ROW_MINIMAP_MARKERS = 11
-ROW_RING_BOOT = 12
-ROW_UNLOCK_ALL = 13
-ROW_TT_DELTAS = 14
-ROW_TT_QUICK_RESET = 15
-ROW_CON9_AUDIO = 16
-ROW_SPRITE_LOD = 17
+# Row indices in src/ringOptions.c (grouped: Host -> Audio -> HUD -> TT -> System)
+def opt_rows(has_n64_voices: bool):
+    v = 1 if has_n64_voices else 0
+    return {
+        'BC2': 0,
+        'BATTLE_CPU': 1,
+        'LINK_SCORING': 2,
+        'SHARED_AUDIO': 3,
+        'AUTO_DRIVE': 4,
+        'AUDIO': 5,
+        'STEREO': 6,
+        'CON9_AUDIO': 7 + v,
+        'BALLOONS': 8 + v,
+        'PLAYER_MARKERS': 9 + v,
+        'MINIMAP_MARKERS': 10 + v,
+        'COLOR': 11 + v,
+        'SPRITE_LOD': 12 + v,
+        'SUNSET': 13 + v,
+        'TT_DELTAS': 14 + v,
+        'TT_QUICK_RESET': 15 + v,
+        'RUMBLE': 16 + v,
+        'RING_BOOT': 17 + v,
+        'UNLOCK_ALL': 18 + v,
+    }
 
 OPT_UNLOCK_ALL = 1 << 0
 OPT_SHARED_AUDIO = 1 << 1
@@ -196,7 +201,7 @@ def main():
         press(ev_cont, 0, 785, SELECT)  # FAST tempo (320)
         press(ev_cont, 0, 805, A)       # Play SHY GUY BEACH at FAST tempo
         press(ev_cont, 0, 835, L)       # Back to Options tab
-        for i in range(ROW_AUDIO):
+        for i in range(opt_rows('ring_n64VoiceBank0_US' in syms)['AUDIO']):
             press(ev_cont, 0, 855 + i * 14, DOWN)
         press(ev_cont, 0, 920, RIGHT)   # Toggle AUDIO QUALITY -> ORIGINAL (10512 Hz)
         _, bgm1 = run_emu(a.runner, a.bios, a.rom, 1, 965, ev_cont,
@@ -254,19 +259,20 @@ def main():
         ev_save = open_options_events()
         # Start at row 0 (BC2: JP -> US)
         f = 720
+        R_MAP = opt_rows('ring_n64VoiceBank0_US' in syms)
         toggles = {
-            ROW_BC2: 1,              # JP -> US (0)
-            ROW_BATTLE_CPU: 2,       # NONE -> FILL TO 8 (2)
-            ROW_SHARED_AUDIO: 1,     # OFF -> ON (1)
-            ROW_LINK_SCORING: 1,     # MODERN -> ORIGINAL (0)
-            ROW_AUTO_DRIVE: 2,       # OFF -> ALL -> P2-P8 (2)
-            ROW_COLOR: 2,            # AUTO -> GBA -> DS (2)
-            ROW_BALLOONS: 1,         # COLORED -> ORIGINAL (0)
-            ROW_PLAYER_MARKERS: 1,   # ON -> OFF (0)
-            ROW_MINIMAP_MARKERS: 1,  # COLORED -> ORIGINAL (0)
-            ROW_RING_BOOT: 1,        # OFF -> ON (1)
-            ROW_UNLOCK_ALL: 1,       # OFF -> ON (1)
-            ROW_TT_QUICK_RESET: 1,   # ON -> OFF (0)
+            R_MAP['BC2']: 1,              # JP -> US (0)
+            R_MAP['BATTLE_CPU']: 2,       # NONE -> FILL TO 8 (2)
+            R_MAP['LINK_SCORING']: 1,     # MODERN -> ORIGINAL (0)
+            R_MAP['SHARED_AUDIO']: 1,     # OFF -> ON (1)
+            R_MAP['AUTO_DRIVE']: 2,       # OFF -> ALL -> P2-P8 (2)
+            R_MAP['BALLOONS']: 1,         # COLORED -> ORIGINAL (0)
+            R_MAP['PLAYER_MARKERS']: 1,   # ON -> OFF (0)
+            R_MAP['MINIMAP_MARKERS']: 1,  # COLORED -> ORIGINAL (0)
+            R_MAP['COLOR']: 2,            # AUTO -> GBA -> DS (2)
+            R_MAP['TT_QUICK_RESET']: 1,   # ON -> OFF (0)
+            R_MAP['RING_BOOT']: 1,        # OFF -> ON (1)
+            R_MAP['UNLOCK_ALL']: 1,       # OFF -> ON (1)
         }
         cur = 0
         for row in sorted(toggles):
