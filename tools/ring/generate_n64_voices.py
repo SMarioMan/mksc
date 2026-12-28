@@ -44,7 +44,7 @@ VOICE_MAP = [
     (11,  60, 16065.0, 32.4, True,  'peach_cheer'),
     (12,  59, 16065.0, 25.4, True,  'peach_select'),
     (13,  63, 16065.0, 36.0, True,  'peach_hit2'),
-    (14,  60, 16065.0, 32.4, True,  'peach_hit1'),
+    (14,  63, 16065.0, 36.0, True,  'peach_hit1'),
     # Toad (US Isaac Marshall vs JP Tomoko Maruno) -- bank_013 V16..V19
     (16,  33, 16065.0, 26.4, True,  'toad_cheer'),
     (17,  38, 16065.0, 24.2, True,  'toad_select'),
