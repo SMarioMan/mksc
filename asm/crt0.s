@@ -93,6 +93,9 @@ intr_main:
 	bne 2f
 	add r2, r2, #4
 	ands r0, r1, #0x1000
+.ifdef MKSC_RING
+	bxeq lr
+.endif
 
 2:
 	strh r0, [r3, #(REG_IF - REG_IE)]

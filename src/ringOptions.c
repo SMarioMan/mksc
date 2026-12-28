@@ -348,33 +348,38 @@ static const u16 sOptPalette[16] = {
 };
 
 enum {
+    /* Host-authoritative link options */
 #ifdef MKSC_RING_JP_BC2
     OPT_ROW_BC2 = 0,
     OPT_ROW_BATTLE_CPU,
 #else
     OPT_ROW_BATTLE_CPU = 0,
 #endif
-    OPT_ROW_SHARED_AUDIO,
     OPT_ROW_LINK_SCORING,
+    OPT_ROW_SHARED_AUDIO,
     OPT_ROW_AUTO_DRIVE,
+    /* Audio options */
     OPT_ROW_AUDIO,
     OPT_ROW_STEREO,
-    OPT_ROW_SUNSET,
-    OPT_ROW_COLOR,
-    OPT_ROW_BALLOONS,
-    OPT_ROW_PLAYER_MARKERS,
-    OPT_ROW_MINIMAP_MARKERS,
-    OPT_ROW_RING_BOOT,
-    OPT_ROW_UNLOCK_ALL,
-    OPT_ROW_TT_DELTAS,
-    OPT_ROW_TT_QUICK_RESET,
-    OPT_ROW_CON9_AUDIO,
-    OPT_ROW_SPRITE_LOD,
-    OPT_ROW_RUMBLE,
 #ifdef MKSC_RING_N64_VOICES
     OPT_ROW_VOICES,
     OPT_ROW_SFX,
 #endif
+    OPT_ROW_CON9_AUDIO,
+    /* HUD & visual options */
+    OPT_ROW_BALLOONS,
+    OPT_ROW_PLAYER_MARKERS,
+    OPT_ROW_MINIMAP_MARKERS,
+    OPT_ROW_COLOR,
+    OPT_ROW_SPRITE_LOD,
+    OPT_ROW_SUNSET,
+    /* Time Trial options */
+    OPT_ROW_TT_DELTAS,
+    OPT_ROW_TT_QUICK_RESET,
+    /* Hardware & system options */
+    OPT_ROW_RUMBLE,
+    OPT_ROW_RING_BOOT,
+    OPT_ROW_UNLOCK_ALL,
     OPT_ROW_COUNT
 };
 
@@ -386,31 +391,36 @@ typedef struct
 } OptRowMeta;
 
 static const OptRowMeta sOptMeta[OPT_ROW_COUNT] = {
+    /* Host-authoritative link options */
 #ifdef MKSC_RING_JP_BC2
     { "BATTLE COURSE 2", TRUE,  "JP OR US TRACK LAYOUT" },
 #endif
     { "BATTLE CPU FILL", TRUE,  "ADD CPUS TO EMPTY SLOTS" },
-    { "SHARED AUDIO",    TRUE,  "ONLY P1 PLAYS MUSIC IN LINK" },
     { "LINK SCORING",    TRUE,  "MODERN POINTS OR 1 PER WIN" },
+    { "SHARED AUDIO",    TRUE,  "ONLY P1 PLAYS MUSIC IN LINK" },
     { "AUTO-DRIVE",      TRUE,  "AUTOPILOT FOR ENDURANCE TEST" },
+    /* Audio options */
     { "AUDIO QUALITY",   FALSE, "ORIGINAL OR ENHANCED AUDIO" },
     { "STEREO",          FALSE, "MONO OR STEREO SOUND" },
-    { "SUNSET WILDS",    FALSE, "JP OR US COURSE ART" },
-    { "COLOR PROFILE",   FALSE, "DISPLAY COLOR CORRECTION" },
-    { "BATTLE BALLOONS", FALSE, "COLORED OR RED BALLOONS" },
-    { "PLAYER MARKERS",  FALSE, "P1-P8 TAGS OVER KARTS" },
-    { "MINIMAP MARKERS", FALSE, "COLORED OR ORIGINAL MAP DOTS" },
-    { "RING LINK BOOT",  FALSE, "BOOT DIRECTLY TO RING LINK" },
-    { "UNLOCK ALL",      FALSE, "UNLOCK ALL WITHOUT SAVING" },
-    { "TT SPLITS",       FALSE, "+/- TIME IN TIME TRIAL" },
-    { "TT QUICK RESET",  FALSE, "L+R+SEL RESTARTS TIME TRIAL" },
-    { "SPECTATOR AUDIO", FALSE, "SOUND FOR VIEWER CONSOLES" },
-    { "SPRITE DETAIL",   FALSE, "FULL-RES SPRITES IN EMULATOR" },
-    { "RUMBLE",          FALSE, "AUTO GBP CART OR OFF" },
 #ifdef MKSC_RING_N64_VOICES
     { "VOICES",          FALSE, "ORIGINAL N64 US OR N64 JP" },
     { "SFX QUALITY",     FALSE, "ORIGINAL OR ENHANCED SFX" },
 #endif
+    { "SPECTATOR AUDIO", FALSE, "SOUND FOR VIEWER CONSOLES" },
+    /* HUD & visual options */
+    { "BATTLE BALLOONS", FALSE, "COLORED OR RED BALLOONS" },
+    { "PLAYER MARKERS",  FALSE, "P1-P8 TAGS OVER KARTS" },
+    { "MINIMAP MARKERS", FALSE, "COLORED OR ORIGINAL MAP DOTS" },
+    { "COLOR PROFILE",   FALSE, "DISPLAY COLOR CORRECTION" },
+    { "SPRITE DETAIL",   FALSE, "FULL-RES SPRITES IN EMULATOR" },
+    { "SUNSET WILDS",    FALSE, "JP OR US COURSE ART" },
+    /* Time Trial options */
+    { "TT SPLITS",       FALSE, "+/- TIME IN TIME TRIAL" },
+    { "TT QUICK RESET",  FALSE, "L+R+SEL RESTARTS TIME TRIAL" },
+    /* Hardware & system options */
+    { "RUMBLE",          FALSE, "AUTO GBP CART OR OFF" },
+    { "RING LINK BOOT",  FALSE, "BOOT DIRECTLY TO RING LINK" },
+    { "UNLOCK ALL",      FALSE, "UNLOCK ALL WITHOUT SAVING" },
 };
 
 static void optCopyStr(char* dst, const char* src)
@@ -534,7 +544,7 @@ static void optValueText(int row, char* out, u8* colorOut)
             u8 vm = ringSettings_getVoiceMode();
             if (vm == RING_VOICE_N64_US) { optCopyStr(out, "N64 US"); c = 10; }
             else if (vm == RING_VOICE_N64_JP) { optCopyStr(out, "N64 JP"); c = 8; }
-            else { optCopyStr(out, "ORIG"); c = 9; }
+            else { optCopyStr(out, "ORIGINAL"); c = 9; }
         }
         break;
     case OPT_ROW_SFX:

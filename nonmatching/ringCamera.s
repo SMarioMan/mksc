@@ -164,10 +164,14 @@ ring_runWithSerialIrq:
     push {r4, r5, lr}
     mrs r4, spsr
     ldr r5, =0x04000200
+    mov r2, #0
+    strh r2, [r5, #8]           @ REG_IME = 0 before modifying REG_IE (GBA HW rule)
     ldrh r3, [r5]
     push {r3, r4}
     and r3, r3, #0x80
     strh r3, [r5]
+    mov r2, #1
+    strh r2, [r5, #8]           @ REG_IME = 1
     msr cpsr_c, #0x9F
     mov r1, sp
     ldr sp, =ring_vblankStack + 512
@@ -179,24 +183,30 @@ ring_runWithSerialIrq:
     pop {r1, lr}
     mov sp, r1
     msr cpsr_c, #0x92
+    mov r2, #0
+    strh r2, [r5, #8]           @ REG_IME = 0 before restoring REG_IE
     pop {r3, r4}
     strh r3, [r5]
+    mov r2, #1
+    strh r2, [r5, #8]           @ REG_IME = 1
     msr spsr_cxsf, r4
     pop {r4, r5, lr}
     bx lr
     .ltorg
 .size ring_runWithSerialIrq, .-ring_runWithSerialIrq
 
-/* Run ring_mixFrameAudio() on a dedicated 1 KiB EWRAM stack so audio rescue
- * from deep inside race_main never overflows SP_usr into .ring_irq IWRAM code. */
+/* Run audio mixing on a dedicated 2 KiB EWRAM stack so SoundMain_4 (372 B)
+ * never overflows SP_usr into .ring_irq IWRAM code from any caller. */
 .text
 .arm
 .align 2
 .global ring_runOnAudioStack
 .type ring_runOnAudioStack, %function
 ring_runOnAudioStack:
+    cmp sp, #0x03000000
+    bllo 1f
     mov r1, sp
-    ldr r2, =ring_audioStack + 1024
+    ldr r2, =ring_audioStack + 2048
     stmdb r2!, {r1, lr}
     mov sp, r2
     mov lr, pc
@@ -204,6 +214,8 @@ ring_runOnAudioStack:
     ldmia sp!, {r1, lr}
     mov sp, r1
     bx lr
+1:
+    bx r0
     .ltorg
 .size ring_runOnAudioStack, .-ring_runOnAudioStack
 .thumb

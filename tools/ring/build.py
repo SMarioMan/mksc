@@ -136,8 +136,6 @@ def main():
                    help="Default Sprite Detail (LOD) setting on a fresh save")
     p.add_argument("--ring-singlepak-boot", action="store_true", default=False,
                    help="Include experimental Ring Link auto-multiboot bootloader (default: off)")
-    p.add_argument("--show-diag", action="store_true", default=False,
-                   help="Show Ring Link diagnostics by default without pressing SELECT (default: off)")
 
     a = p.parse_args()
     if a.music_restoration_ips:
@@ -194,13 +192,11 @@ def main():
         f"-DMKSC_RING_DEFAULT_TT_QUICK_RESET={1 if cfg['tt_quick_reset'] == 'on' else 0}",
         f"-DMKSC_RING_DEFAULT_DIRECTOR_AUDIO={1 if cfg['spectator_audio'] == 'on' else 0}",
         f"-DMKSC_RING_DEFAULT_SPRITE_LOD={SPRITE_DETAIL_MAP[cfg['sprite_detail']]}",
-        f"-DMKSC_RING_SHOW_DIAG={1 if a.show_diag else 0}",
     ]
     defaults_str = " ".join(defaults_macros)
     defaults_stamp = out / 'ring-defaults.txt'
     if not defaults_stamp.exists() or defaults_stamp.read_text() != defaults_str:
         (out / 'src/ringSettings.o').unlink(missing_ok=True)
-        (out / 'src/ringLink.o').unlink(missing_ok=True)
         defaults_stamp.write_text(defaults_str)
 
     link = (root / 'ld_script.ld').read_text()
@@ -208,8 +204,8 @@ def main():
     # above the last native global (0x0203EC8C), outside all graphics scratch.
     link = link.replace(
         '        . = 0x3EBE8;\n        gMenuState = .; . += 4;',
-        '        . = 0x3CC00;\n'
-        '        ring_audioStack = .; . += 0x400;\n'
+        '        . = 0x3C800;\n'
+        '        ring_audioStack = .; . += 0x800;\n'
         '        . = 0x3D000;\n'
         '        src/ringProjection.O3.o(.bss);\n'
         '        src/ringProjection.O3.o(COMMON);\n'

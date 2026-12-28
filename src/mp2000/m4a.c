@@ -147,9 +147,12 @@ void m4aSoundMain(void)
 {
 #ifdef MKSC_RING
     extern void ring_updateStereoPan(void);
+    extern void ring_runOnAudioStack(void (*fn)(void));
     ring_updateStereoPan();
-#endif
+    ring_runOnAudioStack(SoundMain);
+#else
     SoundMain();
+#endif
 }
 
 void m4aSongNumStart(u16 n)

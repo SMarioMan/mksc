@@ -1921,11 +1921,7 @@ static const char* ring_stageName(u8 stage)
     }
 }
 
-#ifndef MKSC_RING_SHOW_DIAG
-#define MKSC_RING_SHOW_DIAG 0
-#endif
-
-static u8 sShowDiag = MKSC_RING_SHOW_DIAG;
+static u8 sShowDiag = 0;
 
 static void drawDiscoveryScreen(u32 packets, u32 ffWords, u32 lastTx, u32 lastRx,
                                 u16 siocnt, u8 owner, u8 id)
@@ -3439,7 +3435,7 @@ bool32 ring_main(void)
         u32 lastMbProbeFrame = gSceneState.field14;
 #endif
         u16 drawnSio = REG_SIOCNT;
-        sShowDiag = MKSC_RING_SHOW_DIAG;
+        sShowDiag = 0;
         drawDiscoveryScreen(0, 0, 0, 0, drawnSio, sRing.owner, sRing.id);
         if (!ringSettings_activeSharedAudio())
             m4aSongNumStart(SONG_LINK);
@@ -3856,7 +3852,7 @@ static bool32 connectionError_main(void)
 {
     u16 previous = ~REG_KEYINPUT & 1023;
     resetMenuDisplay();
-    sShowDiag = MKSC_RING_SHOW_DIAG;
+    sShowDiag = 0;
     redraw_lost:
     screen("LINK CONNECTION LOST");
     if (sShowDiag)
