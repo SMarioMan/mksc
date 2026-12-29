@@ -33,6 +33,12 @@ def main():
                         help='Skip restored-audio variants (audio assets are bundled in data/restored-audio)')
     parser.add_argument('--with-unlock-all', action='store_true',
                         help='Also build --unlock-all variants alongside save-union defaults')
+    parser.add_argument('--mk64-usa', type=Path, default=None,
+                        help='Optional Mario Kart 64 (USA) .z64 ROM to bundle US N64 voices')
+    parser.add_argument('--mk64-jpn', type=Path, default=None,
+                        help='Optional Mario Kart 64 (Japan) .z64 ROM to bundle JP N64 voices')
+    parser.add_argument('--yoshis-story', type=Path, default=None,
+                        help='Optional Yoshi\'s Story (USA) .z64 ROM to bundle Yoshi N64 voices')
     parser.add_argument('--patches-only', action='store_true',
                         help='Write only .bps patches, manifest.json, PATCHES.txt, and SHA256SUMS (no ROMs)')
     parser.add_argument('--output', type=Path, default=Path('/out'), help='An empty writable directory')
@@ -169,8 +175,17 @@ def main():
                     'automatic_maps': True,
                 },
             ))
+        voice_flags = []
+        if args.mk64_usa:
+            voice_flags += ['--mk64-usa', str(args.mk64_usa.resolve())]
+        if args.mk64_jpn:
+            voice_flags += ['--mk64-jpn', str(args.mk64_jpn.resolve())]
+        if args.yoshis_story:
+            voice_flags += ['--yoshis-story', str(args.yoshis_story.resolve())]
+
         for name, extra_flags, meta in presets:
-            command = ['python3', 'tools/ring/build.py', '--jobs', str(args.jobs)] + extra_flags
+            meta = {**meta, 'n64_voices': bool(voice_flags)}
+            command = ['python3', 'tools/ring/build.py', '--jobs', str(args.jobs)] + extra_flags + voice_flags
             run(name, command)
             publish(name, work / 'mksc-ring', meta)
 

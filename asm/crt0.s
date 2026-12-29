@@ -4,6 +4,12 @@
 
 	arm_func_start start_vector
 start_vector:
+.ifdef MKSC_RING
+	b start_vector_ring
+	.word 0 // 0x080000C4: GBA Cart GPIO DATA/DIR reserved space
+	.word 0 // 0x080000C8: GBA Cart GPIO CTRL reserved space
+start_vector_ring:
+.endif
 	mov r0, #0x12 // irq mode
 	msr cpsr, r0
 	ldr sp, sp_irq // irq stack

@@ -92,6 +92,10 @@ void AgbMain(void)
     ringSettings_ensureInit();
     ringSettings_applyAudioMode();
     ringSettings_applyColorProfile();
+    {
+        extern void ringRumble_init(void);
+        ringRumble_init();
+    }
     sceneState->sceneMainFunc = (ringSettings_ringBoot() && (REG_KEYINPUT & B_BUTTON))
         ? ring_main : title_main;
 #endif

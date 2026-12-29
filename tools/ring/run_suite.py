@@ -172,6 +172,15 @@ def main():
          ['python3', 'tools/ring/test_battle_ai.py', '--runner', runner, '--bios', bios, '--rom', ms_rom, '--sym', ms_sym])
     step('singlepak-all',
          ['python3', 'tools/ring/test_singlepak.py', '--runner', runner, '--bios', bios, '--rom', def_rom, '--sym', def_sym, '--mode', 'all'])
+    step('rumble',
+         ['python3', 'tools/ring/test_rumble.py', '--runner', runner, '--bios', bios, '--rom', def_rom, '--sym', def_sym])
+    if 'ring_n64VoiceSamples' in def_sym.read_text():
+        step('n64-voices',
+             ['python3', 'tools/ring/test_n64_voices.py', '--runner', runner, '--bios', bios, '--rom', def_rom, '--sym', def_sym])
+    step('ring-menus',
+         ['python3', 'tools/ring/test_ring_menus.py', '--runner', runner, '--bios', bios, '--rom', def_rom, '--sym', def_sym])
+    step('multipak-compat',
+         ['python3', 'tools/ring/test_multipak_compat.py', '--runner', runner, '--bios', bios, '--rom', def_rom, '--sym', def_sym, '--stock-rom', root / 'mksc.gba'])
 
     # 3. Sunset Wilds (both explicit JP and explicit US!), Course Menu, Start Music, Mixed Settings
     step('sunset-jp',

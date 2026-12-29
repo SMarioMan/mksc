@@ -69,7 +69,8 @@ typedef struct
     u16 texturePhase;
 } RingRumbleState;
 
-static RingRumbleState sRumble;
+RingRumbleState gRingRumble;
+#define sRumble gRingRumble
 
 static void playWave(const char* wave, u8 pri)
 {
@@ -141,16 +142,15 @@ static bool32 linkHardwareBusy(void)
     return FALSE;
 }
 
-static void gbpSendWord(u32 word)
+static void gbpQueueWord(u32 word)
 {
-    /* Wait briefly if a previous 32-bit transfer is still shifting (~128 us max). */
-    u32 guard = 512;
-    while ((REG_SIOCNT & 0x0080u) && --guard)
-        ;
+    /* Official Game Boy Player SIO protocol uses Normal 32-bit mode with
+     * EXTERNAL clock (bit 0 = 0): the GameCube/GBP is the clock master.
+     * Strictly non-blocking: arm transfer for GBP to clock on the next frame. */
     REG_RCNT = 0x0000;
-    REG_SIOCNT = 0x1001; /* Normal 32-bit, internal clock 256 kHz, IRQ off */
+    REG_SIOCNT = 0x1000; /* Normal 32-bit, external clock, IRQ off */
     REG_SIODATA32 = word;
-    REG_SIOCNT = 0x1081; /* Start transfer */
+    REG_SIOCNT = 0x1080; /* Ready/Start transfer for external clock */
 }
 
 static void gbpOutput(u8 state)
@@ -163,16 +163,37 @@ static void gbpOutput(u8 state)
         sRumble.gbpActive = 0;
         return;
     }
-    if (sRumble.gbpStep < 14)
+    /* If a previous external-clock transfer is still pending, GBP hasn't clocked it yet. */
+    if (sRumble.gbpStep > 0 && (REG_SIOCNT & 0x0080u))
+        return;
+
+    if (sRumble.gbpStep == 0)
     {
-        gbpSendWord(sGbpHandshake[sRumble.gbpStep++]);
+        gbpQueueWord(sGbpHandshake[0]);
+        sRumble.gbpStep = 1;
         return;
     }
+
+    if (sRumble.gbpStep < 14)
+    {
+        u32 rx = REG_SIODATA32;
+        /* Verify GBP responded with a valid non-idle word (not 0x00000000 / 0xFFFFFFFF).
+         * On step 1+, GBP echoes the "NINTENDO" challenge sequence (0x0000494E etc.). */
+        if (rx == 0x00000000u || rx == 0xFFFFFFFFu)
+        {
+            sRumble.gbpStep = 0;
+            sRumble.gbpActive = 0;
+            return;
+        }
+        gbpQueueWord(sGbpHandshake[sRumble.gbpStep++]);
+        return;
+    }
+
     sRumble.gbpActive = 1;
     if (state == 1) cmd = GBP_CMD_ON;
     else if (state == 2) cmd = GBP_CMD_BRAKE;
     else cmd = GBP_CMD_OFF;
-    gbpSendWord(cmd);
+    gbpQueueWord(cmd);
 }
 
 void ringRumble_init(void)
@@ -191,7 +212,7 @@ void ringRumble_stop(void)
     if (sRumble.cartInited && sRumble.cartState)
         cartSetMotor(0, TRUE);
     if (sRumble.gbpActive && !linkHardwareBusy())
-        gbpSendWord(GBP_CMD_OFF);
+        gbpQueueWord(GBP_CMD_OFF);
 }
 
 void ringRumble_testPulse(void)
@@ -268,6 +289,7 @@ void ringRumble_tickFrame(void)
     u8 mode = ringSettings_getRumbleMode();
     u8 motor = 0; /* 0=OFF, 1=ON, 2=BRAKE */
     bool32 inRace = (gSceneState.sceneMainFunc == race_main);
+    bool32 racePaused = (inRace && (gSceneState.raceState.raceOptions & 0x40u)) ? TRUE : FALSE;
     bool32 useGbp;
 
     if (mode == RING_RUMBLE_OFF)
@@ -277,12 +299,17 @@ void ringRumble_tickFrame(void)
         return;
     }
 
-    if (inRace)
+    if (inRace && !racePaused)
         pollRaceEvents();
-    else
+    else if (!inRace)
         sRumble.prevInRace = 0;
 
-    if (sRumble.wave)
+    if (racePaused)
+    {
+        /* Silence motor immediately while the pause menu is open. */
+        motor = 0;
+    }
+    else if (sRumble.wave)
     {
         char c = sRumble.wave[sRumble.wavePos];
         if (c == 0)
@@ -342,7 +369,7 @@ void ringRumble_tickFrame(void)
     {
         if (sRumble.gbpActive && !linkHardwareBusy())
         {
-            gbpSendWord(GBP_CMD_OFF);
+            gbpQueueWord(GBP_CMD_OFF);
             sRumble.gbpActive = 0;
         }
         cartSetMotor(motor == 1 ? 1 : 0, mode == RING_RUMBLE_CART);
