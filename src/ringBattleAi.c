@@ -69,10 +69,15 @@ u32 ringBattleAi_targetCount(u32 humanCount)
     return humanCount;
 }
 
+static u16 sBattleAiLastHeld[8];
+
 void ringBattleAi_clear(void)
 {
+    u32 i;
     gRingBattleCpuMask = 0;
     sBattleAiStep = 0;
+    for (i = 0; i < 8; i++)
+        sBattleAiLastHeld[i] = 0;
 }
 
 void ringBattleAi_setupNativeBattle(RaceState* state)
@@ -82,8 +87,7 @@ void ringBattleAi_setupNativeBattle(RaceState* state)
     u32 usedMask = 0;
     u32 i;
 
-    gRingBattleCpuMask = 0;
-    sBattleAiStep = 0;
+    ringBattleAi_clear();
 
     if (target <= humanCount)
         return;
@@ -581,7 +585,15 @@ void ringBattleAi_fillInputs(RaceState* state)
         u16 held = 0, trig = 0;
         if (!(gRingBattleCpuMask & (1u << i)))
             continue;
-        computeBattleAction(state, &map, i, count, sBattleAiStep, &held, &trig);
+        if (sBattleAiStep <= 4u || ((i ^ sBattleAiStep) & 3u) == 0u)
+        {
+            computeBattleAction(state, &map, i, count, sBattleAiStep, &held, &trig);
+            sBattleAiLastHeld[i] = held;
+        }
+        else
+        {
+            held = sBattleAiLastHeld[i];
+        }
         ring_sDriverInputs[i] = translateBattleInput(held, trig);
     }
 }

@@ -392,20 +392,42 @@ def verify_cup_switching_and_special_cup_race(root: Path, runner: Path, bios: Pa
         inp_race.write_text('\n'.join(f'{f},{p},{k}' for f, p, k in ev_race) + '\n')
 
         # Verify mbTrackDef[35] (0x0202B9BC) on ALL 4 consoles has Rainbow Road bgBeh=0x33, palAnim=0x20, mat=0x0E!
+        shot_dir = screens_dir if screens_dir is not None else Path(td)
         race_cmd = [
             str(runner), '--rom', str(rom), '--bios', str(bios),
             '--players', '4', '--cartless-from', '1',
             '--frames', '5650', '--input', str(inp_race),
             '--dump', '0x0202B9BC', '--dump-words', '6',
+            '--screens', str(shot_dir / 'singlepak_rainbow_race'),
         ]
-        if screens_dir is not None:
-            race_cmd += ['--screens', str(screens_dir / 'singlepak_rainbow_race')]
         res_td = subprocess.run(race_cmd, capture_output=True, text=True, check=True)
+        sky_bright_by_slot = {}
         for n in json.loads(res_td.stdout)['nodes']:
             d = n['dump']
             bg_beh, pal_anim, mat = d[2], d[3], d[4]
             assert (bg_beh, pal_anim, mat) == (0x33, 0x20, 0x0E), (
                 f'P{n["slot"]+1} mbTrackDef[35] mismatch: bgBeh={hex(bg_beh)} palAnim={hex(pal_anim)} mat={hex(mat)} (expected 0x33,0x20,0x0E)'
+            )
+            # Verify framebuffer is non-blank and cartless clients match Host P1's sky band
+            ppm = (shot_dir / f'singlepak_rainbow_race-{n["slot"]}.ppm').read_bytes()
+            nl, idx = 0, 0
+            while nl < 3:
+                if ppm[idx] == 10:
+                    nl += 1
+                idx += 1
+            pixels = ppm[idx:]
+            nz = sum(1 for b in pixels if b > 0)
+            assert nz > 15000, f'P{n["slot"]+1} Single-Pak Rainbow Road screen blank/corrupt (nonzero={nz})'
+            sky = pixels[:32 * 240 * 3]
+            sky_bright_by_slot[n['slot']] = sum(
+                1 for i in range(0, len(sky), 3) if sky[i] > 120 or sky[i + 1] > 120 or sky[i + 2] > 120
+            )
+        host_sky = sky_bright_by_slot[0]
+        for slot in range(1, 4):
+            diff = abs(sky_bright_by_slot[slot] - host_sky)
+            assert diff < 1500, (
+                f'P{slot+1} Single-Pak Rainbow Road sky diverges from Host P1 '
+                f'(client={sky_bright_by_slot[slot]}, host={host_sky}) — possible VRAM tile overlay corruption!'
             )
 
         # Verify courseBuf+0x80 (0x0203AC80, course-unique palette/tile/table offsets) on ALL 4 consoles

@@ -62,7 +62,18 @@ def main():
     p.add_argument('--start-from', default=None, help='Optional step name to resume from')
     p.add_argument('--stop-after', default=None, help='Optional step name to stop cleanly after')
     p.add_argument('--reuse-builds', action='store_true', help='Reuse existing variant builds in --results/builds')
+    p.add_argument('--mk64-usa', type=Path, default=None, help='Optional MK64 USA .z64 ROM for N64 voices')
+    p.add_argument('--mk64-jpn', type=Path, default=None, help='Optional MK64 JPN .z64 ROM for N64 voices')
+    p.add_argument('--yoshis-story', type=Path, default=None, help='Optional Yoshi\'s Story .z64 ROM for Yoshi voices')
     a = p.parse_args()
+
+    voice_flags = []
+    if a.mk64_usa:
+        voice_flags += ['--mk64-usa', str(a.mk64_usa.resolve())]
+    if a.mk64_jpn:
+        voice_flags += ['--mk64-jpn', str(a.mk64_jpn.resolve())]
+    if a.yoshis_story:
+        voice_flags += ['--yoshis-story', str(a.yoshis_story.resolve())]
 
     root = Path(__file__).resolve().parents[2]
     results = a.results.resolve()
@@ -88,7 +99,7 @@ def main():
         if a.stop_after and name == a.stop_after:
             stopped = True
 
-    # 0. Stock matching build + ROM-free Python/release checks
+    # 0. Stock matching build + ROM-free Python/release checks (includes test_patcher_web.py!)
     if started and not a.reuse_builds:
         step('stock-match', ['make', f'-j{a.jobs}'])
         assert hashlib.sha1((root / 'mksc.gba').read_bytes()).hexdigest() == STOCK_SHA1
@@ -101,7 +112,7 @@ def main():
     def get_variant(name: str, flags: list[str]):
         if a.reuse_builds and all((builds / f'{name}.{ext}').exists() for ext in ('gba', 'elf', 'sym')):
             return builds / f'{name}.gba', builds / f'{name}.elf', builds / f'{name}.sym'
-        return build_variant(root, builds, name, flags, a.jobs)
+        return build_variant(root, builds, name, flags + voice_flags, a.jobs)
 
     def_rom, def_elf, def_sym = get_variant('definitive', ['--profile', 'definitive'])
     ms_rom, ms_elf, ms_sym = get_variant('max-stress', ['--profile', 'max-stress'])
@@ -174,6 +185,8 @@ def main():
          ['python3', 'tools/ring/test_singlepak.py', '--runner', runner, '--bios', bios, '--rom', def_rom, '--sym', def_sym, '--mode', 'all'])
     step('rumble',
          ['python3', 'tools/ring/test_rumble.py', '--runner', runner, '--bios', bios, '--rom', def_rom, '--sym', def_sym])
+    step('color-profiles',
+         ['python3', 'tools/ring/test_color_profiles.py', '--runner', runner, '--bios', bios, '--rom', def_rom, '--sym', def_sym])
     if 'ring_n64VoiceSamples' in def_sym.read_text():
         step('n64-voices',
              ['python3', 'tools/ring/test_n64_voices.py', '--runner', runner, '--bios', bios, '--rom', def_rom, '--sym', def_sym])
@@ -181,6 +194,26 @@ def main():
          ['python3', 'tools/ring/test_ring_menus.py', '--runner', runner, '--bios', bios, '--rom', def_rom, '--sym', def_sym])
     step('multipak-compat',
          ['python3', 'tools/ring/test_multipak_compat.py', '--runner', runner, '--bios', bios, '--rom', def_rom, '--sym', def_sym, '--stock-rom', root / 'mksc.gba'])
+    step('ghost-exchange',
+         ['python3', 'tools/ring/test_ghost_exchange.py', '--runner', runner, '--bios', bios, '--rom', def_rom, '--stock-rom', root / 'mksc.gba', '--elf', def_elf])
+    step('director',
+         ['python3', 'tools/ring/test_director.py', '--runner', runner, '--bios', bios, '--rom', def_rom, '--sym', def_sym])
+    step('stock-audio-parity',
+         ['python3', 'tools/ring/test_stock_audio_parity.py', '--runner', runner, '--bios', bios,
+          '--stock-rom', root / 'mksc.gba', '--stock-elf', root / 'mksc.elf',
+          '--ring-rom', def_rom, '--ring-elf', def_elf, '--results', results / 'stock-audio-parity'])
+    step('rainbow-intro',
+         ['python3', 'tools/ring/test_rainbow_intro.py', '--runner', runner, '--bios', bios, '--rom', def_rom, '--sym', def_sym])
+    step('lobby',
+         ['python3', 'tools/ring/test_lobby.py', '--runner', runner, '--bios', bios, '--rom', def_rom, '--elf', def_elf, '--results', results / 'lobby'])
+    step('singleplayer',
+         ['python3', 'tools/ring/test_singleplayer.py', '--runner', runner, '--bios', bios, '--rom', def_rom, '--elf', def_elf, '--results', results / 'singleplayer'])
+    step('display-rate',
+         ['python3', 'tools/ring/test_display_rate.py', '--runner', runner, '--bios', bios, '--rom', ms_rom, '--results', results / 'display-rate'])
+    step('spawns',
+         ['python3', 'tools/ring/test_spawns.py', '--runner', runner, '--bios', bios, '--rom', def_rom, '--elf', def_elf, '--players', '2', '8', '--results', results / 'spawns'])
+    step('diag-and-spectators',
+         ['python3', 'tools/ring/test_diag_and_spectators.py', '--runner', runner, '--bios', bios, '--rom', ms_rom, '--elf', ms_elf])
 
     # 3. Sunset Wilds (both explicit JP and explicit US!), Course Menu, Start Music, Mixed Settings
     step('sunset-jp',
@@ -213,12 +246,28 @@ def main():
     step('ring-faults-max-stress',
          ['python3', 'tools/ring/test_ring_faults.py', '--runner', runner, '--bios', bios,
           '--rom', ms_rom, '--elf', ms_elf, '--results', results / 'ring-faults'])
+    step('ring-endurance-quick',
+         ['python3', 'tools/ring/test_ring_endurance.py', '--runner', runner, '--bios', bios,
+          '--rom', ms_rom, '--elf', ms_elf, '--quick'])
     step('map-display-9p-max-stress',
          ['python3', 'tools/ring/test_map_display.py', '--runner', runner, '--bios', bios,
           '--rom', ms_rom, '--elf', ms_elf, '--consoles', '9', '--modes', 'vs', 'battle',
           '--workers', '1', '--results', results / 'map-9p'])
 
     if not a.quick:
+        step('full-stress-max',
+             ['python3', 'tools/ring/test_full_stress.py', '--runner', runner, '--bios', bios,
+              '--rom', ms_rom, '--elf', ms_elf])
+        step('ring-endurance-full',
+             ['python3', 'tools/ring/test_ring_endurance.py', '--runner', runner, '--bios', bios,
+              '--rom', ms_rom, '--elf', ms_elf])
+        step('gp-cup-8p',
+             ['python3', 'tools/ring/test_gp_cup.py', '--runner', runner, '--bios', bios,
+              '--rom', ms_rom, '--elf', ms_elf, '--players', '8', '--races', '4', '--autofire',
+              '--results', results / 'gp-cup-8p'])
+        step('all-tt-ghosts',
+             ['python3', 'tools/ring/test_all_tt_ghosts.py', '--runner', runner, '--bios', bios,
+              '--rom', def_rom, '--sym', def_sym])
         step('audio-12k-max-stress',
              ['python3', 'tools/ring/test_audio.py', '--runner', runner, '--bios', bios,
               '--rom', ms_rom, '--elf', ms_elf, '--audio-policy', 'normal', '--frames', '12000',

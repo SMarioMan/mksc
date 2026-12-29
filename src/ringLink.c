@@ -1592,6 +1592,12 @@ static u32 ring_activeIdentityCount(void)
         count = gSceneState.raceState.driverCount;
         if (!count) count = sio2_sMPlayerId.playerCount;
     }
+    else if (!sio2_isConnected() && gRingBattleCpuMask &&
+             gSceneState.sceneMainFunc == race_main &&
+             (gSceneState.raceState.curRaceStateUnknown & 0x800))
+    {
+        count = gSceneState.raceState.driverCount;
+    }
     else
         return 0;
     return count > 8u ? 8u : count;
@@ -1601,8 +1607,12 @@ const u16* ring_playerMarker(unsigned id)
     extern bool32 ringMirror_isDefinitiveMultiPak(void);
     if (!gRingPlayerMarkers)
         return (const u16*)1;
-    return (sRing.enabled || ringMirror_isDefinitiveMultiPak()) && id < ring_activeIdentityCount()
-        ? sKartMarkerCells[id] : 0;
+    if ((sRing.enabled || ringMirror_isDefinitiveMultiPak() ||
+         (!sio2_isConnected() && gRingBattleCpuMask)) &&
+        id < ring_activeIdentityCount())
+        return sKartMarkerCells[id];
+    /* Stock marker table only has 4 entries (P1-P4); never read past slot 3! */
+    return id >= 4u ? (const u16*)1 : 0;
 }
 static const u16 sBalloonCells[8][4] = {
     {1,0x00D7,0x41F8,0x07E8},{1,0x00D7,0x41F8,0x17E9},
@@ -1654,7 +1664,11 @@ bool32 ring_showRaceIdentity(void)
         return gRingPlayerMarkers || gRingMinimapColors || (isBattle && gRingBalloonColors);
     }
     if (ring_isMultiPakBattle())
+    {
+        if (!sio2_isConnected())
+            return gRingPlayerMarkers || gRingMinimapColors || gRingBalloonColors;
         return gRingBalloonColors != 0;
+    }
     if (!(sRing.enabled && sRing.inGame))
         return FALSE;
     return gRingPlayerMarkers || gRingMinimapColors || (sBattle && gRingBalloonColors);
@@ -1682,9 +1696,18 @@ u32 ring_identityWanted(void)
         u32 count = gSceneState.raceState.driverCount;
         if (!count) count = sio2_sMPlayerId.playerCount;
         if (count > 8u) count = 8u;
-        if (!gRingBalloonColors || !count) return 0;
+        if (!count) return 0;
         players = (1U << count) - 1;
-        return (players << 8) | (players << 16);
+        if (gRingBalloonColors)
+            wanted |= (players << 8) | (players << 16);
+        if (!sio2_isConnected())
+        {
+            if (gRingPlayerMarkers)
+                wanted |= players;
+            if (gRingMinimapColors)
+                wanted |= (players << 24);
+        }
+        return wanted;
     }
     players = (1U << ring_activeIdentityCount()) - 1;
     if (gRingPlayerMarkers)
