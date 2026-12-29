@@ -46,8 +46,8 @@ def press(events, frame, keys, dur=8):
     events.append((frame + dur, 0, 0))
 
 
-def enable_unlock_all(runner: Path, bios: Path, rom: Path, sav_path: Path):
-    """Toggle UNLOCK ALL (Options row 13) to ON and save to Flash64 so Mirror Mode is unlocked."""
+def enable_unlock_all(runner: Path, bios: Path, rom: Path, sav_path: Path, has_n64_voices: bool):
+    """Toggle UNLOCK ALL (Options row 18 or 19) to ON and save to Flash64 so Mirror Mode is unlocked."""
     ev = []
     press(ev, 420, 0x008, 6)  # Start
     press(ev, 500, 0x008, 6)  # Start
@@ -56,7 +56,8 @@ def enable_unlock_all(runner: Path, bios: Path, rom: Path, sav_path: Path):
     press(ev, 610, 0x080, 6)  # Down -> Options
     press(ev, 640, 0x001, 6)  # A -> Enter Options
     f = 730
-    for _ in range(13):       # Row 13 = UNLOCK ALL
+    unlock_row = 19 if has_n64_voices else 18
+    for _ in range(unlock_row):
         press(ev, f, 0x080, 6)
         f += 14
     press(ev, f, 0x010, 6)    # Right -> ON
@@ -82,6 +83,7 @@ def main():
     a = p.parse_args()
 
     mirror_addr = sym_addr(a.sym, 'gRingMirrorMode')
+    has_n64 = 'ring_n64VoiceSamples' in a.sym.read_text()
 
     # Common intro -> Title -> 1P/2P -> CHOOSE A GAME -> MARIO GP -> CHOOSE A CLASS
     base = []
@@ -93,7 +95,7 @@ def main():
     with tempfile.TemporaryDirectory() as td:
         td_path = Path(td)
         sav_unlock = td_path / 'unlock_all.sav'
-        enable_unlock_all(a.runner, a.bios, a.rom, sav_unlock)
+        enable_unlock_all(a.runner, a.bios, a.rom, sav_unlock, has_n64)
 
         # 1. Capture CC Select screen with 4th MIRROR medallion highlighted (Down x3)
         menu_ev = list(base)

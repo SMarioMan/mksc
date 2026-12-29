@@ -46,7 +46,8 @@ def main():
     mplay_tbl_off = syms['gMPlayTable'] - 0x08000000
     bgm_info_addr = struct.unpack_from('<I', rom_bytes, mplay_tbl_off)[0]
 
-    # P1 enables Shared Audio (row 2) + Unlock All (row 12) in Options, then P1+P2 enter Ring Link VS -> Special Cup -> Rainbow Road!
+    # P1 enables Shared Audio (row 3) + Unlock All (row 18/19) in Options, then P1+P2 enter Ring Link VS -> Special Cup -> Rainbow Road!
+    has_n64 = 'ring_n64VoiceSamples' in syms
     ev = []
     press(ev, 0, 420, START)
     press(ev, 0, 500, START)
@@ -55,13 +56,14 @@ def main():
     press(ev, 0, 610, DOWN)
     press(ev, 0, 640, A)       # OPTIONS
     f = 740
-    for _ in range(2):
-        press(ev, 0, f, DOWN)  # Row 2: SHARED AUDIO
+    for _ in range(3):
+        press(ev, 0, f, DOWN)  # Row 3: SHARED AUDIO
         f += 18
     press(ev, 0, f, RIGHT)     # Shared Audio -> ON
     f += 20
-    for _ in range(11):
-        press(ev, 0, f, DOWN)  # Row 13: UNLOCK ALL
+    unlock_delta = 16 if has_n64 else 15
+    for _ in range(unlock_delta):
+        press(ev, 0, f, DOWN)  # Row 18/19: UNLOCK ALL
         f += 16
     press(ev, 0, f, RIGHT)     # Unlock All -> ON
     press(ev, 0, f + 30, B)    # Save & exit to Title

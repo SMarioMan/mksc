@@ -125,7 +125,8 @@ def run_emu(runner: Path, bios: Path, rom: Path, frames: int, events: list,
 
 
 def enable_definitive_options(runner: Path, bios: Path, rom: Path, sav: Path,
-                              autodrive: bool = True, unlock_all: bool = True):
+                              autodrive: bool = True, unlock_all: bool = True,
+                              has_n64_voices: bool = True):
     ev = []
     press(ev, 0, 420, START, 8)
     press(ev, 0, 520, START, 8)
@@ -140,11 +141,12 @@ def enable_definitive_options(runner: Path, bios: Path, rom: Path, sav: Path,
     if autodrive:
         press(ev, 0, f + 10, RIGHT, 6)  # Row 4: AUTO-DRIVE OFF -> ALL
     f += 40
-    for _ in range(9):
+    unlock_delta = 15 if has_n64_voices else 14
+    for _ in range(unlock_delta):
         press(ev, 0, f, DOWN, 6)
         f += 18
     if unlock_all:
-        press(ev, 0, f + 10, RIGHT, 6)  # Row 13: UNLOCK ALL OFF -> ON
+        press(ev, 0, f + 10, RIGHT, 6)  # Row 18/19: UNLOCK ALL OFF -> ON
     press(ev, 0, f + 50, B, 8)          # Save & Exit Options
     run_emu(runner, bios, rom, f + 450, ev, save_file=sav)
     assert sav.exists() and sav.stat().st_size == 65536
@@ -454,8 +456,9 @@ def main():
         # PHASE 0: Record 4 real Definitive ghosts + 1 real Stock ghost
         # =====================================================================
         print('\n=== PHASE 0: Recording Real Ghosts & Checking Header Flags ===', flush=True)
+        has_n64 = 'ring_n64VoiceSamples' in syms
         def_src_sav = td_path / 'def_src.sav'
-        enable_definitive_options(a.runner, a.bios, a.rom, def_src_sav, autodrive=True, unlock_all=True)
+        enable_definitive_options(a.runner, a.bios, a.rom, def_src_sav, autodrive=True, unlock_all=True, has_n64_voices=has_n64)
 
         g_def_peach = record_ghost_definitive(
             a.runner, a.bios, a.rom, def_src_sav,
@@ -483,7 +486,7 @@ def main():
 
         # Clean base save for Definitive recipients (Auto-Drive + Unlock All, ZERO ghosts!)
         def_blank_sav = td_path / 'def_blank.sav'
-        enable_definitive_options(a.runner, a.bios, a.rom, def_blank_sav, autodrive=True, unlock_all=True)
+        enable_definitive_options(a.runner, a.bios, a.rom, def_blank_sav, autodrive=True, unlock_all=True, has_n64_voices=has_n64)
 
         # =====================================================================
         # TEST 1: Definitive (P1 Master) <-> Stock (P2 Slave)

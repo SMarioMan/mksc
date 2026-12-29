@@ -214,6 +214,8 @@ def main():
          ['python3', 'tools/ring/test_spawns.py', '--runner', runner, '--bios', bios, '--rom', def_rom, '--elf', def_elf, '--players', '2', '8', '--results', results / 'spawns'])
     step('diag-and-spectators',
          ['python3', 'tools/ring/test_diag_and_spectators.py', '--runner', runner, '--bios', bios, '--rom', ms_rom, '--elf', ms_elf])
+    step('coverage-gaps',
+         ['python3', 'tools/ring/test_coverage_gaps.py', '--runner', runner, '--bios', bios, '--rom', def_rom, '--elf', def_elf])
 
     # 3. Sunset Wilds (both explicit JP and explicit US!), Course Menu, Start Music, Mixed Settings
     step('sunset-jp',
