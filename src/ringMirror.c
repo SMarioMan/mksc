@@ -42,7 +42,7 @@ static const ClassOptionDesc sRingMirrorClassDescs[4] = {
     { sRingMirrorCell, sRingMirrorBadgeArt, sRingMirrorBadgePalette, 196, 118, 3 },
 };
 
-u8 gRingMirrorMode;
+u8 gRingMirrorMode __attribute__((aligned(4)));
 u8 gRingMirrorUnlockedRemote;
 static u8 sMultiPakDefinitiveMask;
 static u8 sMultiPakMirrorMask;

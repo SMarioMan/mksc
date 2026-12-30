@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 import sys
 sys.path.insert(0, str(Path(__file__).parent))
-from ringsyms import runner_symbol_args, color_profiles
+from ringsyms import ring_state_addr, runner_symbol_args, color_profiles
 import subprocess
 
 p = argparse.ArgumentParser(description=__doc__)
@@ -49,7 +49,7 @@ for case in ('menu', 'vs', 'battle'):
     proc = subprocess.run([str(a.runner), *runner_symbol_args(a.rom),'--ring', '--ring-quantum', '512', '--rom', str(rom), '--bios', str(a.bios),
                            '--players', '8', '--frames', str(last), '--input', str(inputs),
                            '--video-log', str(video), '--video-from', str(first),
-                           '--dump', '0x03006B40', '--barrier-before-input', '--barrier-state', '0x03006B40',
+                           '--dump', ring_state_addr(a.rom), '--barrier-before-input', '--barrier-state', ring_state_addr(a.rom),
                            '--screens', str(a.results / case)],
                           capture_output=True, text=True, timeout=300)
     (a.results / (case + '.json')).write_text(proc.stdout)

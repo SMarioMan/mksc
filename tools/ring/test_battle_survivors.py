@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import sys
 sys.path.insert(0, str(Path(__file__).parent))
-from ringsyms import runner_symbol_args
+from ringsyms import ring_state_addr, runner_symbol_args
 import subprocess
 
 p = argparse.ArgumentParser(description=__doc__)
@@ -39,7 +39,7 @@ for name, frames in [('mixed', 9000), ('survivors', 9000)]:
         command = [
             str(a.runner), *runner_symbol_args(a.rom),'--ring', '--ring-quantum', '2048', '--rom', str(a.rom), '--bios', str(a.bios),
             '--players', '8', '--frames', str(frames), '--input', str(inputs),
-            '--barrier-before-input', '--barrier-state', '0x03006B40',
+            '--barrier-before-input', '--barrier-state', ring_state_addr(a.rom),
             '--screens', str(a.results / name)
         ]
         if name == 'mixed':

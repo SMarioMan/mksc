@@ -74,15 +74,16 @@ def main():
 
     syms = load_symbols(a.sym)
     cp_addr = syms['ring_colorProfile']
+    cp_shift = (cp_addr & 3) * 8
     has_n64 = 'ring_n64VoiceSamples' in syms
 
     # 1. AUTO hardware detection: handheld GBA (--no-gbp) -> RING_COLOR_AGB (0)
     ev_boot = [(600, 0, 0)]
-    agb_cp = run_emu(a.runner, a.bios, a.rom, 600, ev_boot, cp_addr, 1, no_gbp=True)[0] & 0xFF
+    agb_cp = (run_emu(a.runner, a.bios, a.rom, 600, ev_boot, cp_addr & ~3, 1, no_gbp=True)[0] >> cp_shift) & 0xFF
     assert agb_cp == RING_COLOR_AGB, f'Expected AGB (0) with --no-gbp, got {agb_cp}'
 
     # 2. AUTO hardware detection: Game Boy Player (default mgba-link) -> RING_COLOR_GBP (2)
-    gbp_cp = run_emu(a.runner, a.bios, a.rom, 600, ev_boot, cp_addr, 1, no_gbp=False)[0] & 0xFF
+    gbp_cp = (run_emu(a.runner, a.bios, a.rom, 600, ev_boot, cp_addr & ~3, 1, no_gbp=False)[0] >> cp_shift) & 0xFF
     assert gbp_cp == RING_COLOR_GBP, f'Expected GBP (2) with GBP active, got {gbp_cp}'
     print(f'PASS AUTO hardware detection: --no-gbp -> AGB ({agb_cp}), GBP -> GBP ({gbp_cp})')
 
@@ -99,7 +100,7 @@ def main():
             press(ev, 0, f, RIGHT, dur=4)
             f += 14
         end_f = f + 30
-        got_cp = run_emu(a.runner, a.bios, a.rom, end_f, ev, cp_addr, 1, no_gbp=True)[0] & 0xFF
+        got_cp = (run_emu(a.runner, a.bios, a.rom, end_f, ev, cp_addr & ~3, 1, no_gbp=True)[0] >> cp_shift) & 0xFF
         assert got_cp == expected_profile, f'{label}: expected ring_colorProfile={expected_profile}, got {got_cp}'
         pram = run_emu(a.runner, a.bios, a.rom, end_f, ev, 0x05000000, 128, no_gbp=True)
         # Verify palette is non-empty and has valid 15-bit BGR555 entries (bit 15 clear)

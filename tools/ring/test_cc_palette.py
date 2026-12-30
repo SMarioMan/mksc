@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+from ringsyms import ring_state_addr
 """Compare every ring console's CC tab with unmodified four-pak graphics."""
 import argparse
 import hashlib
@@ -42,7 +43,7 @@ def capture(name,players,engine,ring):
     command=[str(a.runner),'--no-gbp','--rom',str(a.rom if ring else stock),'--bios',str(a.bios),'--players',str(players),
              '--frames','2400','--input',str(inputs),'--screens',str(a.results/name),
              '--dump','0x0202A400','--dump-words','9']
-    if ring:command+=['--ring','--ring-quantum','2048','--barrier-before-input','--barrier-state','0x03006B40']
+    if ring:command+=['--ring','--ring-quantum','2048','--barrier-before-input','--barrier-state',ring_state_addr(a.rom)]
     result=subprocess.run(command,capture_output=True,text=True,timeout=300)
     (a.results/(name+'.json')).write_text(result.stdout)
     (a.results/(name+'.stderr')).write_text(result.stderr)

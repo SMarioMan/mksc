@@ -273,20 +273,29 @@ def main():
         press_p(mp_ev, 1560, 0, 0x080, 8)      # Down -> MIRROR (if unlocked)
         press_p(mp_ev, 1610, 0, 0x001, 8)      # A -> confirm Class
 
-        mp_nodes = run_multipak_2p(a.rom, a.rom, sav_empty, sav_unlock, mp_ev, 1750, mirror_addr)
+        remote_addr = sym_addr(a.sym, 'gRingMirrorUnlockedRemote')
+        base_m = min(mirror_addr, remote_addr) & ~3
+        words_m = ((max(mirror_addr, remote_addr) - base_m) // 4) + 1
+        assert words_m <= 2, f'gRingMirrorMode and gRingMirrorUnlockedRemote too far apart: {hex(mirror_addr)} vs {hex(remote_addr)}'
+
+        def extract_mirror_pair(node):
+            raw = b''.join(int(w).to_bytes(4, 'little') for w in node['dump'])
+            return raw[mirror_addr - base_m], raw[remote_addr - base_m]
+
+        mp_nodes = run_multipak_2p(a.rom, a.rom, sav_empty, sav_unlock, mp_ev, 1750, base_m)
         for idx, node in enumerate(mp_nodes):
-            w = node['dump'][0]
-            assert (w & 0xFF) == 1 and ((w >> 8) & 0xFF) == 1, (
-                f'Multi-Pak Def+Def P{idx+1} expected mirrorMode=1 & unlockedRemote=1, got raw={hex(w)}')
+            m_val, r_val = extract_mirror_pair(node)
+            assert m_val == 1 and r_val == 1, (
+                f'Multi-Pak Def+Def P{idx+1} expected mirrorMode=1 & unlockedRemote=1, got ({m_val}, {r_val})')
         print('PASS Multi-Pak Mirror Union: P1 (locked) + P2 (unlocked) both enter Mirror Mode in lockstep')
 
         if a.stock_rom.exists():
             scene_addr = sym_addr(a.sym, 'gSceneState')
             spm_main_addr = sym_addr(a.sym, 'spm_main')
-            st_nodes = run_multipak_2p(a.rom, a.stock_rom, sav_unlock, sav_empty, mp_ev, 1750, mirror_addr)
-            w0 = st_nodes[0]['dump'][0]
-            assert (w0 & 0xFF) == 0 and ((w0 >> 8) & 0xFF) == 0, (
-                f'Multi-Pak Def+Stock P1 should disable Mirror Mode, got raw={hex(w0)}')
+            st_nodes = run_multipak_2p(a.rom, a.stock_rom, sav_unlock, sav_empty, mp_ev, 1750, base_m)
+            m0, r0 = extract_mirror_pair(st_nodes[0])
+            assert m0 == 0 and r0 == 0, (
+                f'Multi-Pak Def+Stock P1 should disable Mirror Mode, got ({m0}, {r0})')
             sc_nodes = run_multipak_2p(a.rom, a.stock_rom, sav_unlock, sav_empty, mp_ev, 1750, scene_addr)
             assert (sc_nodes[0]['dump'][0] & ~1) == (spm_main_addr & ~1), (
                 f'Multi-Pak Def+Stock P1 left spm_main (link error?): {hex(sc_nodes[0]["dump"][0])}')

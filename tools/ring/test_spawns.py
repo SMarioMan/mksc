@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+from ringsyms import ring_state_addr
 """Check authored eight-marker Battle grids and inward facing at 2–8 peers."""
 import argparse
 import json
@@ -55,7 +56,7 @@ for group in a.sets:
             proc = subprocess.run([str(a.runner),'--ring','--rom',str(a.rom),'--bios',str(a.bios),
                 '--ring-quantum','2048','--players',str(n),'--frames','4600','--input',str(inputs),
                 '--dump','0x03002E68','--keys-address',hex(symbols['ring_battleSpawnTerrain']),
-                '--key-slots','8','--barrier-before-input','--barrier-state','0x03006B40',
+                '--key-slots','8','--barrier-before-input','--barrier-state',ring_state_addr(a.rom),
                 '--screens',str(a.results/name)],capture_output=True,text=True,timeout=300)
             (a.results/(name+'.json')).write_text(proc.stdout)
             (a.results/(name+'.stderr')).write_text(proc.stderr)

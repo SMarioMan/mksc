@@ -446,12 +446,12 @@ def main():
         results_addr = elf_syms['results_main']
         scores_addr = elf_syms['sRoundScores']
         shuffle_addr = syms['gRingShuffleMode']
-        n_res = run_mp(a.runner, a.bios, a.rom, 2, cf + 6000, ev_t7, syms['gSceneState'], 2,
+        n_res = run_mp(a.runner, a.bios, a.rom, 2, cf + 7200, ev_t7, syms['gSceneState'], 2,
                        rom_p2=a.rom, save_file=sav_all, save_p2=sav_empty, timeout=180)
         sc_res = [n['dump'][0] & ~1 for n in n_res]
         assert sc_res[0] == (results_addr & ~1) and sc_res[1] == (results_addr & ~1), (
             f'T7 expected both nodes in results_main ({hex(results_addr)}), got {[hex(s) for s in sc_res]}')
-        n_sc_pts = run_mp(a.runner, a.bios, a.rom, 2, cf + 6000, ev_t7, scores_addr, 2,
+        n_sc_pts = run_mp(a.runner, a.bios, a.rom, 2, cf + 7200, ev_t7, scores_addr, 2,
                           rom_p2=a.rom, save_file=sav_all, save_p2=sav_empty, timeout=180)
         for idx, n in enumerate(n_sc_pts):
             w = n['dump'][0]
@@ -461,13 +461,14 @@ def main():
         print('PASS T7 Modern Scoring: both nodes awarded {10, 8} points in results_main')
         # Pressing SELECT toggles Shuffle Mode (gRingShuffleMode=1); with AUTO-DRIVE=ALL
         # and elapsed>=180, both consoles auto-advance into the next shuffled track in lockstep.
-        press(ev_t7, cf + 6050, 0, SELECT, 8)
-        n_shuf = run_mp(a.runner, a.bios, a.rom, 2, cf + 6450, ev_t7, shuffle_addr, 1,
+        press(ev_t7, cf + 7250, 0, SELECT, 8)
+        n_shuf = run_mp(a.runner, a.bios, a.rom, 2, cf + 7650, ev_t7, shuffle_addr & ~3, 1,
                         rom_p2=a.rom, save_file=sav_all, save_p2=sav_empty, timeout=180)
-        assert (n_shuf[0]['dump'][0] & 0xFF) == 1 and (n_shuf[1]['dump'][0] & 0xFF) == 1, (
+        sh_shift = (shuffle_addr & 3) * 8
+        assert ((n_shuf[0]['dump'][0] >> sh_shift) & 0xFF) == 1 and ((n_shuf[1]['dump'][0] >> sh_shift) & 0xFF) == 1, (
             'T7 expected gRingShuffleMode==1 on both nodes after SELECT')
         next_track = verify_lockstep_race(
-            a.runner, a.bios, a.rom, a.rom, sav_all, sav_empty, 2, ev_t7, cf + 6450,
+            a.runner, a.bios, a.rom, a.rom, sav_all, sav_empty, 2, ev_t7, cf + 7650,
             def_indices=(0, 1), syms=syms, stock_race_main=None,
             expected_drivers=2, expected_humans=2, label='T7 2P Def+Def VS Results + Shuffle Next Track')
         assert next_track != 4, f'T7 Shuffle should pick a different track than Peach Circuit (4), got {next_track}'

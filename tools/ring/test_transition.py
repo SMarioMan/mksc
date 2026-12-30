@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+from ringsyms import ring_state_addr
 """Change from a retained late Vs. course into Battle or a fresh GP cup."""
 import argparse,json,subprocess
 from pathlib import Path
@@ -22,7 +23,7 @@ for count in a.players:
    rows.append((f,i,k))
   inputs=a.results/(name+'.csv');inputs.write_text(''.join(f'{f},{i},{k:x}\n'for f,i,k in rows))
   start=min(symbols['sCourse'],symbols['sRetro'])
-  r=subprocess.run([str(a.runner),'--ring', '--ring-quantum', '2048','--rom',str(a.rom),'--bios',str(a.bios),'--players',str(count),'--frames','14000','--input',str(inputs),'--progress-file',str(a.results/(name+'-progress.csv')),'--dump',hex(start),'--dump-words',str(abs(symbols['sCourse']-symbols['sRetro'])//4+1),'--barrier-before-input','--barrier-state','0x03006B40','--screens',str(a.results/name)],capture_output=True,text=True,timeout=900)
+  r=subprocess.run([str(a.runner),'--ring', '--ring-quantum', '2048','--rom',str(a.rom),'--bios',str(a.bios),'--players',str(count),'--frames','14000','--input',str(inputs),'--progress-file',str(a.results/(name+'-progress.csv')),'--dump',hex(start),'--dump-words',str(abs(symbols['sCourse']-symbols['sRetro'])//4+1),'--barrier-before-input','--barrier-state',ring_state_addr(a.rom),'--screens',str(a.results/name)],capture_output=True,text=True,timeout=900)
   (a.results/(name+'.json')).write_text(r.stdout);(a.results/(name+'.stderr')).write_text(r.stderr)
   assert r.returncode==0 and not r.stderr,(name,r.returncode,r.stderr)
   d=json.loads(r.stdout);assert d['collisions']==0

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+from ringsyms import ring_state_addr
 """BIOS-backed, real-keypad ring menu and gameplay regression matrix.
 
 Snapshots stop each console at the same committed-input barrier. ROM copies
@@ -72,7 +73,7 @@ for n in a.players:
                                '--bios', str(a.bios), '--players', str(n),
                                '--frames', '3750', '--input', str(inputs),
                                '--keys-address', '0x03006B00', '--key-slots', '8',
-                               '--dump', '0x03006B40', '--barrier-before-input', '--barrier-state', '0x03006B40',
+                               '--dump', ring_state_addr(a.rom), '--barrier-before-input', '--barrier-state', ring_state_addr(a.rom),
                                '--screens', str(a.results / name)]
         if a.hle:
             bios_index = command.index('--bios')

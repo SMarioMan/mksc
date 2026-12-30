@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 from PIL import Image
+from ringsyms import ring_state_addr
 
 A, B, SELECT, START, RIGHT, LEFT, UP, DOWN, R, L = (1 << i for i in range(10))
 
@@ -35,7 +36,9 @@ def main():
 
     root = Path(__file__).resolve().parents[2]
     syms = load_symbols(a.sym)
-    dir_addr = syms['gRingDirector3D'] & ~3
+    dir_addr = min(syms['gRingDirector3D'], syms['gRingDirectorTarget'], syms['gRingDirectorAuto']) & ~3
+    dir_words = ((max(syms['gRingDirector3D'], syms['gRingDirectorTarget'], syms['gRingDirectorAuto']) - dir_addr) // 4) + 1
+    s_ring_addr = ring_state_addr(a.rom)
 
     with tempfile.TemporaryDirectory() as td:
         td = Path(td)
@@ -60,9 +63,9 @@ def main():
                 '--rom', str(a.rom), '--bios', str(a.bios),
                 '--frames', str(frames), '--input', str(csv_path),
                 '--autodrive-frame', '3500',
-                '--barrier-before-input', '--barrier-state', '0x03006B40',
+                '--barrier-before-input', '--barrier-state', s_ring_addr,
                 '--watch', '0x04000000',
-                '--dump', hex(dir_addr), '--dump-words', '2',
+                '--dump', hex(dir_addr), '--dump-words', str(dir_words),
             ]
             if screen_prefix is not None:
                 cmd += ['--screens', str(screen_prefix)]

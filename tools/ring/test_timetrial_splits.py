@@ -72,19 +72,21 @@ def main():
     a = p.parse_args()
 
     syms = load_symbols(a.sym)
-    tt_base = syms['gRingTtLastDelta']
-    assert syms['gRingTtDeltaTimer'] == tt_base + 4
-    assert syms['gRingTtQuickRestartCount'] == tt_base + 8
-    assert syms['gRingTtHudRenderedCount'] == tt_base + 12
+    delta_addr = syms['gRingTtLastDelta']
+    hud_addr = syms['gRingTtHudRenderedCount']
+    tt_base = min(delta_addr, hud_addr) & ~3
+    tt_words = ((max(delta_addr, hud_addr) - tt_base) // 4) + 1
+    delta_idx = (delta_addr - tt_base) // 4
+    hud_idx = (hud_addr - tt_base) // 4
     has_n64 = 'ring_n64VoiceSamples' in syms
     tt_deltas_row = 15 if has_n64 else 14
 
     # 1. Auto-drive Peach Circuit Time Trial across Lap 1 -> Lap 2 -> Lap 3.
     #    Crossing Lap 1 and Lap 2 triggers uploadSplitHudSprite() and increments gRingTtHudRenderedCount.
     ev = enter_tt_peach_events(420)
-    _, dump_on = run_emu(a.runner, a.bios, a.rom, 5800, ev, tt_base, dump_words=4, autodrive_frame=2300)
-    last_delta = dump_on[0] if dump_on[0] < 0x80000000 else dump_on[0] - 0x100000000
-    hud_rendered = dump_on[3]
+    _, dump_on = run_emu(a.runner, a.bios, a.rom, 5800, ev, tt_base, dump_words=tt_words, autodrive_frame=2300)
+    last_delta = dump_on[delta_idx] if dump_on[delta_idx] < 0x80000000 else dump_on[delta_idx] - 0x100000000
+    hud_rendered = dump_on[hud_idx]
     assert hud_rendered >= 60, (
         f'Expected gRingTtHudRenderedCount >= 60 after crossing laps in Time Trial, got {hud_rendered}'
     )
@@ -106,9 +108,9 @@ def main():
     press(ev_off, 0, f + 35, B, 6)      # Exit & save
     t0 = f + 200
     ev_off += enter_tt_peach_events(t0)
-    _, dump_off = run_emu(a.runner, a.bios, a.rom, t0 + 4400, ev_off, tt_base, dump_words=4,
+    _, dump_off = run_emu(a.runner, a.bios, a.rom, t0 + 4400, ev_off, tt_base, dump_words=tt_words,
                           autodrive_frame=t0 + 1880)
-    hud_off = dump_off[3]
+    hud_off = dump_off[hud_idx]
     assert hud_off == 0, f'Expected gRingTtHudRenderedCount==0 with TT LAP DELTAS OFF, got {hud_off}'
     print('PASS Time Trial Lap Split HUD OFF option: 0 split sprites rendered')
 

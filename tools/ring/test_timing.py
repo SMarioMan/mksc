@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+from ringsyms import ring_state_addr
 """Measure gameplay input updates per video frame, using the real GBA BIOS.
 
 A stationary grid keeps every racer in view and avoids finish/pause scenes.
@@ -47,7 +48,7 @@ for n in a.players:
         proc = subprocess.run([str(a.runner), '--ring', '--ring-quantum', '512', '--rom', str(rom), '--bios', str(a.bios),
                                '--players', str(n), '--frames', '5100', '--input', str(inputs),
                                '--video-from', '4500', '--video-log', str(video),
-                               '--barrier-before-input', '--barrier-state', '0x03006B40'],
+                               '--barrier-before-input', '--barrier-state', ring_state_addr(a.rom)],
                               capture_output=True, text=True, timeout=300)
         (a.results / (name + '.json')).write_text(proc.stdout)
         (a.results / (name + '.stderr')).write_text(proc.stderr)

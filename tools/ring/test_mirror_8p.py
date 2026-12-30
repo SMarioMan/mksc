@@ -33,7 +33,7 @@ def press(ev, frame, keys, dur=6):
     ev.append((frame + dur, 0, 0))
 
 
-def make_options_save(runner: Path, bios: Path, rom: Path, sav_path: Path, color_right_presses: int):
+def make_options_save(runner: Path, bios: Path, rom: Path, sav_path: Path, color_right_presses: int, has_n64: bool = True):
     """Create a fresh Flash64 save with SHARED AUDIO=ON, COLOR PROFILE=DS/GBP, UNLOCK ALL=ON."""
     if sav_path.exists():
         sav_path.unlink()
@@ -47,6 +47,16 @@ def make_options_save(runner: Path, bios: Path, rom: Path, sav_path: Path, color
     f = 730
     cur_row = 0
 
+    # Wrap UP once from row 0 to last row: OPT_ROW_UNLOCK_ALL -> ON, then DOWN back to row 0.
+    press(ev, f, 0x040)  # UP -> UNLOCK ALL
+    f += 18
+    press(ev, f, 0x010)  # RIGHT -> ON
+    f += 18
+    press(ev, f, 0x080)  # DOWN -> row 0 (OPT_ROW_BC2)
+    f += 18
+
+    cur_row = 0
+
     def goto_row(r):
         nonlocal f, cur_row
         while cur_row < r:
@@ -54,16 +64,13 @@ def make_options_save(runner: Path, bios: Path, rom: Path, sav_path: Path, color
             f += 14
             cur_row += 1
 
-    goto_row(2)  # SHARED AUDIO -> ON
+    goto_row(3)  # OPT_ROW_SHARED_AUDIO -> ON
     press(ev, f, 0x010)
     f += 18
-    goto_row(8)  # COLOR PROFILE (AUTO -> GBA -> DS -> GBP)
+    goto_row(12 if has_n64 else 11)  # OPT_ROW_COLOR (AUTO -> GBA -> DS -> GBP)
     for _ in range(color_right_presses):
         press(ev, f, 0x010)
         f += 18
-    goto_row(13)  # UNLOCK ALL -> ON
-    press(ev, f, 0x010)
-    f += 18
     press(ev, f + 10, 0x002)  # B -> Exit & Save
 
     with tempfile.TemporaryDirectory() as td:
@@ -116,7 +123,7 @@ def run_case(runner: Path, bios: Path, rom: Path, syms: dict, expected_irq: byte
              color_presses: int, phase_skew: int, frames: int, out_dir: Path | None,
              check_vblank_stack: bool = False):
     sav = td / f'{name}.sav'
-    make_options_save(runner, bios, rom, sav, color_presses)
+    make_options_save(runner, bios, rom, sav, color_presses, has_n64='ring_n64VoiceSamples' in syms)
 
     events = build_mirror_events(base, course_idx)
     csv_path = td / f'{name}.csv'

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+from ringsyms import ring_state_addr
 """Drive a complete four-course Retro GP cup using real keypad inputs."""
 import argparse
 import hashlib
@@ -102,7 +103,7 @@ for count in a.players:
         str(a.runner), '--ring', '--ring-quantum', '2048', '--rom', str(rom), '--bios', str(a.bios),
         '--players', str(a.consoles or count), '--frames', '90000', '--input', str(inputs),
         '--autodrive-frame', '4500', '--barrier-before-input',
-        '--barrier-state', '0x03006B40', '--until-scene', hex(symbols['results_main'] | 1),
+        '--barrier-state', ring_state_addr(a.rom), '--until-scene', hex(symbols['results_main'] | 1),
         '--watch', hex(symbols['sGPCupComplete']),
         '--settle-frames', str(a.results_frames),
         '--dump', hex(symbols['sGPPoints']), '--record-inputs', str(a.results/(name+'-recorded.csv')), '--screens', str(a.results / name)

@@ -260,6 +260,21 @@ def main():
     step('options-rumble-singlepak-edges',
          ['python3', 'tools/ring/test_options_rumble_and_singlepak_edges.py', '--runner', runner, '--bios', bios,
           '--rom', def_rom, '--sym', def_sym, '--elf', def_elf])
+    step('ghost-erase-flash-recovery',
+         ['python3', 'tools/ring/test_ghost_erase_and_flash_recovery.py', '--runner', runner, '--bios', bios,
+          '--rom', def_rom])
+    step('mirror-gp-and-skies',
+         ['python3', 'tools/ring/test_mirror_gp_and_skies.py', '--runner', runner, '--bios', bios,
+          '--rom', def_rom, '--elf', def_elf, '--jobs', str(a.jobs)])
+    step('director-interactive',
+         ['python3', 'tools/ring/test_director_interactive.py', '--runner', runner, '--bios', bios,
+          '--rom', def_rom, '--elf', def_elf])
+    step('shared-audio-stereo-8p-rumble',
+         ['python3', 'tools/ring/test_shared_audio_stereo_and_8p_rumble.py', '--runner', runner, '--bios', bios,
+          '--rom', def_rom, '--elf', def_elf])
+    step('ring-8p-finish-fault-recovery',
+         ['python3', 'tools/ring/test_ring_8p_finish_and_fault_recovery.py', '--runner', runner, '--bios', bios,
+          '--rom', def_rom, '--elf', def_elf])
 
     # 3. Sunset Wilds (both explicit JP and explicit US!), Course Menu, Start Music, Mixed Settings
     step('sunset-jp',

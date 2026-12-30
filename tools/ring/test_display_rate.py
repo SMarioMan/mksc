@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+from ringsyms import ring_state_addr
 """Check visible road projection changes on consecutive moving BIOS frames."""
 import argparse
 import csv
@@ -16,7 +17,7 @@ command = [str(a.runner), '--ring', '--ring-quantum', '2048',
            '--rom', str(a.rom), '--bios', str(a.bios), '--players', '8',
            '--frames', '6600', '--input', str(Path(__file__).parent / 'inputs/ring-vs.csv'),
            '--autodrive-frame', '3500', '--video-from', '6000', '--video-log', str(video),
-           '--barrier-before-input', '--barrier-state', '0x03006B40']
+           '--barrier-before-input', '--barrier-state', ring_state_addr(a.rom)]
 # The stock fixture contains two participants. All eight consoles need its
 # common title/connection/confirmation inputs, with only P1 navigating courses.
 events = []

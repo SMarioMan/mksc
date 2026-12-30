@@ -284,9 +284,11 @@ def main():
                 press(ev_save, 0, f, RIGHT)
                 f += 14
         # Check live color profile before exiting Options!
+        cp_addr = syms['ring_colorProfile']
         _, cp_dump = run_emu(a.runner, a.bios, a.rom, 1, f + 15, ev_save,
-                             dump_addr=syms['ring_colorProfile'], dump_words=1)
-        assert (cp_dump[0][0] & 0xFF) == 1, f'Expected ring_colorProfile==1 (DS), got {cp_dump[0][0] & 0xFF}'
+                             dump_addr=cp_addr & ~3, dump_words=1)
+        cp_val = (cp_dump[0][0] >> ((cp_addr & 3) * 8)) & 0xFF
+        assert cp_val == 1, f'Expected ring_colorProfile==1 (DS), got {cp_val}'
         press(ev_save, 0, f + 10, B)  # Exit & save to Flash
         _, dumps1 = run_emu(a.runner, a.bios, a.rom, 1, f + 130, ev_save,
                             dump_addr=SETTINGS_ADDR, dump_words=4, save_file=sav)
@@ -324,8 +326,9 @@ def main():
             f'Hold-B bypass did not route to title_main! got {hex(b_scene)}')
         # Also verify persisted settings & untouched trophies + color profile reapplied on boot!
         _, boot_cp = run_emu(a.runner, a.bios, a.rom, 1, 420, ev_hold_b,
-                             dump_addr=syms['ring_colorProfile'], dump_words=1, save_file=sav)
-        assert (boot_cp[0][0] & 0xFF) == 1, f'Saved DS colorProfile not applied on reboot: {boot_cp[0][0] & 0xFF}'
+                             dump_addr=cp_addr & ~3, dump_words=1, save_file=sav)
+        boot_cp_val = (boot_cp[0][0] >> ((cp_addr & 3) * 8)) & 0xFF
+        assert boot_cp_val == 1, f'Saved DS colorProfile not applied on reboot: {boot_cp_val}'
         _, trophy_dump = run_emu(a.runner, a.bios, a.rom, 1, 420, ev_hold_b,
                                  dump_addr=TROPHY_ADDR, dump_words=4, save_file=sav)
         assert trophy_dump[0][0] == 0xFFFFFFFF, f'UNLOCK ALL mutated stock trophies: {hex(trophy_dump[0][0])}'

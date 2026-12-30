@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+from ringsyms import ring_state_addr
 """Require threaded rendering to preserve exact linked execution and output."""
 import argparse
 import hashlib
@@ -21,7 +22,7 @@ for name, quantum, threaded in (('baseline', 2048, False), ('threaded', 2048, Tr
                '--rom', str(a.rom), '--bios', str(a.bios), '--players', '8',
                '--frames', '6600', '--input', str(a.inputs),
                '--autodrive-frame', '3500', '--autofire',
-               '--barrier-before-input', '--barrier-state', '0x03006B40',
+               '--barrier-before-input', '--barrier-state', ring_state_addr(a.rom),
                '--screens', str(target / 'screen'), '--audio-prefix', str(target / 'audio')]
     if threaded:
         command.append('--threaded-video')

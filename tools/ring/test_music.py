@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+from ringsyms import ring_state_addr
 """Validate BGM policy, including a moving race through the leader's final lap."""
 import argparse,csv,json,subprocess,struct
 from pathlib import Path
@@ -20,7 +21,7 @@ symbols={}
 for line in subprocess.check_output(['arm-none-eabi-nm','-n',str(a.elf)],text=True).splitlines():
  f=line.split()
  if len(f)==3:symbols[f[2]]=int(f[0],16)
-assert symbols['sRing']==0x03006B40,'Protocol diagnostic ABI moved'
+assert 'sRing' in symbols, 'sRing symbol missing'
 base=[]
 for line in (Path(__file__).parent/'inputs/ring-vs.csv').read_text().splitlines():
  f,i,k=line.split(',');f=int(f)
@@ -37,7 +38,7 @@ inputs=a.results/'inputs.csv';inputs.write_text(''.join(f'{f},{i},{k:x}\n' for f
 video=a.results/'video.csv'
 command=[str(a.runner),'--ring', '--ring-quantum', '2048','--rom',str(a.rom),'--bios',str(a.bios),'--players',str(a.players),
  '--frames',str(70000 if a.policy=='shared' else 5000),'--input',str(inputs),
- '--video-from','3300','--video-log',str(video),'--barrier-before-input','--barrier-state','0x03006B40']
+ '--video-from','3300','--video-log',str(video),'--barrier-before-input','--barrier-state',ring_state_addr(a.rom)]
 if a.policy=='shared':command+=['--until-scene',hex(symbols['results_main']|1),'--autodrive-frame','4500','--autofire','--autofire-period',str(a.autofire_period),'--autofire-spread',str(a.autofire_spread)]
 if not a.analyze_only:
  proc=subprocess.run(command,capture_output=True,text=True,timeout=1200)

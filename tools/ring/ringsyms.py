@@ -52,6 +52,11 @@ def symbol(rom, name, elf=None):
     raise KeyError(name)
 
 
+def ring_state_addr(rom, elf=None):
+    """Return hex address of RingState (sRing) for --barrier-state / --dump."""
+    return hex(symbol(rom, 'sRing', elf=elf))
+
+
 def color_profiles(rom, elf=None):
     """Return {profile: rgb555 -> displayed PRAM value} for the ROM.
 

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+from ringsyms import ring_state_addr
 """Complete GP race one and advance with real inputs, checking points and CPUs."""
 import argparse,hashlib,json,struct,subprocess
 from pathlib import Path
@@ -26,7 +27,7 @@ for n in a.players:
  inputs=a.results/f'gp-{n}.csv';inputs.write_text(''.join(f'{f},{i},{k:x}\n' for f,i,k in sorted(rows)))
  for advance in (False,True):
   name=f'gp-{n}-'+('next' if advance else 'points')
-  cmd=[str(a.runner),'--ring', '--ring-quantum', '2048','--rom',str(a.rom),'--bios',str(a.bios),'--players',str(a.consoles or n),'--frames','50000','--input',str(inputs),'--autodrive-frame','3500','--autofire','--barrier-before-input','--barrier-state','0x03006B40','--dump',hex(sym['sGPPoints']),'--until-scene',hex(sym['race_main' if advance else 'results_main']|1),'--screens',str(a.results/name)]
+  cmd=[str(a.runner),'--ring', '--ring-quantum', '2048','--rom',str(a.rom),'--bios',str(a.bios),'--players',str(a.consoles or n),'--frames','50000','--input',str(inputs),'--autodrive-frame','3500','--autofire','--barrier-before-input','--barrier-state',ring_state_addr(a.rom),'--dump',hex(sym['sGPPoints']),'--until-scene',hex(sym['race_main' if advance else 'results_main']|1),'--screens',str(a.results/name)]
   if advance:cmd+=['--auto-confirm-scene',hex(sym['results_main']|1),'--watch',hex(sym['sCourse']),'--until-watch-value','1']
   r=subprocess.run(cmd,capture_output=True,text=True,timeout=600 * max(8, a.consoles or n) / 8)
   (a.results/(name+'.json')).write_text(r.stdout);(a.results/(name+'.stderr')).write_text(r.stderr)
