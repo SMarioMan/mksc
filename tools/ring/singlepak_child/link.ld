@@ -2,7 +2,7 @@ ENTRY(mb_patch_header)
 
 SECTIONS
 {
-    . = 0x020373E8;
+    . = 0x020300DC;
     .text : {
         KEEP(*(.text.header))
         *(.text*)
@@ -15,4 +15,4 @@ SECTIONS
     }
 }
 
-ASSERT(. <= 0x02037800, "singlepakChildPatch.bin exceeds 0x418-byte (1048B) budget at 0x020373E8..0x020377FF")
+ASSERT(. <= 0x020309B0, "singlepakChildPatch.bin exceeds 0x8D4-byte (2260B) budget at 0x020300DC..0x020309AF")

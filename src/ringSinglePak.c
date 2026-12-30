@@ -60,13 +60,6 @@ static const u8 sRosterChars[RING_SINGLEPAK_ROSTER_COUNT][4] = {
     { 7, 7, 7, 7 }, /* Stock: 4 Yoshis */
 };
 
-/* 8 x 512-byte mipmap 1 (32x32, 6 angles) + mipmap 2 (16x16, 6 angles) offsets
- * inside each character's 0x16000-byte bank in data/characterTiles.bin. */
-static const u32 sCharSliceOffsets[8] = {
-    0x11000u, 0x11800u, 0x12200u, 0x13400u,
-    0x13C00u, 0x14000u, 0x14200u, 0x14400u,
-};
-
 typedef struct {
     u32 baseSpeed;    /* +0:  _080EBF58[ch] */
     s16 accel[16];    /* +4:  _080EBF78[ch] */
@@ -75,7 +68,8 @@ typedef struct {
     u32 weight;       /* +80: _080EC6DC[ch] */
 } SinglePakCharStats;
 
-extern const u8* const ring_singlePakRosterSheets[3];
+extern const u8* const ring_singlePakFrameSheets[8];
+extern const u32 ring_singlePakFrameSizes[8];
 extern void m4aSongNumStart(u16 songNum);
 
 static void fillCharStats(SinglePakCharStats* dst, u32 ch)
@@ -86,19 +80,6 @@ static void fillCharStats(SinglePakCharStats* dst, u32 ch)
     CpuCopy16(_080EC078[ch], dst->surface, sizeof(dst->surface));
     CpuCopy16(_080EC0D8[ch], dst->handling, sizeof(dst->handling));
     dst->weight = _080EC6DC[ch];
-}
-
-/* Copy all 4 selected characters' 4 KiB (32x32 + 16x16) slices into dstBase. */
-static void copyCharsTo(const u8* chars, void* dstBase)
-{
-    u32 p, k;
-    for (p = 0; p < 4u; p++)
-    {
-        const u8* charBase = characterTiles_bin + (chars[p] & 7u) * 0x16000u;
-        u8* dstSlice = (u8*)dstBase + p * 0x1000u;
-        for (k = 0; k < 8u; k++)
-            CpuCopy16(charBase + sCharSliceOffsets[k], dstSlice + k * 512u, 512u);
-    }
 }
 
 /* Map ROM TrackDef.paletteAnimation (+0x0C) into mbChild's supported splash and
@@ -113,28 +94,22 @@ static u32 mapMbPalAnim(u32 romPalAnim)
     return 0x20u;     /* Mario Circuit / Choco Island / Ghost Valley / Rainbow Road */
 }
 
-/* Called on Host (P1) in State 32 (0x02004322, replacing LZ77UnCompVram) right
- * before race launch to restore P1's 16 KiB OBJ VRAM atlas at 0x06014000.
- * Reads the final deduplicated characters stored at 0x02000558 (MB_PICKER->selected). */
-static void ringSinglePak_restoreHostKartVram(void)
-{
-    copyCharsTo((const u8*)0x02000558u, (void*)0x06014000u);
-}
-
 /* Host ROM callback invoked via *(fn*)0x02037854 once all players lock in their
- * distinct characters on the in-session picker. Builds the 17,088-byte Phase 0
- * bundle at 0x02037900..0x0203BBB3 (fits in one 0x4400-byte Multi-16 bulk phase):
- *   0x02037900..0x0203B8FF (16 KiB): 4 x 4 KiB uncompressed 32x32+16x16 slices
- *   0x0203B900..0x0203B97F (128B):   4 x 32-byte authentic character palettes
- *   0x0203B980..0x0203BACF (336B):   4 x 84-byte authentic character stat blocks
- *   0x0203BAD0..0x0203BAD3 (4B):     final deduplicated selectedChars[4]
- *   0x0203BAD4..0x0203BBB3 (224B):   4 x 56-byte mbTrackDef[32..35] with active cup
- *                                    bgBehavior, paletteAnimation, and surface material */
+ * characters and P1 locks a track. Builds the Phase 0 bundle at 0x02037900:
+ *   0x02037900..0x0203797F (128B):  4 x 32-byte authentic character palettes
+ *   0x02037980..0x02037ACF (336B):  4 x 84-byte authentic character stat blocks
+ *   0x02037AD0..0x02037AD3 (4B):    final deduplicated selectedChars[4]
+ *   0x02037AD4..0x02037BB3 (224B):  4 x 56-byte mbTrackDef[32..35]
+ *   0x02037BB4..0x02037BC3 (16B):   charSizes[4] (per-frame LZ77 archive byte sizes)
+ *   0x02037BC4..0x02037BC7 (4B):    voiceInfo (reserved for voice clips)
+ *   0x02037BC8..          (<=15KB): P0 + P1 per-frame LZ77 full-res sprite archives */
 static void ringSinglePak_buildCharBundle(const u8* selectedChars, u32 playerCount)
 {
     u8* dstSel = (u8*)0x02000558u;
     const u8* courses = ringSinglePak_getCupCourses(gSinglePakCup);
-    u32* dstTrackDefs = (u32*)0x0203BAD4u;
+    u32* dstTrackDefs = (u32*)0x02037AD4u;
+    u32* dstSizes = (u32*)0x02037BB4u;
+    u8* dstFrames = (u8*)0x02037BC8u;
     u32 usedMask = 0;
     u32 p;
 
@@ -158,17 +133,18 @@ static void ringSinglePak_buildCharBundle(const u8* selectedChars, u32 playerCou
         dstSel[p] = (u8)ch;
     }
 
-    copyCharsTo(dstSel, (void*)0x02037900u);
     for (p = 0; p < 4u; p++)
     {
         u32 ch = dstSel[p];
         const void* palSrc = (ch == 7u)
             ? (const void*)(0x0202A0ECu + p * 32u)
             : (const void*)(characterPalettes_bin + ch * 256u);
-        CpuCopy16(palSrc, (u16*)0x0203B900u + p * 16u, 32u);
-        fillCharStats((SinglePakCharStats*)0x0203B980u + p, ch);
-        ((u8*)0x0203BAD0u)[p] = (u8)ch;
+        CpuCopy16(palSrc, (u16*)0x02037900u + p * 16u, 32u);
+        fillCharStats((SinglePakCharStats*)0x02037980u + p, ch);
+        ((u8*)0x02037AD0u)[p] = (u8)ch;
+        dstSizes[p] = ring_singlePakFrameSizes[ch];
     }
+    *(u32*)0x02037BC4u = 0u;
 
     /* Copy mbChild's 4 local TrackDef templates (preserving mbChild EWRAM pointers)
      * and update bgBehavior (+8), paletteAnimation (+12), and surface material (+16)
@@ -182,6 +158,30 @@ static void ringSinglePak_buildCharBundle(const u8* selectedChars, u32 playerCou
         mbDef[2] = romDef[2];
         mbDef[3] = mapMbPalAnim(romDef[3]);
         mbDef[4] = romDef[4];
+    }
+
+    /* Pack P0 + P1 per-frame full-res LZ77 sprite archives into Phase 0 tail */
+    for (p = 0; p < 2u; p++)
+    {
+        u32 ch = dstSel[p] & 7u;
+        u32 sz = ring_singlePakFrameSizes[ch];
+        CpuCopy32(ring_singlePakFrameSheets[ch], dstFrames, sz);
+        dstFrames += sz;
+    }
+}
+
+/* Host ROM callback invoked via *(fn*)0x02037858 after Phase 0 unpacks.
+ * Packs P2 + P3 per-frame LZ77 full-res sprite archives into Phase 1 (0x02037900). */
+static void ringSinglePak_buildPhase1Bundle(const u8* selectedChars)
+{
+    u8* dstFrames = (u8*)0x02037900u;
+    u32 p;
+    for (p = 2u; p < 4u; p++)
+    {
+        u32 ch = selectedChars[p] & 7u;
+        u32 sz = ring_singlePakFrameSizes[ch];
+        CpuCopy32(ring_singlePakFrameSheets[ch], dstFrames, sz);
+        dstFrames += sz;
     }
 }
 
@@ -213,6 +213,79 @@ static u32 mapTrackIdx(u32 stockTrackIdx)
     if (stockTrackIdx >= 32u && stockTrackIdx < 36u && gSinglePakCup < RING_SINGLEPAK_CUP_COUNT)
         return (u32)track_getRetroTrack((int)sCupCourses[gSinglePakCup][stockTrackIdx - 32u]);
     return stockTrackIdx;
+}
+
+typedef struct {
+    u16 type;
+    u16 stat;
+    u32 freq;
+    u32 loopStart;
+    u32 size;
+    s8  data[1];
+} SinglePakWaveData;
+
+/* bank_013 signature cheer voice slot per character:
+ * 0=Mario(V1), 1=Luigi(V6), 2=Bowser(V35), 3=Peach(V11),
+ * 4=DK(V30), 5=Wario(V21), 6=Toad(V16), 7=Yoshi(V26). */
+static const u8 sCharVoiceSlot[8] = { 1u, 6u, 35u, 11u, 30u, 21u, 16u, 26u };
+
+/* Pack 4 x 832-byte WaveData voice clips (16B header + 816B 8-bit signed PCM)
+ * into Phase 3 tail (0x0203F000..0x0203FCFF, safely past max 17,312B SNES course
+ * at 0x0203AC00..0x0203EF9F). Uses ringSettings_remapToneBank(bank_013) so the
+ * host's active Original / N64 US / N64 JP voice setting carries over cleanly! */
+static void packSinglePakVoices(void)
+{
+    extern const u8 bank_013[];
+    const u8* bank = (const u8*)ringSettings_remapToneBank(bank_013);
+    const u8* sel = (const u8*)0x02000558u;
+    u32 p;
+
+    for (p = 0; p < 4u; p++)
+    {
+        u32 ch = sel[p] & 7u;
+        u32 slot = sCharVoiceSlot[ch];
+        const SinglePakWaveData* src = *(const SinglePakWaveData* const*)(bank + slot * 12u + 4u);
+        SinglePakWaveData* dst = (SinglePakWaveData*)(0x0203F000u + p * 832u);
+        u32 srcLen = src->size;
+        u32 start = 0;
+        u32 activeLen, targetHz, i;
+
+        /* Trim leading near-silence so the 816-sample clip starts immediately with punch */
+        while (start + 816u < srcLen)
+        {
+            s32 s = src->data[start];
+            if (s < -6 || s > 6) break;
+            start++;
+        }
+        activeLen = (srcLen > start) ? (srcLen - start) : 1u;
+
+        /* Compute resampled playback rate (clamped 4000..6500 Hz) so the clip plays at
+         * authentic pitch and fits cleanly inside 816 samples (~0.15-0.20s). */
+        targetHz = (src->freq >> 10);
+        if (activeLen > 816u)
+            targetHz = (targetHz * 816u) / activeLen;
+        if (targetHz < 4000u) targetHz = 4000u;
+        if (targetHz > 6500u) targetHz = 6500u;
+
+        dst->type = 0u;
+        dst->stat = 0u;
+        dst->freq = targetHz << 10;
+        dst->loopStart = 0u;
+        dst->size = 816u;
+
+        /* Step through source samples at ratio = (srcHz / targetHz) in 16.16 fixed point */
+        {
+            u32 srcHz = src->freq >> 10;
+            u32 step = (srcHz << 16) / targetHz;
+            u32 pos = 0;
+            for (i = 0; i < 816u; i++)
+            {
+                u32 idx = start + (pos >> 16);
+                dst->data[i] = (idx < srcLen) ? src->data[idx] : 0;
+                pos += step;
+            }
+        }
+    }
 }
 
 u32 ringSinglePak_loadCourse(u32 stockTrackIdx, void* dst)
@@ -251,6 +324,7 @@ u32 ringSinglePak_loadCourse(u32 stockTrackIdx, void* dst)
         }
     }
 
+    packSinglePakVoices();
     return totalSize;
 }
 
@@ -291,14 +365,33 @@ static void drawCourseSelectText(u32 col, u32 row, const char* s)
  * Returns r6 + 0x4B4 for mbChild's State 24 tail branch. */
 static u16 sCourseSelectPrevKeys;
 
-static u8* ringSinglePak_onCourseSelectTick(u8* r6)
+static u8* ringSinglePak_onCourseSelectTick(u8* r6, u32* pState)
 {
     u16 keys = (u16)((~REG_KEYINPUT) & 0x03FFu);
     u16 trig = (u16)(keys & ~sCourseSelectPrevKeys);
     bool32 changed = FALSE;
     u32 cup = gSinglePakCup < RING_SINGLEPAK_CUP_COUNT ? gSinglePakCup : 0u;
+    u8* tx = r6 + 0x4B4;
+    u8 hostChar = *(const u8*)0x0200055Cu & 7u;
 
     sCourseSelectPrevKeys = keys;
+
+    /* Keep broadcasting P1's locked character to P2-P4 while P1 browses tracks! */
+    tx[0] = 0x5Au;
+    tx[1] = (u8)(hostChar | 0x80u);
+    tx[2] = 0u; /* hostTrackLocked = 0 until P1 confirms track */
+    tx[5] = 0u;
+    tx[0x2C] = 0u;
+
+    if (trig & B_BUTTON)
+    {
+        /* Back out to Character Select (State 28) while keeping Multi-16 alive! */
+        *(vu8*)0x02000555u = 3u; /* MB_PICKER->hostPhase = 3 (backFromTrackSelect) */
+        ((void (*)(u32))0x0201FFBDu)(49u); /* mbChild cancel SFX */
+        pState[0] = 28u;
+        pState[1] = 0u;
+        return tx;
+    }
 
     if (trig & (R_BUTTON | DPAD_RIGHT))
     {
@@ -327,8 +420,8 @@ static u8* ringSinglePak_onCourseSelectTick(u8* r6)
     }
 
     drawCourseSelectText(1u, 16u, sCupNames[cup]);
-    drawCourseSelectText(1u, 18u, "L R:CHANGE   ");
-    return r6 + 0x4B4;
+    drawCourseSelectText(1u, 18u, "L R:CUP  B:BK");
+    return tx;
 }
 
 void ringSinglePak_populateHandoff(void)
@@ -351,20 +444,20 @@ void ringSinglePak_populateHandoff(void)
         overviewPtrs[i] = (u32)(rec + overviewOff);
     }
 
-    /* Hook course/sky ROM loaders, live cup switcher, and dynamic char bundle builder */
+    /* Hook course/sky ROM loaders, live cup switcher, and Phase 0/1 dynamic bundle builders */
     *(u32*)0x02037850 = (u32)&ringSinglePak_onCourseSelectTick;
     *(u32*)0x02037854 = (u32)&ringSinglePak_buildCharBundle;
+    *(u32*)0x02037858 = (u32)&ringSinglePak_buildPhase1Bundle;
     *(u32*)0x020378A0 = (u32)&ringSinglePak_loadCourse;
     *(u32*)0x0203789C = (u32)&ringSinglePak_loadSky;
 
-    *(u32*)0x0203786C = (u32)&ringSinglePak_restoreHostKartVram;
+    *(u32*)0x0203786C = 0u;
     *(u32*)0x02037870 = 0x0202A0ECu;
 }
 
 void ringSinglePak_copyRosterToStreamBuf(void)
 {
-    u32 rosterIdx = gSinglePakRoster < RING_SINGLEPAK_ROSTER_COUNT ? gSinglePakRoster : 0;
-    CpuSet(ring_singlePakRosterSheets[rosterIdx], (void*)0x02037900, 0x1000);
+    /* Legacy pre-picker stub (all 4 characters are now streamed dynamically in Phases 0 & 1). */
 }
 
 void ringSinglePak_patchChildEwram(void)
@@ -391,36 +484,10 @@ void ringSinglePak_patchChildEwram(void)
         *(vu32*)0x02010F64 = 0x02000386u;
     *(u32*)0x02037870 = 0x0202A0ECu;
 
-    /* 3. True 4-character silhouettes in 16 KiB OBJ VRAM (0x06014000..0x06017FFF):
-     *    - Use mipmap 1 (32x32, 6 angles = 96 tiles) for close/mid karts and
-     *      mipmap 2 (16x16, 6 angles = 24 tiles) for far karts -> 120 <= 128 tiles
-     *      per character, so all 4 players get distinct authentic silhouettes!
-     *    - Patch 0x0201438E..0x0201439C so Player i (0..3) indexes
-     *      tile = 0x200 + i * 0x80 + tileOffset with palette = 8 + i.
-     *    - Patch 0x02003290..0x020032A0 so mbChild copies 4 x 32-byte palettes
-     *      (stride 32B) from *(u32*)0x02037870 into OBJ_PLTT 8..11. */
-    if (*(vu16*)0x02010EA6 == 0x2000)
-        *(vu16*)0x02010EA6 = 0x2001; /* movs r0, #1 (use 32x32 mipmap 1) */
-    if (*(vu16*)0x02014506 == 0x21C0)
-        *(vu16*)0x02014506 = 0x2100; /* mipmap 1 tile base = 0x00 within slice */
-    if (*(vu16*)0x0201450E == 0x21F0)
-        *(vu16*)0x0201450E = 0x2130; /* mipmap 2 tile base = 0x60 within slice */
-    if (*(vu16*)0x0201438E == 0x1C38 && *(vu16*)0x0201439C == 0x80E8)
-    {
-        static const u16 kartAttr2Patch[8] = {
-            0x1D3B, /* adds r3, r7, #4    ; r3 = 4 + playerId (4..7) */
-            0x01DB, /* lsls r3, r3, #7    ; r3 = 0x200 + playerId * 0x80 */
-            0x18F1, /* adds r1, r6, r3    ; r1 = tile */
-            0x1D38, /* adds r0, r7, #4    ; r0 = 4 + playerId */
-            0x3004, /* adds r0, #4        ; r0 = 8 + playerId */
-            0x0300, /* lsls r0, r0, #12   ; r0 = (8 + playerId) << 12 */
-            0x4308, /* orrs r0, r1        ; attr2 */
-            0x80E8, /* strh r0, [r5, #6]  ; out->attr2 = r0 */
-        };
-        u32 k;
-        for (k = 0; k < 8; k++)
-            ((vu16*)0x0201438E)[k] = kartAttr2Patch[k];
-    }
+    /* 3. Patch 0x02003290..0x020032A0 so mbChild copies 4 x 32-byte palettes
+     *    (stride 32B) from *(u32*)0x02037870 into OBJ_PLTT 8..11.
+     *    Keep stock 0x02010EA6 (mipmap 0 = 64x64!) and 0x02014506/0x0201450E
+     *    intact so all 4 karts render at full native 64x64 / 32x32 / 16x16! */
     if (*(vu16*)0x02003290 == 0x2507 && *(vu16*)0x0200329E == 0x2080)
     {
         *(vu16*)0x02003290 = 0x2503; /* 4 palettes (8..11) */
@@ -428,17 +495,66 @@ void ringSinglePak_patchChildEwram(void)
         *(vu16*)0x020032A0 = 0x46C0; /* nop */
     }
 
-    /* 4. Install Option B In-Session Per-Player Character Picker + Phase 0 dynamic
-     *    bundle streamer + authentic per-player character stats inside mbChild.bin:
-     *    - 0x020373E8..0x020377FF (<= 1048B): picker + Phase 0 unpacker + weight hook
+    /* 4. Install Character-First Picker + Option B Full-Res Sprite Streamer + Authentic Stats
+     *    inside mbChild.bin:
+     *    - 0x020300DC..0x020308FF (<= 2084B): reclaimed song 68 wave -> picker/streamer/voices
+     *    - 0x02030900..0x02030CAB (940B):     Bucket 5 for compressed sprite frames
      *    - 0x02010A58..0x02010B73 (<= 284B):  in-place per-player stat init */
-    if (patchSize <= 0x418u && statsSize <= 0x11Cu)
+    if (patchSize <= 0x8D4u && statsSize <= 0x11Cu)
     {
-        CpuCopy16(ring_singlePakChildPatch_bin, (void*)0x020373E8u, (patchSize + 1u) & ~1u);
+        CpuCopy16(ring_singlePakChildPatch_bin, (void*)0x020300DCu, (patchSize + 1u) & ~1u);
         CpuCopy16(ring_singlePakChildStats_bin, (void*)0x02010A58u, (statsSize + 1u) & ~1u);
-        hdr = (const u32*)0x020373E8u;
+        hdr = (const u32*)0x020300DCu;
 
-        /* Skip State 28 early course/sky load (now runs after Phase 0 unpacks) */
+        /* Option B Full-Res Kart OAM hook at 0x0201438E (replaces fixed tile/pal calc):
+         * Local player angles 0..3 resident in 0x06014000..0x06015FFF (zero CPU!),
+         * local angles 4..5 cached in 0x06016000, 3 rivals cached in 0x06016800..0x06017FFF! */
+        if (*(vu16*)0x0201438E == 0x1C38 && *(vu16*)0x0201439C == 0x80E8)
+        {
+            patchThumbBl(0x0201438Eu, hdr[5]);
+            *(vu16*)0x02014392 = 0xE004u; /* b 0x0201439E */
+        }
+
+        /* Hook track_loadSky call at 0x0200B2AA so after sky loads to BG VRAM, all consoles
+         * relocate OBJ-VRAM-staged compressed frames into freed skyBuf + courseBuf tail and
+         * decompress the local player's 4 primary 64x64 driving angles into OBJ VRAM! */
+        if (*(vu16*)0x0200B2AA == 0xF7FFu && *(vu16*)0x0200B2AC == 0xFF5Du)
+            patchThumbBl(0x0200B2AAu, hdr[6]);
+
+        /* Silence stock song 68 boot chime (0x02004742) whose wave buffer now holds our patch */
+        if (*(vu16*)0x02004742 == 0xF01Bu && *(vu16*)0x02004744 == 0xFC3Bu)
+        {
+            *(vu16*)0x02004742 = 0x46C0u;
+            *(vu16*)0x02004744 = 0x46C0u;
+        }
+
+        /* Start Host in State 28 (Character Select) simultaneously with P2-P4 instead of State 22 */
+        if (*(vu16*)0x02003552 == 0x2416u)
+            *(vu16*)0x02003552 = 0x241Cu; /* movs r4, #28 */
+
+        /* Preserve live Multi-16 SIO and REG_IE (Serial/Timer3 IRQs) when Host transitions
+         * between State 31 (Char Select) and State 22 (Track Select) / State 30 (Return),
+         * and make State 23 / State 29 fades 1-frame instant so P2-P4 never time out! */
+        if (*(vu16*)0x0200387C == 0xF01Du && *(vu16*)0x0200387E == 0xFF04u)
+        {
+            *(vu16*)0x0200387C = 0x46C0u; /* nop (skip IntrDisable(-2) in State 22) */
+            *(vu16*)0x0200387E = 0x46C0u;
+        }
+        if (*(vu16*)0x02003886 == 0xF01Du && *(vu16*)0x02003888 == 0xFEFFu)
+        {
+            *(vu16*)0x02003886 = 0x46C0u; /* nop (preserve Timer3/Serial bits in REG_IE) */
+            *(vu16*)0x02003888 = 0x46C0u;
+        }
+        if (*(vu16*)0x0200388A == 0x4A68u)
+            *(vu16*)0x0200388A = 0xE033u; /* b 0x020038F4 (skip REG_IE=1 & SioInit in State 22) */
+        if (*(vu16*)0x02003F60 == 0x8010u)
+            *(vu16*)0x02003F60 = 0x46C0u; /* nop (skip REG_IE=1 wipe in State 30) */
+        if (*(vu16*)0x020039CC == 0xDC5Au)
+            *(vu16*)0x020039CC = 0xE05Au; /* b 0x02003A84 (instant State 23 -> 24) */
+        if (*(vu16*)0x02003E82 == 0xDC4Fu)
+            *(vu16*)0x02003E82 = 0xE04Fu; /* b 0x02003F24 (instant State 29 -> 30) */
+
+        /* Skip State 28 early course/sky load (now runs after Phase 1 unpacks) */
         if (*(vu16*)0x02003E1A == 0xF000u && *(vu16*)0x02003E1C == 0xFBADu)
         {
             *(vu16*)0x02003E1A = 0x46C0u;
@@ -457,7 +573,7 @@ void ringSinglePak_patchChildEwram(void)
             *(vu16*)0x020040DA = 0xE00Au; /* b 0x020040F2 */
         }
 
-        /* State 31 substate 3 post-sync: tie-break, draw, Phase 0 bundle/unpack */
+        /* State 31 substate 3 post-sync: tie-break, draw, Phase 0/1 bundle/unpack */
         if (*(vu16*)0x02004118 == 0x4B0Eu)
         {
             *(vu16*)0x02004118 = 0x1C30u; /* adds r0, r6, #0 */
@@ -465,14 +581,17 @@ void ringSinglePak_patchChildEwram(void)
             *(vu16*)0x0200411E = 0xE093u; /* b 0x02004248 */
         }
 
-        /* 3 bulk transfer phases: 0 = CharBundle, 1 = Sky+Course0, 2 = Course1 */
+        /* 4 bulk transfer phases: 0 = Meta+P0+P1, 1 = P2+P3+Voices, 2 = Sky+Course0, 3 = Course1 */
         if (*(vu16*)0x0200416C == 0x2802u)
-            *(vu16*)0x0200416C = 0x2803u; /* cmp r0, #3 */
+            *(vu16*)0x0200416C = 0x2804u; /* cmp r0, #4 */
 
-        /* State 32 (Host only): call ringSinglePak_restoreHostKartVram via 0x0203786C
-         * (replaces bl LZ77UnCompVram at 0x02004322 with bl _call_via_r0 = 0x0202142C) */
+        /* State 32 (Host only): NOP stock Yoshi LZ77UnCompVram (0x02004322) since
+         * mb_afterSkyLoad sets up OBJ VRAM identically on Host and Clients! */
         if (*(vu16*)0x02004322 == 0xF01Du && *(vu16*)0x02004324 == 0xF86Bu)
-            patchThumbBl(0x02004322u, 0x0202142Cu);
+        {
+            *(vu16*)0x02004322 = 0x46C0u;
+            *(vu16*)0x02004324 = 0x46C0u;
+        }
 
         /* Clamp loading bar at 100% (176 px) instead of wrapping to 0 during 3 phases */
         if (*(vu16*)0x020045DC == 0x2300u)
@@ -485,6 +604,12 @@ void ringSinglePak_patchChildEwram(void)
         /* Per-player kart weight (driver+0x58) from MB_CHAR_STATS[playerIdx].weight */
         if (*(vu16*)0x02010BC2 == 0x205Bu && *(vu16*)0x02010BC4 == 0x8010u)
             patchThumbBl(0x02010BC2u, hdr[3]);
+
+        /* Per-character voice clips on local boost/cheer (0x0201B6F2) & win (0x0201B73A) */
+        if (*(vu16*)0x0201B6F2 == 0xF004u && *(vu16*)0x0201B6F4 == 0xFC63u)
+            patchThumbBl(0x0201B6F2u, hdr[7]);
+        if (*(vu16*)0x0201B73A == 0xF004u && *(vu16*)0x0201B73C == 0xFC3Fu)
+            patchThumbBl(0x0201B73Au, hdr[7]);
 
         /* Drive water/lava splash palette (0x0200B2AE) and Bowser Castle lava palette
          * animation (0x0200B304) from TrackDef.paletteAnimation ([r8, #12]: 0x21 water,

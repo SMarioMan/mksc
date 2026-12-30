@@ -115,27 +115,38 @@ def build_char_sheet(char_tiles: bytes, char_id: int) -> bytes:
     return bytes(sheet)
 
 
-# 3 presets of 4 distinct characters (characterTiles.bin / characterPalettes.bin IDs:
-# 0=Mario, 1=Luigi, 2=Bowser, 3=Toad, 4=DK, 5=Peach, 6=Wario, 7=Yoshi).
-# Each character gets a 4 KiB (128-tile) slice containing all 6 angles at 32x32
-# (SPRITE_OFFSETS[24:30] = 3072B) + all 6 angles at 16x16 (SPRITE_OFFSETS[30:32] = 1024B).
-ROSTERS = [
-    (0, 1, 5, 7),  # Roster 0: Mario, Luigi, Peach, Yoshi
-    (2, 4, 6, 3),  # Roster 1: Bowser, DK, Wario, Toad
-    (7, 7, 7, 7),  # Roster 2: 4 Yoshis
-]
+def build_per_frame_archive(char_tiles: bytes, char_id: int) -> bytes:
+    """Build a 4-byte-aligned per-frame LZ77 archive for one character:
+      u16 frameOff[19] (38B + 2B pad = 40B): offsets of 18 frames + total end
+      Frames 0..5:   Mipmap 0 (64x64, 2048B each, 6 angles)
+      Frames 6..11:  Mipmap 1 (32x32,  512B each, 6 angles)
+      Frames 12..17: Mipmap 2 (16x16,  128B each, 6 angles)
+    Each frame is a standalone GBA BIOS LZ77UnCompVram (0x10) stream, 4-byte aligned.
+    """
+    sheet = build_char_sheet(char_tiles, char_id)
+    raw_frames = [sheet[i * 2048:(i + 1) * 2048] for i in range(6)]
+    raw_frames += [sheet[0x3000 + i * 512:0x3000 + (i + 1) * 512] for i in range(6)]
+    raw_frames += [sheet[0x3C00 + i * 128:0x3C00 + (i + 1) * 128] for i in range(6)]
 
+    comp_frames = []
+    for rf in raw_frames:
+        c = lz77_compress_vram(rf)
+        assert lz77_decompress(c) == rf, f'LZ77 round-trip failed for char {char_id}'
+        assert (len(c) & 3) == 0
+        comp_frames.append(c)
 
-def build_roster_sheet(char_tiles: bytes, roster: tuple) -> bytes:
-    sheet = bytearray()
-    for char_id in roster:
-        base = char_id * CHAR_STRIDE
-        for off in SPRITE_OFFSETS[24:32]:
-            chunk = char_tiles[base + off:base + off + 512]
-            assert len(chunk) == 512
-            sheet += chunk
-    assert len(sheet) == 16384
-    return bytes(sheet)
+    header_size = 40  # 19 * u16 (38B) + 2B pad
+    offs = []
+    cur = header_size
+    for c in comp_frames:
+        offs.append(cur)
+        cur += len(c)
+    offs.append(cur)
+
+    out = bytearray(struct.pack('<19HH', *offs, 0))
+    for c in comp_frames:
+        out += c
+    return bytes(out)
 
 
 def main():
@@ -151,50 +162,33 @@ def main():
         '.ifdef MKSC_RING',
         '    .section .rodata',
         '    .align 2',
-        '    .global ring_singlePakCharSheets',
-        'ring_singlePakCharSheets:',
+        '    .global ring_singlePakFrameSheets',
+        'ring_singlePakFrameSheets:',
     ]
     for ch in range(8):
-        inc_lines.append(f'    .4byte ring_singlePakCharSheet_{ch}')
-
-    inc_lines += [
-        '    .align 2',
-        '    .global ring_singlePakRosterSheets',
-        'ring_singlePakRosterSheets:',
-    ]
-    for r_idx in range(len(ROSTERS)):
-        inc_lines.append(f'    .4byte ring_singlePakRosterSheet_{r_idx}')
+        inc_lines.append(f'    .4byte ring_singlePakFrameSheet_{ch}')
 
     sizes = []
     for ch in range(8):
-        raw = build_char_sheet(ct, ch)
-        comp = lz77_compress_vram(raw)
-        assert lz77_decompress(comp) == raw, f'LZ77 round-trip failed for char {ch}'
-        assert len(comp) <= 13056, f'Char {ch} LZ77 size {len(comp)} exceeds 13056B Single-Pak stream buffer!'
-        sizes.append(len(comp))
-        out_file = args.output / f'singlepak-char-{ch}.lz'
-        if not out_file.exists() or out_file.read_bytes() != comp:
-            out_file.write_bytes(comp)
-        inc_lines += [
-            '    .align 2',
-            f'ring_singlePakCharSheet_{ch}:',
-            f'    .incbin "build-ring/singlepak-char-{ch}.lz"',
-        ]
+        blob = build_per_frame_archive(ct, ch)
+        sizes.append(len(blob))
+        out_file = args.output / f'singlepak-frames-{ch}.bin'
+        if not out_file.exists() or out_file.read_bytes() != blob:
+            out_file.write_bytes(blob)
 
-    roster_sizes = []
-    for r_idx, roster in enumerate(ROSTERS):
-        raw = build_roster_sheet(ct, roster)
-        comp = lz77_compress_vram(raw)
-        assert lz77_decompress(comp) == raw, f'LZ77 round-trip failed for roster {r_idx}'
-        assert len(comp) <= 13056, f'Roster {r_idx} LZ77 size {len(comp)} exceeds 13056B Single-Pak stream buffer!'
-        roster_sizes.append(len(comp))
-        out_file = args.output / f'singlepak-roster-{r_idx}.lz'
-        if not out_file.exists() or out_file.read_bytes() != comp:
-            out_file.write_bytes(comp)
+    inc_lines += [
+        '    .align 2',
+        '    .global ring_singlePakFrameSizes',
+        'ring_singlePakFrameSizes:',
+    ]
+    for sz in sizes:
+        inc_lines.append(f'    .4byte {sz}')
+
+    for ch in range(8):
         inc_lines += [
             '    .align 2',
-            f'ring_singlePakRosterSheet_{r_idx}:',
-            f'    .incbin "build-ring/singlepak-roster-{r_idx}.lz"',
+            f'ring_singlePakFrameSheet_{ch}:',
+            f'    .incbin "build-ring/singlepak-frames-{ch}.bin"',
         ]
 
     inc_lines += ['    .align 2', '.endif', '']
@@ -202,7 +196,7 @@ def main():
     inc_text = '\n'.join(inc_lines)
     if not inc_path.exists() or inc_path.read_text() != inc_text:
         inc_path.write_text(inc_text)
-    print(f'Generated 8 char sheets (max={max(sizes)}B) + 3 4-char roster sheets (sizes={roster_sizes}, max={max(roster_sizes)}B <= 13056B)')
+    print(f'Generated 8 per-frame Single-Pak full-res sheets: sizes={sizes} (total={sum(sizes)}B)')
 
 
 if __name__ == '__main__':

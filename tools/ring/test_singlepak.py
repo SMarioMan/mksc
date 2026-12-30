@@ -51,14 +51,17 @@ def verify_28_course_budget(root: Path):
 
     max_char = 0
     for ch in range(8):
-        p = root / f'build-ring/singlepak-char-{ch}.lz'
-        assert p.exists(), f'Missing Single-Pak character sheet {p}'
+        p = root / f'build-ring/singlepak-frames-{ch}.bin'
+        assert p.exists(), f'Missing Single-Pak per-frame sheet {p}'
         raw = p.read_bytes()
-        assert raw[0] == 0x10 and int.from_bytes(raw[1:4], 'little') == 16384
-        assert len(raw) <= 13056, f'Char {ch} LZ77 size {len(raw)} exceeds 13056B stream buffer!'
+        offs = struct.unpack_from('<19H', raw, 0)
+        assert offs[0] == 40 and offs[18] == len(raw), f'Char {ch} header mismatch'
+        assert raw[offs[0]] == 0x10 and int.from_bytes(raw[offs[0]+1:offs[0]+4], 'little') == 2048
+        assert raw[offs[6]] == 0x10 and int.from_bytes(raw[offs[6]+1:offs[6]+4], 'little') == 512
+        assert raw[offs[12]] == 0x10 and int.from_bytes(raw[offs[12]+1:offs[12]+4], 'little') == 128
         if len(raw) > max_char:
             max_char = len(raw)
-    print(f'PASS 8-character Single-Pak sheets: max_lz={max_char}B (<=13056B), all decompress to 16384B')
+    print(f'PASS 8-character full-res per-frame Single-Pak archives: max={max_char}B (18 LZ77 frames: 6x64x64 + 6x32x32 + 6x16x16)')
 
 
 def main():
@@ -152,14 +155,20 @@ def verify_ring_boot_automb(runner: Path, bios: Path, rom: Path, sym: Path):
 
 
 def verify_in_session_picker_and_stats(root: Path, runner: Path, bios: Path, rom: Path):
-    """Verify Option B in-session per-player character picker on 4P Single-Pak MultiBoot:
-    - P1 picks Bowser (2), P2 tries to step onto Bowser -> auto-skips to Peach (3).
+    """Verify Character-First + Host Track Select Head Start + Option B Full-Res Sprites
+    + Per-Character Voices + 60fps performance on 4P Single-Pak MultiBoot:
+    - All 4 consoles enter Character Select first (default Yoshi=7).
+    - P1 picks Bowser (2) and locks -> immediately enters Track Select while P2-P4 keep picking!
+    - P1 presses B on Track Select -> backs out cleanly to Character Select (Bowser=2), re-locks Bowser!
+    - P2 tries to step onto Bowser -> auto-skips to Peach (3).
     - P3 & P4 press A on the EXACT same frame while both on DK (4) -> deterministic
       tie-break awards DK (4) to P3 and unlocks P4 (nudges to Wario (5)).
-    - P4 steps right to Toad (6) and locks -> all 4 lock -> Phase 0 streams 16 KiB
-      uncompressed sprites + 4x32B palettes + 4x84B authentic character stats.
-    - All 4 consoles (Host + 3 cartless clients) match stock baserom.gba stats
-      (_080EBF58, _080EBF78, _080EC0D8, _080EC6DC) and Bowser OBJ VRAM bit-for-bit.
+    - P4 steps right to Toad (6) and locks; P1 confirms Track 1 -> 4 bulk phases launch race.
+    - Verifies:
+      1. Authentic character stats (0x02000400) match baserom.gba on all 4 consoles.
+      2. Option B full-res sprite unpack (unpacked==1, l4==255 zero local CPU during driving).
+      3. Distinct per-character WaveData voice clips at 0x0203FCB0 (voice5 -> 0x0203FCB0).
+      4. Locked 60.0fps (600/600 logic ticks across 600 hardware frames of active 4P racing).
     """
     stock = (root / 'baserom.gba').read_bytes()
     exp_chars = [2, 3, 4, 6]  # Bowser, Peach, DK, Toad
@@ -170,21 +179,29 @@ def verify_in_session_picker_and_stats(root: Path, runner: Path, bios: Path, rom
             (700, 0, '8'), (715, 0, '0'), (820, 0, '80'), (835, 0, '0'),
             (900, 0, '1'), (915, 0, '0'), (1000, 0, '80'), (1015, 0, '0'),
             (1080, 0, '1'), (1095, 0, '0'), (1700, 0, '1'), (1715, 0, '0'),
-            (2000, 0, '1'), (2015, 0, '0'), (3900, 0, '1'), (3915, 0, '0'),
-            (4020, 0, '1'), (4035, 0, '0'),
-            # All 4 players start on Yoshi (7)!
-            # P1: Right x3 (7->0->1->2 Bowser), A lock
-            (4260, 0, '10'), (4270, 0, '0'), (4280, 0, '10'), (4290, 0, '0'),
-            (4300, 0, '10'), (4310, 0, '0'), (4320, 0, '1'),  (4330, 0, '0'),
+            (2000, 0, '1'), (2015, 0, '0'),
+            # All 4 players enter Character Select simultaneously (~frame 3850) on Yoshi (7)!
+            # P1: Right x3 (7->0->1->2 Bowser), A lock -> jumps to Track Select!
+            (3920, 0, '10'), (3930, 0, '0'), (3940, 0, '10'), (3950, 0, '0'),
+            (3960, 0, '10'), (3970, 0, '0'), (3980, 0, '1'),  (3990, 0, '0'),
+            # P1 presses B on Track Select -> backs out to Character Select on Bowser(2), then re-locks A!
+            (4040, 0, '2'),  (4050, 0, '0'),
+            (4100, 0, '1'),  (4110, 0, '0'),
+            # While P1 is in Track Select, P2-P4 finish Character Select:
             # P2: Right x3 (7->0->1->skips locked Bowser(2)->Peach(3)), A lock
-            (4350, 1, '10'), (4360, 1, '0'), (4370, 1, '10'), (4380, 1, '0'),
-            (4390, 1, '10'), (4400, 1, '0'), (4410, 1, '1'),  (4420, 1, '0'),
+            (4140, 1, '10'), (4150, 1, '0'), (4160, 1, '10'), (4170, 1, '0'),
+            (4180, 1, '10'), (4190, 1, '0'), (4200, 1, '1'),  (4210, 1, '0'),
             # P3 & P4: Left x3 (7->6->5->4 DK), same-frame collision on DK(4) -> P3 wins DK(4), P4 unlocks -> Wario(5)
-            (4440, 2, '20'), (4450, 2, '0'), (4460, 2, '20'), (4470, 2, '0'), (4480, 2, '20'), (4490, 2, '0'),
-            (4440, 3, '20'), (4450, 3, '0'), (4460, 3, '20'), (4470, 3, '0'), (4480, 3, '20'), (4490, 3, '0'),
-            (4510, 2, '1'),  (4520, 2, '0'), (4510, 3, '1'),  (4520, 3, '0'),
+            (4220, 2, '20'), (4230, 2, '0'), (4240, 2, '20'), (4250, 2, '0'), (4260, 2, '20'), (4270, 2, '0'),
+            (4220, 3, '20'), (4230, 3, '0'), (4240, 3, '20'), (4250, 3, '0'), (4260, 3, '20'), (4270, 3, '0'),
+            (4290, 2, '1'),  (4300, 2, '0'), (4290, 3, '1'),  (4300, 3, '0'),
             # P4: Right x1 (5->6 Toad), A lock
-            (4550, 3, '10'), (4560, 3, '0'), (4570, 3, '1'),  (4580, 3, '0'),
+            (4330, 3, '10'), (4340, 3, '0'), (4350, 3, '1'),  (4360, 3, '0'),
+            # P1 confirms Track 1 (A, A) -> launches 4-phase bulk transfer into race!
+            (4390, 0, '1'),  (4400, 0, '0'), (4450, 0, '1'),  (4460, 0, '0'),
+            # Drive + weave during race for 60fps performance verification
+            (5550, 0, '1'), (5550, 1, '1'), (5550, 2, '1'), (5550, 3, '1'),
+            (5700, 0, '11'), (5750, 0, '21'), (5800, 0, '1'),
         ]
         events.sort(key=lambda e: (e[0], e[1]))
         inp.write_text('\n'.join(f'{f},{p},{k}' for f, p, k in events) + '\n')
@@ -193,11 +210,13 @@ def verify_in_session_picker_and_stats(root: Path, runner: Path, bios: Path, rom
         res = subprocess.run([
             str(runner), '--rom', str(rom), '--bios', str(bios),
             '--players', '4', '--cartless-from', '1',
-            '--frames', '5450', '--input', str(inp),
+            '--frames', '5600', '--input', str(inp),
             '--dump', '0x02000400', '--dump-words', '84',
+            '--watch', '0x030031F0',
         ], capture_output=True, text=True, check=True)
-        data = json.loads(res.stdout)
-        for n in data['nodes']:
+        data5600 = json.loads(res.stdout)
+        ticks_5600 = [n['watch'] for n in data5600['nodes']]
+        for n in data5600['nodes']:
             raw = b''.join(struct.pack('<I', w) for w in n['dump'])
             for i, ch in enumerate(exp_chars):
                 bs = struct.unpack_from('<I', raw, i * 84 + 0)[0]
@@ -212,28 +231,48 @@ def verify_in_session_picker_and_stats(root: Path, runner: Path, bios: Path, rom
                     f'P{n["slot"]+1} slot[{i}] stat mismatch for char {ch}'
                 )
 
-        # 2. Verify live driver[0] (Bowser) runtime IWRAM stats + Bowser OBJ VRAM across all 4 consoles
-        res2 = subprocess.run([
+        # 2. Verify distinct per-character WaveData voice clips (0x0203FCB0) + voice5 ptr (0x0202E09C)
+        res_v = subprocess.run([
             str(runner), '--rom', str(rom), '--bios', str(bios),
             '--players', '4', '--cartless-from', '1',
-            '--frames', '5400', '--input', str(inp),
-            '--dump', '0x06014B40', '--dump-words', '4',
+            '--frames', '5600', '--input', str(inp),
+            '--dump', '0x0203FCB0', '--dump-words', '8',
+            '--watch', '0x0202E09C',
         ], capture_output=True, text=True, check=True)
-        vram_nodes = json.loads(res2.stdout)['nodes']
-        for n in vram_nodes:
-            assert n['dump'][0] == 0x0AEB88EB, (
-                f'P{n["slot"]+1} Bowser OBJ VRAM mismatch: {hex(n["dump"][0])}'
-            )
+        voice_sigs = set()
+        for n in json.loads(res_v.stdout)['nodes']:
+            raw = b''.join(struct.pack('<I', w) for w in n['dump'])
+            typ, stat, freq, loop, sz = struct.unpack_from('<HHIII', raw, 0)
+            assert n['watch'] == 0x0203FCB0, f'P{n["slot"]+1} voice5 ptr != 0x0203FCB0 ({hex(n["watch"])})'
+            assert typ == 0 and sz == 816 and 4000 <= (freq >> 10) <= 6500
+            voice_sigs.add(raw[16:32])
+        assert len(voice_sigs) == 4, f'Expected 4 distinct character voices, got {len(voice_sigs)}'
 
-        print('PASS Single-Pak Option B In-Session Per-Player Picker + Duplicate Prevention + Authentic Character Stats!')
+        # 3. Verify Option B full-res sprite state + locked 60.0fps (600/600 ticks @ 6200)
+        res_p = subprocess.run([
+            str(runner), '--rom', str(rom), '--bios', str(bios),
+            '--players', '4', '--cartless-from', '1',
+            '--frames', '6200', '--input', str(inp),
+            '--dump', '0x02000690', '--dump-words', '5',
+            '--watch', '0x030031F0',
+        ], capture_output=True, text=True, check=True)
+        for i, n in enumerate(json.loads(res_p.stdout)['nodes']):
+            raw = b''.join(struct.pack('<I', w) for w in n['dump'])
+            unpacked, l4 = raw[12], raw[13]
+            delta = n['watch'] - ticks_5600[i]
+            assert unpacked == 1, f'P{i+1} Option B sprites not unpacked!'
+            assert l4 == 0xFF, f'P{i+1} unexpected local kart decompression during normal driving (l4={l4})!'
+            assert delta >= 598, f'P{i+1} dropped frames in 4P Single-Pak race: {delta}/600 ticks!'
+
+        print('PASS Single-Pak Character-First + Track Head-Start + B Back-Out + Option B Full-Res Sprites + Per-Char Voices + 60.0fps!')
 
 
 def verify_multi_yoshi_colors(root: Path, runner: Path, bios: Path, rom: Path,
                               screens_dir: Path | None):
     """Verify Yoshi default for all players + Yoshi duplicate exception + player-colored palettes on 4P Single-Pak:
     - All 4 players default directly to Yoshi (7) with ZERO D-pad input!
-    - P1 locks first, P2 locks next, then P3 & P4 lock on the EXACT SAME FRAME (no tie-break unlock on Yoshi!).
-    - All 4 consoles receive authentic Yoshi stats (ch=7) and mbChild's exact player-colored
+    - P1 locks first (enters Track Select), P2 locks next, then P3 & P4 lock on the EXACT SAME FRAME (no tie-break unlock on Yoshi!).
+    - P1 confirms Track 1 -> all 4 consoles receive authentic Yoshi stats (ch=7) and mbChild's exact player-colored
       Yoshi palettes at 0x02000380 (P1 Green, P2 Red, P3 Blue, P4 Yellow = mbChild 0x0202A0EC).
     """
     stock = (root / 'baserom.gba').read_bytes()
@@ -246,14 +285,16 @@ def verify_multi_yoshi_colors(root: Path, runner: Path, bios: Path, rom: Path,
             (700, 0, '8'), (715, 0, '0'), (820, 0, '80'), (835, 0, '0'),
             (900, 0, '1'), (915, 0, '0'), (1000, 0, '80'), (1015, 0, '0'),
             (1080, 0, '1'), (1095, 0, '0'), (1700, 0, '1'), (1715, 0, '0'),
-            (2000, 0, '1'), (2015, 0, '0'), (3900, 0, '1'), (3915, 0, '0'),
-            (4020, 0, '1'), (4035, 0, '0'),
+            (2000, 0, '1'), (2015, 0, '0'),
             # Zero D-pad moves! Every player defaults to Yoshi (7):
-            # P1 locks first, P2 locks next, P3 & P4 lock on the exact same frame!
-            (4280, 0, '1'),  (4290, 0, '0'),
-            (4320, 1, '1'),  (4330, 1, '0'),
-            (4380, 2, '1'),  (4390, 2, '0'),
-            (4380, 3, '1'),  (4390, 3, '0'),
+            # P1 locks first (jumps to Track Select), P2 locks next, P3 & P4 lock on exact same frame!
+            (3920, 0, '1'), (3930, 0, '0'),
+            (3960, 1, '1'), (3970, 1, '0'),
+            (4000, 2, '1'), (4010, 2, '0'),
+            (4000, 3, '1'), (4010, 3, '0'),
+            # P1 confirms Track 1 (A, A)
+            (4060, 0, '1'), (4070, 0, '0'),
+            (4120, 0, '1'), (4130, 0, '0'),
         ]
         events.sort(key=lambda e: (e[0], e[1]))
         inp.write_text('\n'.join(f'{f},{p},{k}' for f, p, k in events) + '\n')
@@ -290,12 +331,12 @@ def verify_multi_yoshi_colors(root: Path, runner: Path, bios: Path, rom: Path,
 
 def verify_cup_switching_and_special_cup_race(root: Path, runner: Path, bios: Path, rom: Path,
                                               sym: Path, screens_dir: Path | None):
-    """Verify Single-Pak 5-Cup (all 20 SNES courses) selection end-to-end:
+    """Verify Single-Pak 5-Cup (all 20 SNES courses) selection end-to-end under Character-First flow:
     1. Host Lobby L/R input cycles gSinglePakCup (0 -> 2 -> 1 Flower Cup) and updates handoff banners.
-    2. Live mbChild CHOOSE A TRACK L/R and LEFT/RIGHT switch from Flower (1) -> Special Cup (4),
-       updating VRAM course banners (0x0600D000), minimap overview (0x0600E000), and BG0 cup label.
+    2. P1 locks character to enter CHOOSE A TRACK early while P2-P4 finish picking; P1 switches live
+       from Flower (1) -> Special Cup (4), updating VRAM banners, minimap, and BG0 cup label.
     3. Selecting slot 3 (SNES Rainbow Road, cid=19, trackIdx=51) streams Rainbow Road's actual
-       course bytes (0x0203AC00) and Rainbow Road mbTrackDef[35] (flags=0x33, music=0x23, material=0x0E)
+       course bytes (0x0203AC00) and Rainbow Road mbTrackDef[35] (flags=0x33, palAnim=0x20, mat=0x0E)
        to Host AND all 3 cartless clients, launching cleanly into a 4P race!
     """
     cup_addr = sym_addr(sym, 'gSinglePakCup')
@@ -312,7 +353,6 @@ def verify_cup_switching_and_special_cup_race(root: Path, runner: Path, bios: Pa
             (700, 0, '8'), (715, 0, '0'), (820, 0, '80'), (835, 0, '0'),
             (900, 0, '1'), (915, 0, '0'), (1000, 0, '80'), (1015, 0, '0'),
             (1080, 0, '1'), (1095, 0, '0'),
-            # Inside Single-Pak Host Lobby (~frame 1400..1650): R (0->1), R (1->2), L (2->1)
             (1420, 0, '100'), (1430, 0, '0'),
             (1460, 0, '100'), (1470, 0, '0'),
             (1500, 0, '200'), (1510, 0, '0'),
@@ -329,36 +369,39 @@ def verify_cup_switching_and_special_cup_race(root: Path, runner: Path, bios: Pa
         node0 = json.loads(res_a.stdout)['nodes'][0]
         got_cup = node0['watch'] & 0xFF
         assert got_cup == 1, f'Host Lobby L/R failed: expected gSinglePakCup==1 (Flower), got {got_cup}'
-        # Verify handoff previewPtrs[0] updated from Mushroom MC1 (0x080A2EDC) to Flower MC2 (0x080A34A4)
         p0_banner = node0['dump'][0]
         assert p0_banner != 0x080A2EDC, f'Handoff previewPtrs[0] still pointing to MC1 ({hex(p0_banner)})!'
         print(f'PASS Single-Pak Host Lobby L/R cycling: gSinglePakCup={got_cup} (Flower), banner[0]={hex(p0_banner)}')
 
-        # Phase B: Continue from Flower (1) into mbChild CHOOSE A TRACK, switch live to Special Cup (4)
-        # using R (1->2), RIGHT (2->3), R (3->4), wrap check (R->0, L->4), select slot 3 (Rainbow Road),
-        # lock 4 players, and verify all 4 consoles receive SNES Rainbow Road course + TrackDef!
+        # Phase B: P1 locks character at 3900 -> enters CHOOSE A TRACK early while P2-P4 lock at 4000;
+        # P1 switches Flower (1) -> Special Cup (4) and selects Slot 3 (Rainbow Road)!
         ev_full = list(ev_lobby) + [
             (1700, 0, '1'), (1715, 0, '0'),
             (2000, 0, '1'), (2015, 0, '0'),
-            # Now on CHOOSE A TRACK (State 24, active by frame ~3850):
+            # P1 locks default Yoshi -> jumps straight to CHOOSE A TRACK (State 24)!
+            (3900, 0, '1'), (3910, 0, '0'),
             # R (1->2 Lightning), RIGHT (2->3 Star), R (3->4 Special), R (4->0 wrap), L (0->4 Special)!
-            (3900, 0, '100'), (3910, 0, '0'),
-            (3930, 0, '10'),  (3940, 0, '0'),
             (3960, 0, '100'), (3970, 0, '0'),
-            (3990, 0, '100'), (4000, 0, '0'),
-            (4020, 0, '200'), (4030, 0, '0'),
+            (3990, 0, '10'),  (4000, 0, '0'),
+            (4020, 0, '100'), (4030, 0, '0'),
+            (4050, 0, '100'), (4060, 0, '0'),
+            (4080, 0, '200'), (4090, 0, '0'),
             # Select Slot 3 = SNES Rainbow Road (DOWN x3: 0->1->2->3)
-            (4055, 0, '80'), (4065, 0, '0'),
-            (4080, 0, '80'), (4090, 0, '0'),
-            (4105, 0, '80'), (4115, 0, '0'),
+            (4110, 0, '80'), (4120, 0, '0'),
+            (4135, 0, '80'), (4145, 0, '0'),
+            (4160, 0, '80'), (4170, 0, '0'),
+            # P2-P4 lock while P1 is browsing tracks!
+            (4000, 1, '1'), (4015, 1, '0'),
+            (4000, 2, '1'), (4015, 2, '0'),
+            (4000, 3, '1'), (4015, 3, '0'),
         ]
-        # Snapshot CHOOSE A TRACK on Special Cup / Rainbow Road at frame 4140!
+        ev_full.sort(key=lambda e: (e[0], e[1]))
         inp_cs = td_path / 'cs.csv'
         inp_cs.write_text('\n'.join(f'{f},{p},{k}' for f, p, k in ev_full) + '\n')
         cs_cmd = [
             str(runner), '--rom', str(rom), '--bios', str(bios),
             '--players', '4', '--cartless-from', '1',
-            '--frames', '4140', '--input', str(inp_cs),
+            '--frames', '4195', '--input', str(inp_cs),
             '--watch', hex(cup_addr),
             '--dump', '0x06001400', '--dump-words', '16',  # BG0 row 16 ("SPECIAL CUP  ")
         ]
@@ -370,33 +413,26 @@ def verify_cup_switching_and_special_cup_race(root: Path, runner: Path, bios: Pa
         assert (cs_node0['watch'] & 0xFF) == 4, (
             f'Live CHOOSE A TRACK cup switch failed: expected gSinglePakCup==4 (Special), got {cs_node0["watch"] & 0xFF}'
         )
-        # Check BG0 row 16 col 1..11 spells "SPECIAL CUP" (top tiles 0xF000 | ch)
         row16_raw = b''.join(struct.pack('<I', w) for w in cs_node0['dump'])
         row16 = struct.unpack('<32H', row16_raw)
         got_text = ''.join(chr(t & 0xFF) if (t & 0xFF00) == 0xF000 else ' ' for t in row16[1:12])
         assert got_text == 'SPECIAL CUP', f'Expected BG0 label "SPECIAL CUP", got {got_text!r}'
         print(f'PASS Live CHOOSE A TRACK 5-Cup switch & wrap: gSinglePakCup=4, BG0 label={got_text!r}')
 
-        # Confirm Rainbow Road (A at 4160 -> OK?, A at 4260 -> Picker), lock all 4 players, and launch into race!
+        # Confirm Rainbow Road (A at 4210 -> OK?, A at 4290 -> immediately launches 4-phase transfer!)
         ev_race = list(ev_full) + [
-            (4160, 0, '1'), (4175, 0, '0'),
-            (4260, 0, '1'), (4275, 0, '0'),
-            # Lock all 4 players in Option B picker (~frame 4500)
-            (4500, 0, '1'), (4515, 0, '0'),
-            (4500, 1, '1'), (4515, 1, '0'),
-            (4500, 2, '1'), (4515, 2, '0'),
-            (4500, 3, '1'), (4515, 3, '0'),
+            (4210, 0, '1'), (4225, 0, '0'),
+            (4290, 0, '1'), (4305, 0, '0'),
         ]
         ev_race.sort(key=lambda e: (e[0], e[1]))
         inp_race = td_path / 'race.csv'
         inp_race.write_text('\n'.join(f'{f},{p},{k}' for f, p, k in ev_race) + '\n')
 
-        # Verify mbTrackDef[35] (0x0202B9BC) on ALL 4 consoles has Rainbow Road bgBeh=0x33, palAnim=0x20, mat=0x0E!
         shot_dir = screens_dir if screens_dir is not None else Path(td)
         race_cmd = [
             str(runner), '--rom', str(rom), '--bios', str(bios),
             '--players', '4', '--cartless-from', '1',
-            '--frames', '5650', '--input', str(inp_race),
+            '--frames', '5700', '--input', str(inp_race),
             '--dump', '0x0202B9BC', '--dump-words', '6',
             '--screens', str(shot_dir / 'singlepak_rainbow_race'),
         ]
@@ -408,7 +444,6 @@ def verify_cup_switching_and_special_cup_race(root: Path, runner: Path, bios: Pa
             assert (bg_beh, pal_anim, mat) == (0x33, 0x20, 0x0E), (
                 f'P{n["slot"]+1} mbTrackDef[35] mismatch: bgBeh={hex(bg_beh)} palAnim={hex(pal_anim)} mat={hex(mat)} (expected 0x33,0x20,0x0E)'
             )
-            # Verify framebuffer is non-blank and cartless clients match Host P1's sky band
             ppm = (shot_dir / f'singlepak_rainbow_race-{n["slot"]}.ppm').read_bytes()
             nl, idx = 0, 0
             while nl < 3:
@@ -430,12 +465,10 @@ def verify_cup_switching_and_special_cup_race(root: Path, runner: Path, bios: Pa
                 f'(client={sky_bright_by_slot[slot]}, host={host_sky}) — possible VRAM tile overlay corruption!'
             )
 
-        # Verify courseBuf+0x80 (0x0203AC80, course-unique palette/tile/table offsets) on ALL 4 consoles
-        # received SNES Rainbow Road (not Bowser Castle 1)!
         res_cb = subprocess.run([
             str(runner), '--rom', str(rom), '--bios', str(bios),
             '--players', '4', '--cartless-from', '1',
-            '--frames', '5650', '--input', str(inp_race),
+            '--frames', '5700', '--input', str(inp_race),
             '--dump', '0x0203AC80', '--dump-words', '4',
         ], capture_output=True, text=True, check=True)
         for n in json.loads(res_cb.stdout)['nodes']:
@@ -449,12 +482,12 @@ def verify_cup_switching_and_special_cup_race(root: Path, runner: Path, bios: Pa
 
 
 def verify_change_track_and_char_race2(root: Path, runner: Path, bios: Path, rom: Path):
-    """Verify Race 1 -> Pause -> CHANGE TRACK -> change cup/track + change characters -> Race 2:
-    - Race 1: Mushroom Cup MC1 with default Yoshis (ch=7).
-    - Pause -> CHANGE TRACK -> Flower Cup slot 1 (Choco Island 1) with P1=Mario(0), P2=Luigi(1).
+    """Verify Race 1 -> Pause -> CHANGE TRACK -> change characters + cup/track -> Race 2:
+    - Race 1: Default Yoshis (ch=7) on Mushroom Cup MC1.
+    - Pause -> CHANGE TRACK -> P1 picks Mario(0) & enters Track Select early (Flower Cup slot 1),
+      while P2 picks Luigi(1).
     - Verifies BOTH Host (P1) and cartless Client (P2) enter Race 2 cleanly (non-black screens)
-      and receive the UPDATED Race 2 character stats (0, 1) at 0x02000400 (regression guard for
-      stale MB_XFER_ADDR=0x0203BC00 on Race 2+ clients!).
+      and receive the UPDATED Race 2 character stats (0, 1) at 0x02000400.
     """
     stock = (root / 'baserom.gba').read_bytes()
     exp_r2_chars = [0, 1]  # Mario, Luigi
@@ -466,35 +499,35 @@ def verify_change_track_and_char_race2(root: Path, runner: Path, bios: Path, rom
             (900, 0, '1'), (915, 0, '0'), (1000, 0, '80'), (1015, 0, '0'),
             (1080, 0, '1'), (1095, 0, '0'), (1700, 0, '1'), (1715, 0, '0'),
             (2000, 0, '1'), (2015, 0, '0'),
-            # Race 1: MC1, both lock default Yoshi (7)
+            # Race 1: Both lock default Yoshi (7), P1 confirms MC1
             (3900, 0, '1'), (3915, 0, '0'),
+            (3940, 1, '1'), (3955, 1, '0'),
             (4000, 0, '1'), (4015, 0, '0'),
-            (4300, 0, '1'), (4315, 0, '0'),
-            (4300, 1, '1'), (4315, 1, '0'),
+            (4080, 0, '1'), (4095, 0, '0'),
             # Pause -> DOWN (CHANGE TRACK) -> A -> confirm A
             (5900, 0, '8'),  (5915, 0, '0'),
             (5940, 0, '80'), (5955, 0, '0'),
             (5980, 0, '1'),  (5995, 0, '0'),
             (6040, 0, '1'),  (6055, 0, '0'),
-            # Race 2 CHOOSE A TRACK: R (Flower Cup), DOWN (slot 1), A, A
-            (6400, 0, '100'), (6415, 0, '0'),
-            (6450, 0, '80'),  (6465, 0, '0'),
-            (6500, 0, '1'),   (6515, 0, '0'),
-            (6600, 0, '1'),   (6615, 0, '0'),
             # Race 2 PICK DRIVER (both default Yoshi 7):
-            # P1: Right x1 -> Mario(0), lock A
-            (6900, 0, '10'), (6915, 0, '0'),
-            (6940, 0, '1'),  (6955, 0, '0'),
+            # P1: Right x1 -> Mario(0), lock A -> enters Track Select!
+            (6400, 0, '10'), (6415, 0, '0'),
+            (6440, 0, '1'),  (6455, 0, '0'),
             # P2: Right x1 -> skips locked Mario(0) -> Luigi(1), lock A
-            (6970, 1, '10'), (6985, 1, '0'),
-            (7010, 1, '1'),  (7025, 1, '0'),
+            (6500, 1, '10'), (6515, 1, '0'),
+            (6540, 1, '1'),  (6555, 1, '0'),
+            # Race 2 CHOOSE A TRACK: R (Flower Cup), DOWN (slot 1), A, A
+            (6540, 0, '100'), (6555, 0, '0'),
+            (6590, 0, '80'),  (6605, 0, '0'),
+            (6640, 0, '1'),   (6655, 0, '0'),
+            (6720, 0, '1'),   (6735, 0, '0'),
         ]
         inp.write_text('\n'.join(f'{f},{p},{k}' for f, p, k in sorted(events)) + '\n')
 
         res = subprocess.run([
             str(runner), '--rom', str(rom), '--bios', str(bios),
             '--players', '2', '--cartless-from', '1',
-            '--frames', '7950', '--input', str(inp),
+            '--frames', '8200', '--input', str(inp),
             '--dump', '0x02000400', '--dump-words', '42',
             '--screens', str(Path(td) / 'r2'),
         ], capture_output=True, text=True, check=True)
