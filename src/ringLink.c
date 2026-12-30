@@ -3871,11 +3871,24 @@ static void resetMenuDisplay(void)
     REG_BLDCNT = 0;
 }
 
+bool32 ring_hasDiag(void)
+{
+    return (ring_diag.captured || sSession) ? TRUE : FALSE;
+}
+
+void ring_showConnectionErrorDiag(void)
+{
+    if (!ring_diag.captured && sSession)
+        ring_captureDiag(RING_FAIL_INTERNAL, sRing.rejectedWord);
+    sShowDiag = 2;
+    scene_setMainFunc(connectionError_main);
+}
+
 static bool32 connectionError_main(void)
 {
     u16 previous = ~REG_KEYINPUT & 1023;
     resetMenuDisplay();
-    sShowDiag = 0;
+    sShowDiag = (sShowDiag == 2) ? 1 : 0;
     redraw_lost:
     screen("LINK CONNECTION LOST");
     if (sShowDiag)

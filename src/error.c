@@ -253,6 +253,19 @@ int error_main(void)
                     trns_start();
                     funcState = 2;
                 }
+#ifdef MKSC_RING
+                else if (keyDown & SELECT_BUTTON)
+                {
+                    extern bool32 ring_hasDiag(void);
+                    extern void ring_showConnectionErrorDiag(void);
+                    if (ring_hasDiag())
+                    {
+                        scene_setVBlankFunc(NULL);
+                        ring_showConnectionErrorDiag();
+                        return 1;
+                    }
+                }
+#endif
             }
             break;
 
