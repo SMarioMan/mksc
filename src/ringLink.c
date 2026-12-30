@@ -4086,10 +4086,14 @@ static void ring_resultsFadeOut(void)
 }
 
 /* Recolor Ring Link results screen character names by player number (P1..P8)
- * instead of character palette:
- *   BG pal 14 [1,2]=GP CPU Grey, [3,4]=P1 Red, [5,6]=P2 Green, [7,8]=P3 Yellow, [11,12]=P4 Magenta
- *   BG pal 15 [3,4]=P5 Blue, [5,6]=P6 Orange, [7,8]=P7 Cyan, [11,12]=P8 Purple
- *   BG pal 14/15 [9,10]=stock digit palette untouched, BG pal 15 [1,2]=track name untouched. */
+ * and GP/VS/Battle CPUs in 2-tone grey, leaving BG pal 12 (cup banner),
+ * BG pal 13 (portraits), BG pal 15 digit entries [1,2,9,10,11,12,14,15], and
+ * stock digit tiles 0x100..0x129 100% untouched (preserving the full stock
+ * top-to-bottom rainbow gradient on rank & score digits):
+ *   BG pal 14: [1,2]=CPU Grey, [3,4]=P1 Red, [5,6]=P2 Green, [7,8]=P3 Yellow,
+ *              [9,10]=local white digits, [11,12]=P4 Magenta, [13,15]=P8 Purple, [14]=outline
+ *   BG pal 15: [3,4]=P5 Blue, [5,6]=P6 Orange, [7,8]=P7 Cyan (0 px in digits/track)
+ * Local-row digits use a remapped copy at free VRAM tiles 0x180..0x189 / 0x1A0..0x1A9. */
 static const u16 sResultsPlayerPal[8][2] = {
     /* light (top half), dark (bottom half) in BGR555 */
     { 0x3DFFu, 0x14BCu }, /* P1: Red     (0x001F) */
@@ -4102,6 +4106,33 @@ static const u16 sResultsPlayerPal[8][2] = {
     { 0x7E19u, 0x68D2u }, /* P8: Purple  (0x5014) */
 };
 
+static u16 ring_resultsNamePalBits(u32 id)
+{
+    /* P5..P7 (id 4..6) in BG pal 15 [3..8]; P1..P4, P8 (id 7), and CPUs in BG pal 14. */
+    return (id < sRing.count && id >= 4u && id <= 6u) ? 0xF000u : 0xE000u;
+}
+
+static void ring_resultsNameSlots(u32 id, u8* outLight, u8* outDark)
+{
+    if (id >= sRing.count)       { *outLight = 1u;  *outDark = 2u;  } /* CPU Grey (pal 14) */
+    else if (id == 0u || id == 4u) { *outLight = 3u; *outDark = 4u; } /* P1 (14) / P5 (15) */
+    else if (id == 1u || id == 5u) { *outLight = 5u; *outDark = 6u; } /* P2 (14) / P6 (15) */
+    else if (id == 2u || id == 6u) { *outLight = 7u; *outDark = 8u; } /* P3 (14) / P7 (15) */
+    else if (id == 3u)           { *outLight = 11u; *outDark = 12u; } /* P4 Magenta (pal 14) */
+    else                         { *outLight = 13u; *outDark = 15u; } /* P8 Purple (pal 14) */
+}
+
+static void ring_remapLocalDigitCell(u16* cell)
+{
+    u16 v = *cell;
+    u32 tid = v & 0x3FFu;
+    if ((v & 0xF000u) == 0xE000u &&
+        ((tid >= 0x100u && tid <= 0x109u) || (tid >= 0x120u && tid <= 0x129u)))
+    {
+        *cell = (u16)(v + 0x80u);
+    }
+}
+
 static void ring_applyResultsPlayerRowPalettes(u32 rowCount)
 {
     u16* map = map_getBufferPtr(0);
@@ -4109,7 +4140,7 @@ static void ring_applyResultsPlayerRowPalettes(u32 rowCount)
     for (row = 0; row < rowCount; row++)
     {
         u32 id = sPlaces[row];
-        u16 palBits = (id < sRing.count && id >= 4u) ? 0xF000u : 0xE000u;
+        u16 palBits = ring_resultsNamePalBits(id);
         u32 rTop = (3u + row * 2u) * 32u;
         u32 rBot = (4u + row * 2u) * 32u;
         for (col = 7u; col < 12u; col++)
@@ -4117,73 +4148,98 @@ static void ring_applyResultsPlayerRowPalettes(u32 rowCount)
             map[rTop + col] = (u16)((map[rTop + col] & 0x0FFFu) | palBits);
             map[rBot + col] = (u16)((map[rBot + col] & 0x0FFFu) | palBits);
         }
+        /* Redirect local-player (pal 14) rank & score digits to our remapped copy at +0x80
+         * so pal 14 [1,2]/[11,12]/[13,15] never tint the local player's white digits. */
+        ring_remapLocalDigitCell(&map[rTop + 1u]);
+        ring_remapLocalDigitCell(&map[rBot + 1u]);
+        for (col = 21u; col <= 24u; col++)
+        {
+            ring_remapLocalDigitCell(&map[rTop + col]);
+            ring_remapLocalDigitCell(&map[rBot + col]);
+        }
+    }
+}
+
+static void ring_remapVramTile4bppCopy(u32 srcTileId, u32 dstTileId, const u8 lut[16])
+{
+    const vu16* src = (const vu16*)(0x06000000u + srcTileId * 32u);
+    vu16* dst = (vu16*)(0x06000000u + dstTileId * 32u);
+    u32 i;
+    for (i = 0; i < 16u; i++)
+    {
+        u16 w = src[i];
+        u16 out = (u16)(lut[w & 0xFu] |
+                        ((u16)lut[(w >> 4) & 0xFu] << 4) |
+                        ((u16)lut[(w >> 8) & 0xFu] << 8) |
+                        ((u16)lut[(w >> 12) & 0xFu] << 12));
+        dst[i] = out;
     }
 }
 
 static void ring_remapVramTile4bpp(u32 tileId, const u8 lut[16])
 {
-    vu16* tile = (vu16*)(0x06000000u + tileId * 32u);
-    u32 i;
-    for (i = 0; i < 16u; i++)
-    {
-        u16 w = tile[i];
-        u16 out = (u16)(lut[w & 0xFu] |
-                        ((u16)lut[(w >> 4) & 0xFu] << 4) |
-                        ((u16)lut[(w >> 8) & 0xFu] << 8) |
-                        ((u16)lut[(w >> 12) & 0xFu] << 12));
-        tile[i] = out;
-    }
+    ring_remapVramTile4bppCopy(tileId, tileId, lut);
 }
 
 static void ring_applyResultsPlayerColors(u32 rowCount, const NativeResultRow* rows)
 {
     static const u8 sCharLightIdx[8] = { 1, 3, 9, 11, 5, 7, 13, 7 };
-    static const u8 sSlotPairs[4][2] = { { 3, 4 }, { 5, 6 }, { 7, 8 }, { 11, 12 } };
     u16* bgPal = pltt_getBuffer(PLTT_BUFFER_BG);
     u16* map = map_getBufferPtr(0);
-    u8 digitLut[16];
+    u8 localDigitLut[16];
     u32 i, row, col;
 
-    /* 1. Install the 8 player-number 2-tone color pairs in BG pal 14 (P1..P4) and 15 (P5..P8),
-     *    and 2-tone neutral grey for GP CPUs in BG pal 14 [1,2]. Leave BG pal 14/15 [9,10]
-     *    at their stock values so rank and score digits remain authentic to the stock game. */
-    for (i = 0; i < 4u; i++)
-    {
-        bgPal[14u * 16u + sSlotPairs[i][0]] = sResultsPlayerPal[i][0];
-        bgPal[14u * 16u + sSlotPairs[i][1]] = sResultsPlayerPal[i][1];
-        bgPal[15u * 16u + sSlotPairs[i][0]] = sResultsPlayerPal[4u + i][0];
-        bgPal[15u * 16u + sSlotPairs[i][1]] = sResultsPlayerPal[4u + i][1];
-    }
-    bgPal[14u * 16u + 1u] = 0x6318u; /* CPU light grey (RGB 192,192,192) */
-    bgPal[14u * 16u + 2u] = 0x4210u; /* CPU dark grey  (RGB 128,128,128) */
+    /* 1. Install P1..P4, P8, CPU Grey in BG pal 14 and P5..P7 in BG pal 15 [3..8].
+     *    BG pal 12 (cup), BG pal 13 (portraits), and BG pal 15 digit slots stay 100% stock. */
+    bgPal[14u * 16u + 1u]  = 0x6318u; /* CPU light grey (RGB 192,192,192) */
+    bgPal[14u * 16u + 2u]  = 0x4210u; /* CPU dark grey  (RGB 128,128,128) */
+    bgPal[14u * 16u + 3u]  = sResultsPlayerPal[0][0]; /* P1 Red */
+    bgPal[14u * 16u + 4u]  = sResultsPlayerPal[0][1];
+    bgPal[14u * 16u + 5u]  = sResultsPlayerPal[1][0]; /* P2 Green */
+    bgPal[14u * 16u + 6u]  = sResultsPlayerPal[1][1];
+    bgPal[14u * 16u + 7u]  = sResultsPlayerPal[2][0]; /* P3 Yellow */
+    bgPal[14u * 16u + 8u]  = sResultsPlayerPal[2][1];
+    bgPal[14u * 16u + 11u] = sResultsPlayerPal[3][0]; /* P4 Magenta */
+    bgPal[14u * 16u + 12u] = sResultsPlayerPal[3][1];
+    bgPal[14u * 16u + 13u] = sResultsPlayerPal[7][0]; /* P8 Purple light */
+    bgPal[14u * 16u + 15u] = sResultsPlayerPal[7][1]; /* P8 Purple dark */
+
+    bgPal[15u * 16u + 3u]  = sResultsPlayerPal[4][0]; /* P5 Blue */
+    bgPal[15u * 16u + 4u]  = sResultsPlayerPal[4][1];
+    bgPal[15u * 16u + 5u]  = sResultsPlayerPal[5][0]; /* P6 Orange */
+    bgPal[15u * 16u + 6u]  = sResultsPlayerPal[5][1];
+    bgPal[15u * 16u + 7u]  = sResultsPlayerPal[6][0]; /* P7 Cyan */
+    bgPal[15u * 16u + 8u]  = sResultsPlayerPal[6][1];
     pltt_setDirtyFlag(TRUE);
 
-    /* 2. Remap red/cyan sheen indices 1/2 and 11/12 -> 9/10 on rank/score digit tiles
-     *    (0x100..0x109, 0x120..0x129) so pal14 [1,2] (CPU Grey) and pal14/15 [11,12]
-     *    (P4 Magenta / P8 Purple) never tint the digits. */
+    /* 2. Build a local-row digit copy at 0x180..0x189 / 0x1A0..0x1A9 using only
+     *    pal 14 [9,10] (stock bright white) and [14] (stock outline). Original
+     *    digit tiles 0x100..0x129 remain untouched for pal 15 rainbow gradient! */
     for (i = 0; i < 16u; i++)
-        digitLut[i] = (u8)i;
-    digitLut[1] = 9;
-    digitLut[2] = 10;
-    digitLut[11] = 9;
-    digitLut[12] = 10;
+        localDigitLut[i] = (u8)i;
+    localDigitLut[1]  = 9;
+    localDigitLut[2]  = 10;
+    localDigitLut[11] = 9;
+    localDigitLut[12] = 10;
+    localDigitLut[15] = 14;
     for (i = 0; i < 10u; i++)
     {
-        ring_remapVramTile4bpp(0x100u + i, digitLut);
-        ring_remapVramTile4bpp(0x120u + i, digitLut);
+        ring_remapVramTile4bppCopy(0x100u + i, 0x180u + i, localDigitLut);
+        ring_remapVramTile4bppCopy(0x120u + i, 0x1A0u + i, localDigitLut);
     }
 
-    /* 3. Re-index each row's 10 disjoint character-name tiles to its player's 2-tone slot. */
+    /* 3. Re-index each row's 10 disjoint character-name tiles to its 2-tone slot. */
     for (row = 0; row < rowCount; row++)
     {
         u32 id = sPlaces[row];
         u32 ch = (u32)rows[row].menuCharacter & 7u;
         u8 lightSrc = sCharLightIdx[ch];
-        u8 slotLight = (id < sRing.count) ? sSlotPairs[id & 3u][0] : 1u;
-        u8 slotDark  = (id < sRing.count) ? sSlotPairs[id & 3u][1] : 2u;
+        u8 slotLight, slotDark;
         u8 lut[16];
         u32 rTop = (3u + row * 2u) * 32u;
         u32 rBot = (4u + row * 2u) * 32u;
+
+        ring_resultsNameSlots(id, &slotLight, &slotDark);
 
         lut[0] = 0;
         for (i = 1u; i < 14u; i++)

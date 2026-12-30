@@ -189,6 +189,9 @@ def decode_bg0_row_score(bg0_words: list[int], row: int) -> int:
         if col in (21, 22) and t_top == 0 and t_bot == 0:
             assert not digits, f'Row {row} col {col}: blank after non-blank digit!'
             continue
+        if 0x180 <= t_top <= 0x189:
+            t_top -= 0x80
+            t_bot -= 0x80
         assert 0x100 <= t_top <= 0x109, f'Row {row} col {col}: top tile 0x{t_top:03X} out of digit range 0x100..0x109!'
         assert t_bot == t_top + 0x20, f'Row {row} col {col}: bot tile 0x{t_bot:03X} != top+0x20 (0x{t_top + 0x20:03X})'
         digits.append(t_top - 0x100)
@@ -202,9 +205,13 @@ def decode_bg0_row_score(bg0_words: list[int], row: int) -> int:
 def verify_bg_player_palettes(pal_words: list[int], player_count: int):
     raw = struct.pack(f'<{len(pal_words)}I', *pal_words)
     pal = struct.unpack(f'<{len(pal_words) * 2}H', raw)
+    # P1..P4/P8/CPU in pal 14, P5..P7 in pal 15 [3..8]
+    loc = [
+        (14, 3, 4), (14, 5, 6), (14, 7, 8), (14, 11, 12),
+        (15, 3, 4), (15, 5, 6), (15, 7, 8), (14, 13, 15),
+    ]
     for pid in range(min(player_count, 8)):
-        bank = 14 if pid < 4 else 15
-        s_hi, s_lo = SLOT_PAIRS[pid & 3]
+        bank, s_hi, s_lo = loc[pid]
         got = (pal[bank * 16 + s_hi] & 0x7FFF, pal[bank * 16 + s_lo] & 0x7FFF)
         exp = PLAYER_PALS[pid]
         assert got == exp, f'P{pid + 1} results palette mismatch: got {tuple(hex(x) for x in got)} != exp {tuple(hex(x) for x in exp)}'
@@ -234,7 +241,7 @@ def main():
     from concurrent.futures import ThreadPoolExecutor
 
     def case1_ring_4p_vs():
-        seed4 = [95, 995, 9995, 7]
+        seed4 = [500, 995, 9995, 7]
         pokes4 = seed_score_pokes(4000, s_scores, seed4)
         ev4 = make_ring_inputs(4, 'vs')
         d4_bg0 = run_link(
