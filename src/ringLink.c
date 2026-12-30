@@ -3760,11 +3760,15 @@ bool32 ring_finishRace(void)
         {
             for (i = 0; i < count; i++)
                 if (sPlaces[i] < 8)
-                    sRoundScores[sPlaces[i]] += mpLinkPlacePoints[i];
+                {
+                    u32 total = (u32)sRoundScores[sPlaces[i]] + mpLinkPlacePoints[i];
+                    sRoundScores[sPlaces[i]] = (u16)(total > 9999u ? 9999u : total);
+                }
         }
         else if (count > 0 && sPlaces[0] < 8)
         {
-            sRoundScores[sPlaces[0]] += 1;
+            if (sRoundScores[sPlaces[0]] < 9999u)
+                sRoundScores[sPlaces[0]] += 1;
         }
         scene_setMainFunc(results_main);
         return TRUE;
@@ -3821,11 +3825,15 @@ bool32 ring_finishRace(void)
             {
                 for (i = 0; i < sRing.count; i++)
                     if (sPlaces[i] < 8)
-                        sRoundScores[sPlaces[i]] += linkPlacePoints[i];
+                    {
+                        u32 total = (u32)sRoundScores[sPlaces[i]] + linkPlacePoints[i];
+                        sRoundScores[sPlaces[i]] = (u16)(total > 9999u ? 9999u : total);
+                    }
             }
             else if (sRing.count > 0 && sPlaces[0] < 8)
             {
-                sRoundScores[sPlaces[0]] += 1;
+                if (sRoundScores[sPlaces[0]] < 9999u)
+                    sRoundScores[sPlaces[0]] += 1;
             }
         }
         scene_setMainFunc(results_main);
@@ -4174,6 +4182,50 @@ static void ring_applyResultsPlayerColors(u32 rowCount, const NativeResultRow* r
     }
 }
 
+/* Render a 2-to-4 digit score (0..9999) right-aligned at cols 21..24 of a
+ * standings row, preserving stock 2-digit "00".."99" layout for scores < 100
+ * and avoiding tile overflow past '9' (0x109) when scores reach 100..9999. */
+static void ring_drawStandingRowScore(u32 row, s32 points, u16* map)
+{
+    u32 rTop = (3u + row * 2u) * 32u;
+    u32 rBot = (4u + row * 2u) * 32u;
+    u16 palBits = (u16)(map[rTop + 24u] & 0xF000u);
+    u32 v = (points < 0) ? 0u : ((u32)points > 9999u ? 9999u : (u32)points);
+    u32 rem = v;
+    u32 d0 = 0, d1 = 0, d2 = 0, d3;
+    while (rem >= 1000u) { rem -= 1000u; d0++; }
+    while (rem >= 100u)  { rem -= 100u;  d1++; }
+    while (rem >= 10u)   { rem -= 10u;   d2++; }
+    d3 = rem;
+
+    if (v >= 1000u)
+    {
+        map[rTop + 21u] = (u16)((0x100u + d0) | palBits);
+        map[rBot + 21u] = (u16)((0x120u + d0) | palBits);
+    }
+    else
+    {
+        map[rTop + 21u] = 0;
+        map[rBot + 21u] = 0;
+    }
+
+    if (v >= 100u)
+    {
+        map[rTop + 22u] = (u16)((0x100u + d1) | palBits);
+        map[rBot + 22u] = (u16)((0x120u + d1) | palBits);
+    }
+    else
+    {
+        map[rTop + 22u] = 0;
+        map[rBot + 22u] = 0;
+    }
+
+    map[rTop + 23u] = (u16)((0x100u + d2) | palBits);
+    map[rBot + 23u] = (u16)((0x120u + d2) | palBits);
+    map[rTop + 24u] = (u16)((0x100u + d3) | palBits);
+    map[rBot + 24u] = (u16)((0x120u + d3) | palBits);
+}
+
 static bool32 results_main(void)
 {
     extern u16 gKeyTriggerBuf[8], gKeyBuf[8];
@@ -4233,10 +4285,14 @@ static bool32 results_main(void)
      * retaining its whole-course map instead of loading score-page art. */
     if (!(isRing && sRing.monitor))
     {
+        u16* map = map_getBufferPtr(0);
         results_loadStandingsGraphics();
         ring_loadResultsHeading();
         for (i = 0; i < rowCount; i++)
-            results_drawStandingRow(i, &rows[i], 2, map_getBufferPtr(0));
+        {
+            results_drawStandingRow(i, &rows[i], 2, map);
+            ring_drawStandingRowScore(i, rows[i].previousPoints, map);
+        }
         if (isRing)
             ring_applyResultsPlayerRowPalettes(rowCount);
         map_setBufferDestination(0, (void*)0x06003800);
@@ -4269,13 +4325,15 @@ static bool32 results_main(void)
         if (!(isRing && sRing.monitor) && sGame != GP_MODE && frame >= 24 && (frame & 3) == 0)
         {
             bool32 anyLeft = FALSE;
+            u16* map = map_getBufferPtr(0);
             for (i = 0; i < rowCount; i++)
             {
                 if (rows[i].awardedPoints > 0)
                 {
                     rows[i].previousPoints++;
                     rows[i].awardedPoints--;
-                    results_drawStandingRow(i, &rows[i], 2, map_getBufferPtr(0));
+                    results_drawStandingRow(i, &rows[i], 2, map);
+                    ring_drawStandingRowScore(i, rows[i].previousPoints, map);
                     anyLeft = TRUE;
                 }
             }

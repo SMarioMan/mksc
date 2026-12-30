@@ -69,6 +69,12 @@ def default_suites(root: Path, runner: Path, bios: Path, rom: Path, elf: Path, s
         ('audio-quality-stereo-e2e', ['python3', 'tools/ring/test_audio_quality_and_stereo_e2e.py', '--runner', runner, '--bios', bios, '--rom', rom, '--elf', elf]),
         ('link-error-reentry', ['python3', 'tools/ring/test_link_error_and_reentry.py', '--runner', runner, '--bios', bios, '--rom', rom, '--elf', elf]),
         ('wave3-gameplay-edges', ['python3', 'tools/ring/test_wave3_gameplay_edges.py', '--runner', runner, '--bios', bios, '--rom', rom, '--elf', elf, '--stock-rom', stock]),
+        ('nor-flash-protocol', ['python3', 'tools/ring/test_nor_flash_protocol.py']),
+        ('options-perf-and-ui', ['python3', 'tools/ring/test_options_perf_and_ui.py', '--runner', runner, '--bios', bios, '--rom', rom, '--sym', sym]),
+        ('results-colors-and-scoring', ['python3', 'tools/ring/test_results_colors_and_scoring.py', '--runner', runner, '--bios', bios, '--rom', rom, '--elf', elf]),
+        ('mirror-trophies-persistence', ['python3', 'tools/ring/test_mirror_trophies_persistence.py', '--runner', runner, '--bios', bios, '--rom', rom]),
+        ('ghost-spilled-live-e2e', ['python3', 'tools/ring/test_ghost_spilled_live_e2e.py', '--runner', runner, '--bios', bios, '--rom', rom, '--stock-rom', stock]),
+        ('shuffle-bag-and-subpixel', ['python3', 'tools/ring/test_shuffle_bag_and_subpixel.py', '--runner', runner, '--bios', bios, '--rom', rom]),
     ]
     for name, cmd in optional_new:
         if (root / cmd[1]).exists():

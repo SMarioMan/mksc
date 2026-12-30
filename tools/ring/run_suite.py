@@ -304,6 +304,23 @@ def main():
     step('wave3-gameplay-edges',
          ['python3', 'tools/ring/test_wave3_gameplay_edges.py', '--runner', runner, '--bios', bios,
           '--rom', def_rom, '--elf', def_elf, '--stock-rom', root / 'mksc.gba'])
+    step('nor-flash-protocol',
+         ['python3', 'tools/ring/test_nor_flash_protocol.py'])
+    step('options-perf-and-ui',
+         ['python3', 'tools/ring/test_options_perf_and_ui.py', '--runner', runner, '--bios', bios,
+          '--rom', def_rom, '--sym', def_sym])
+    step('results-colors-and-scoring',
+         ['python3', 'tools/ring/test_results_colors_and_scoring.py', '--runner', runner, '--bios', bios,
+          '--rom', def_rom, '--elf', def_elf])
+    step('mirror-trophies-persistence',
+         ['python3', 'tools/ring/test_mirror_trophies_persistence.py', '--runner', runner, '--bios', bios,
+          '--rom', def_rom])
+    step('ghost-spilled-live-e2e',
+         ['python3', 'tools/ring/test_ghost_spilled_live_e2e.py', '--runner', runner, '--bios', bios,
+          '--rom', def_rom, '--stock-rom', root / 'mksc.gba'])
+    step('shuffle-bag-and-subpixel',
+         ['python3', 'tools/ring/test_shuffle_bag_and_subpixel.py', '--runner', runner, '--bios', bios,
+          '--rom', def_rom])
 
     # 4. Max-Stress 8P Performance, Rendering, Fault Injection, Map Display & Endurance
     step('menu-perf-max-stress',
