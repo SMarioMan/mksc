@@ -151,62 +151,43 @@ static u16* optBackBuf(void)
     return (u16*)((REG_DISPCNT & 0x10) ? VRAM : VRAM + 0xA000);
 }
 
-static void optPixel(u16* fb, int x, int y, u8 c)
-{
-    u32 idx;
-    u16 w;
-    if ((u32)x >= 240 || (u32)y >= 160) return;
-    idx = (u32)(y * 120 + (x >> 1));
-    w = fb[idx];
-    if (x & 1)
-        fb[idx] = (u16)((w & 0x00FF) | ((u16)c << 8));
-    else
-        fb[idx] = (u16)((w & 0xFF00) | c);
-}
+/* EWRAM shadow buffer covering active UI scanlines y = 6..153 (148 * 240 = 35,520 B).
+ * Placed in 0x02020400..0x02028EBF (stock gGhostSlotBuffers + gTempBuffer, completely
+ * idle during Options and strictly below gFlashSectorBuf at 0x02029400).
+ * Byte-addressable EWRAM avoids VRAM 16-bit RMWs and 300+ per-scanline DMA stalls. */
+#define OPT_SHADOW_Y0  6
+#define OPT_SHADOW_H   148
+#define OPT_SHADOW_FB  ((u8*)0x02020400)
 
-static void optRect(u16* fb, int x, int y, int w, int h, u8 c)
+static void optRect(u8* fb, int x, int y, int w, int h, u8 c)
 {
     int r, col, endX;
-    u16 pair = (u16)(c | ((u16)c << 8));
-    u32 quad = (u32)pair | ((u32)pair << 16);
+    u32 quad = (u32)c | ((u32)c << 8) | ((u32)c << 16) | ((u32)c << 24);
     if (x < 0) { w += x; x = 0; }
     endX = x + w;
     if (endX > 240) endX = 240;
     if (x >= endX) return;
     for (r = y; r < y + h; r++)
     {
-        u16* rowPtr;
-        if ((u32)r >= 160) continue;
-        rowPtr = fb + r * 120;
+        int sr = r - OPT_SHADOW_Y0;
+        u8* rowPtr;
+        if ((u32)sr >= OPT_SHADOW_H) continue;
+        rowPtr = fb + sr * 240;
         col = x;
-        if (col & 1) { optPixel(fb, col, r, c); col++; }
-        if ((col & 2) && col + 1 < endX)
-        {
-            rowPtr[col >> 1] = pair;
-            col += 2;
-        }
-        if (endX - col >= 16)
-        {
-            u32 bytes = (u32)((endX - col) & ~3);
-            DMA_FILL(3, quad, &rowPtr[col >> 1], bytes, 32);
-            col += (int)bytes;
-        }
+        while ((col & 3) && col < endX)
+            rowPtr[col++] = c;
         while (col + 3 < endX)
         {
-            *(u32*)&rowPtr[col >> 1] = quad;
+            *(u32*)(rowPtr + col) = quad;
             col += 4;
         }
-        if (col + 1 < endX)
-        {
-            rowPtr[col >> 1] = pair;
-            col += 2;
-        }
-        if (col < endX) optPixel(fb, col, r, c);
+        while (col < endX)
+            rowPtr[col++] = c;
     }
 }
 
 __attribute__((noinline))
-static void optFrame(u16* fb, int x, int y, int w, int h, u8 fill, u8 border, u8 highlight)
+static void optFrame(u8* fb, int x, int y, int w, int h, u8 fill, u8 border, u8 highlight)
 {
     optRect(fb, x + 1, y + 1, w - 2, h - 2, fill);
     optRect(fb, x + 1, y, w - 2, 1, border);
@@ -216,39 +197,38 @@ static void optFrame(u16* fb, int x, int y, int w, int h, u8 fill, u8 border, u8
     optRect(fb, x + 2, y + 1, w - 4, 1, highlight);
 }
 
-static inline void optRowPixel(u16* rowPtr, int x, u8 c)
-{
-    u16* p = rowPtr + (x >> 1);
-    u16 w = *p;
-    if (x & 1)
-        *p = (u16)((w & 0x00FF) | ((u16)c << 8));
-    else
-        *p = (u16)((w & 0xFF00) | c);
-}
-
 __attribute__((noinline))
-static void optText(u16* fb, int x, int y, const char* s, u8 fg, u8 shadow)
+static void optText(u8* fb, int x, int y, const char* s, u8 fg, u8 shadow)
 {
+    int sy = y - OPT_SHADOW_Y0;
+    if (sy < 0 || sy + 8 > OPT_SHADOW_H) return;
     while (*s)
     {
         int g = optGlyph(*s++);
-        int row;
-        if (g != 36 && x >= 0 && x + 6 <= 240 && y >= 0 && y + 8 <= 160)
+        if (g != 36 && x >= 0 && x + 6 <= 240)
         {
             const u8* glyph = sOptFont[g];
-            u16* rowPtr = fb + y * 120;
-            for (row = 0; row < 7; row++, rowPtr += 120)
+            u8* rowPtr = fb + sy * 240 + x;
+            int row;
+            for (row = 0; row < 7; row++, rowPtr += 240)
             {
                 u8 bits = glyph[row];
-                int col;
                 if (!bits) continue;
-                for (col = 0; col < 5; col++)
+                if (shadow)
                 {
-                    if (bits & (0x10 >> col))
-                    {
-                        if (shadow) optRowPixel(rowPtr + 120, x + col + 1, shadow);
-                        optRowPixel(rowPtr, x + col, fg);
-                    }
+                    if (bits & 0x10) { rowPtr[241] = shadow; rowPtr[0] = fg; }
+                    if (bits & 0x08) { rowPtr[242] = shadow; rowPtr[1] = fg; }
+                    if (bits & 0x04) { rowPtr[243] = shadow; rowPtr[2] = fg; }
+                    if (bits & 0x02) { rowPtr[244] = shadow; rowPtr[3] = fg; }
+                    if (bits & 0x01) { rowPtr[245] = shadow; rowPtr[4] = fg; }
+                }
+                else
+                {
+                    if (bits & 0x10) rowPtr[0] = fg;
+                    if (bits & 0x08) rowPtr[1] = fg;
+                    if (bits & 0x04) rowPtr[2] = fg;
+                    if (bits & 0x02) rowPtr[3] = fg;
+                    if (bits & 0x01) rowPtr[4] = fg;
                 }
             }
         }
@@ -256,26 +236,31 @@ static void optText(u16* fb, int x, int y, const char* s, u8 fg, u8 shadow)
     }
 }
 
-static void optDrawBg(u16* fb, int scroll)
+static void optInitStaticBg(void)
 {
     extern u32 ring_ewramScratch[128];
     u32* lineA = &ring_ewramScratch[0];
     u32* lineB = &ring_ewramScratch[60];
+    u16* page0 = (u16*)VRAM;
+    u16* page1 = (u16*)(VRAM + 0xA000);
+    u8* shadow = OPT_SHADOW_FB;
     int y, x;
-    int sx = scroll & 31;
     for (x = 0; x < 240; x += 4)
     {
-        u32 a0 = (((x + sx) >> 4) & 1) ? 2u : 1u;
-        u32 a1 = (((x + 1 + sx) >> 4) & 1) ? 2u : 1u;
-        u32 a2 = (((x + 2 + sx) >> 4) & 1) ? 2u : 1u;
-        u32 a3 = (((x + 3 + sx) >> 4) & 1) ? 2u : 1u;
+        u32 a0 = ((x >> 4) & 1) ? 2u : 1u;
+        u32 a1 = (((x + 1) >> 4) & 1) ? 2u : 1u;
+        u32 a2 = (((x + 2) >> 4) & 1) ? 2u : 1u;
+        u32 a3 = (((x + 3) >> 4) & 1) ? 2u : 1u;
         lineA[x >> 2] = a0 | (a1 << 8) | (a2 << 16) | (a3 << 24);
         lineB[x >> 2] = (3u - a0) | ((3u - a1) << 8) | ((3u - a2) << 16) | ((3u - a3) << 24);
     }
     for (y = 0; y < 160; y++)
     {
-        const u32* src = (((y + sx) >> 4) & 1) ? lineB : lineA;
-        DmaCopy32(3, src, fb + y * 120, 240);
+        const u32* src = ((y >> 4) & 1) ? lineB : lineA;
+        DmaCopy32(3, src, page0 + y * 120, 240);
+        DmaCopy32(3, src, page1 + y * 120, 240);
+        if (y >= OPT_SHADOW_Y0 && y < OPT_SHADOW_Y0 + OPT_SHADOW_H)
+            DmaCopy32(3, src, shadow + (y - OPT_SHADOW_Y0) * 240, 240);
     }
 }
 
@@ -697,67 +682,105 @@ static void optToggleRow(int row, int dir, int playingId, bool32 fastTempo)
     }
 }
 
-static void optDrawFrame(int tab, int cursor, int optScroll, int scroll, int bgmIdx, int sfxId, int stMode, bool32 fastTempo, int playingId)
+static void optDrawOptionRow(u8* fb, int visIdx, int row, bool32 sel, bool32 clearBg)
 {
-    u16* fb = optBackBuf();
+    int ry = 29 + visIdx * 10;
+    char val[16];
+    u8 vc = 6;
+    if (sel)
+    {
+        optRect(fb, 11, ry - 1, 214, 9, 5);
+        if (clearBg)
+            optRect(fb, 11, ry + 8, 214, 1, 3);
+    }
+    else if (clearBg)
+    {
+        optRect(fb, 11, ry - 1, 214, 10, 3);
+    }
+    optText(fb, sel ? 20 : 15, ry, sOptMeta[row].name, 6, 4);
+    if (sel)
+        optText(fb, 12, ry, ">", 8, 4);
+    optValueText(row, val, &vc);
+    optText(fb, 156, ry, val, vc, 4);
+    if (sel)
+    {
+        optText(fb, 148, ry, "<", 8, 4);
+        optText(fb, 216, ry, ">", 8, 4);
+    }
+}
+
+static void optDrawOptionFooter(u8* fb, int cursor)
+{
+    const char* tag = sOptMeta[cursor].isHost ? "HOST:" : "LOCAL:";
+    u8 tagColor = sOptMeta[cursor].isHost ? 8 : 9;
+    int descX = sOptMeta[cursor].isHost ? 48 : 54;
+    optFrame(fb, 8, 136, 224, 18, 3, 4, 12);
+    optText(fb, 14, 142, tag, tagColor, 4);
+    optText(fb, descX, 142, sOptMeta[cursor].desc, 6, 4);
+}
+
+#define OPT_DIRTY_FOOTER (1u << 10)
+#define OPT_DIRTY_FULL   (1u << 11)
+#define OPT_DIRTY_TABS   (1u << 12)
+
+static void optBlitBand(u16* dstPage, int y0, int h)
+{
+    DmaCopy32(3, OPT_SHADOW_FB + (y0 - OPT_SHADOW_Y0) * 240, dstPage + y0 * 120, (u32)(h * 240));
+}
+
+static void optDrawFrame(int tab, int cursor, int optScroll, int bgmIdx, int sfxId, int stMode,
+                         bool32 fastTempo, int playingId, u32 dirtyNow, u32 pageDirty[2])
+{
+    u8* fb = OPT_SHADOW_FB;
+    int backPage = (REG_DISPCNT & 0x10) ? 0 : 1;
+    u16* dst = (u16*)(backPage ? (VRAM + 0xA000) : VRAM);
+    u32 blitMask;
     int i;
-    optDrawBg(fb, scroll >> 2);
 
-    /* Top tab bar */
-    optFrame(fb, 8, 6, 108, 16, tab == 0 ? 5 : 3, 4, tab == 0 ? 8 : 12);
-    optFrame(fb, 124, 6, 108, 16, tab == 1 ? 5 : 3, 4, tab == 1 ? 8 : 12);
-    optText(fb, 34, 11, "OPTIONS", tab == 0 ? 8 : 11, 4);
-    optText(fb, 142, 11, "SOUND TEST", tab == 1 ? 8 : 11, 4);
-
-    /* Main content card */
-    optFrame(fb, 8, 25, 224, 108, 3, 4, 12);
+    if (dirtyNow & OPT_DIRTY_TABS)
+    {
+        /* Top tab bar */
+        optFrame(fb, 8, 6, 108, 16, tab == 0 ? 5 : 3, 4, tab == 0 ? 8 : 12);
+        optFrame(fb, 124, 6, 108, 16, tab == 1 ? 5 : 3, 4, tab == 1 ? 8 : 12);
+        optText(fb, 34, 11, "OPTIONS", tab == 0 ? 8 : 11, 4);
+        optText(fb, 142, 11, "SOUND TEST", tab == 1 ? 8 : 11, 4);
+    }
 
     if (tab == 0)
     {
         int visible = OPT_ROW_COUNT < OPT_VISIBLE_ROWS ? OPT_ROW_COUNT : OPT_VISIBLE_ROWS;
-        for (i = 0; i < visible; i++)
+        if (dirtyNow & OPT_DIRTY_FULL)
         {
-            int row = optScroll + i;
-            int ry = 29 + i * 10;
-            char val[16];
-            u8 vc = 6;
-            bool32 sel = (row == cursor);
-            if (sel)
-                optRect(fb, 11, ry - 1, 214, 9, 5);
-            optText(fb, sel ? 20 : 15, ry, sOptMeta[row].name, 6, 4);
-            if (sel)
-                optText(fb, 12, ry, ">", 8, 4);
-            optValueText(row, val, &vc);
-            optText(fb, 156, ry, val, vc, 4);
-            if (sel)
+            optFrame(fb, 8, 25, 224, 108, 3, 4, 12);
+            for (i = 0; i < visible; i++)
+                optDrawOptionRow(fb, i, optScroll + i, (optScroll + i) == cursor, FALSE);
+            if (OPT_ROW_COUNT > OPT_VISIBLE_ROWS)
             {
-                optText(fb, 148, ry, "<", 8, 4);
-                optText(fb, 216, ry, ">", 8, 4);
+                int trackH = 98;
+                int thumbH = (trackH * OPT_VISIBLE_ROWS) / OPT_ROW_COUNT;
+                int maxScroll = OPT_ROW_COUNT - OPT_VISIBLE_ROWS;
+                int thumbY = 29 + (optScroll * (trackH - thumbH)) / maxScroll;
+                optRect(fb, 227, 29, 2, trackH, 4);
+                optRect(fb, 227, thumbY, 2, thumbH, 12);
             }
+            optDrawOptionFooter(fb, cursor);
         }
-        if (OPT_ROW_COUNT > OPT_VISIBLE_ROWS)
+        else
         {
-            int trackH = 98;
-            int thumbH = (trackH * OPT_VISIBLE_ROWS) / OPT_ROW_COUNT;
-            int maxScroll = OPT_ROW_COUNT - OPT_VISIBLE_ROWS;
-            int thumbY = 29 + (optScroll * (trackH - thumbH)) / maxScroll;
-            optRect(fb, 227, 29, 2, trackH, 4);
-            optRect(fb, 227, thumbY, 2, thumbH, 12);
-        }
-        /* Footer scope tag + plain-English description */
-        {
-            const char* tag = sOptMeta[cursor].isHost ? "HOST:" : "LOCAL:";
-            u8 tagColor = sOptMeta[cursor].isHost ? 8 : 9;
-            int descX = sOptMeta[cursor].isHost ? 48 : 54;
-            optFrame(fb, 8, 136, 224, 18, 3, 4, 12);
-            optText(fb, 14, 142, tag, tagColor, 4);
-            optText(fb, descX, 142, sOptMeta[cursor].desc, 6, 4);
+            for (i = 0; i < visible; i++)
+            {
+                if (dirtyNow & (1u << i))
+                    optDrawOptionRow(fb, i, optScroll + i, (optScroll + i) == cursor, TRUE);
+            }
+            if (dirtyNow & OPT_DIRTY_FOOTER)
+                optDrawOptionFooter(fb, cursor);
         }
     }
     else
     {
         /* Sound Test / Jukebox UI */
         char num[8];
+        optFrame(fb, 8, 25, 224, 108, 3, 4, 12);
         optText(fb, 16, 32, stMode == 0 ? "> BGM JUKEBOX" : "  BGM JUKEBOX", stMode == 0 ? 8 : 11, 4);
         optText(fb, 132, 32, stMode == 1 ? "> SFX / VOICE" : "  SFX / VOICE", stMode == 1 ? 8 : 11, 4);
         optRect(fb, 14, 43, 212, 1, 12);
@@ -800,6 +823,28 @@ static void optDrawFrame(int tab, int cursor, int optScroll, int scroll, int bgm
         optText(fb, 198, 142, fastTempo ? "FAST" : "NORM", fastTempo ? 8 : 10, 4);
     }
 
+    pageDirty[0] |= dirtyNow;
+    pageDirty[1] |= dirtyNow;
+    blitMask = pageDirty[backPage];
+    if (blitMask & OPT_DIRTY_TABS)
+    {
+        optBlitBand(dst, OPT_SHADOW_Y0, OPT_SHADOW_H);
+    }
+    else if (blitMask & OPT_DIRTY_FULL)
+    {
+        optBlitBand(dst, 25, 129);
+    }
+    else
+    {
+        for (i = 0; i < OPT_VISIBLE_ROWS; i++)
+        {
+            if (blitMask & (1u << i))
+                optBlitBand(dst, 28 + i * 10, 10);
+        }
+        if (blitMask & OPT_DIRTY_FOOTER)
+            optBlitBand(dst, 136, 18);
+    }
+    pageDirty[backPage] = 0;
     sOptPageReady = 1;
 }
 
@@ -825,7 +870,7 @@ static bool32 optAnyAudioPlaying(void)
 
 bool32 ringOptions_main(void)
 {
-    extern u16 gKeyTriggerBuf[8];
+    extern u16 gKeyTriggerBuf[8], gKeyRepeatTriggerBuf[8];
     int tab = 0;
     int cursor = 0;
     int optScroll = 0;
@@ -835,8 +880,8 @@ bool32 ringOptions_main(void)
     int playingId = SONG_MENU;
     bool32 fastTempo = FALSE;
     bool32 dirty = FALSE;
-    bool32 needsDraw = FALSE;
-    int scroll = 0;
+    u32 dirtyMask = 0;
+    u32 pageDirty[2] = { 0, 0 };
 
     ringSettings_ensureInit();
     scene_setVBlankFunc(0);
@@ -853,12 +898,17 @@ bool32 ringOptions_main(void)
     REG_BG2X = 0;
     REG_BG2Y = 0;
     ring_transformPalette(sOptPalette, (u16*)PLTT, 16);
-    CpuFastFill(0, (void*)VRAM, 0x14000);
+    optInitStaticBg();
     sOptPageReady = 0;
     REG_DISPCNT = DISPCNT_FORCED_BLANK | DISPCNT_MODE_4 | DISPCNT_BG2_ON;
     /* Render initial frame into back buffer (page 1) while display is still blanked,
      * then wait for VBlank before unblanking onto page 1 so Title VRAM never flashes. */
-    optDrawFrame(tab, cursor, optScroll, scroll, bgmIdx, sfxId, stMode, fastTempo, playingId);
+    optDrawFrame(tab, cursor, optScroll, bgmIdx, sfxId, stMode, fastTempo, playingId,
+                 OPT_DIRTY_TABS | OPT_DIRTY_FULL, pageDirty);
+    /* Mirror initial full screen onto page 0 as well so incremental updates work immediately on both pages. */
+    optBlitBand((u16*)VRAM, OPT_SHADOW_Y0, OPT_SHADOW_H);
+    pageDirty[0] = 0;
+    pageDirty[1] = 0;
     sOptPageReady = 0;
     VBlankIntrWait();
     REG_DISPCNT = DISPCNT_MODE_4 | DISPCNT_BG2_ON | 0x10;
@@ -867,41 +917,41 @@ bool32 ringOptions_main(void)
 
     while (1)
     {
-        u16 trig;
-        if (needsDraw)
+        u16 trig, rep;
+        if (dirtyMask)
         {
-            optDrawFrame(tab, cursor, optScroll, scroll, bgmIdx, sfxId, stMode, fastTempo, playingId);
-            needsDraw = FALSE;
+            optDrawFrame(tab, cursor, optScroll, bgmIdx, sfxId, stMode, fastTempo, playingId,
+                         dirtyMask, pageDirty);
+            dirtyMask = 0;
         }
         main_frameProc();
         trig = gKeyTriggerBuf[0];
+        rep = gKeyRepeatTriggerBuf[0];
 
         if (trig & (L_BUTTON | R_BUTTON))
         {
             tab ^= 1;
-            needsDraw = TRUE;
+            dirtyMask |= OPT_DIRTY_TABS | OPT_DIRTY_FULL;
             m4aSongNumStart(0x93);
         }
         else if (tab == 0)
         {
-            if (trig & DPAD_UP)
+            if (rep & (DPAD_UP | DPAD_DOWN))
             {
-                cursor = (cursor > 0) ? cursor - 1 : OPT_ROW_COUNT - 1;
+                int prevCursor = cursor;
+                int prevScroll = optScroll;
+                if (rep & DPAD_UP)
+                    cursor = (cursor > 0) ? cursor - 1 : OPT_ROW_COUNT - 1;
+                else
+                    cursor = (cursor + 1 < OPT_ROW_COUNT) ? cursor + 1 : 0;
                 if (cursor < optScroll)
                     optScroll = cursor;
                 else if (cursor >= optScroll + OPT_VISIBLE_ROWS)
                     optScroll = cursor - OPT_VISIBLE_ROWS + 1;
-                needsDraw = TRUE;
-                m4aSongNumStart(SONG_141);
-            }
-            else if (trig & DPAD_DOWN)
-            {
-                cursor = (cursor + 1 < OPT_ROW_COUNT) ? cursor + 1 : 0;
-                if (cursor < optScroll)
-                    optScroll = cursor;
-                else if (cursor >= optScroll + OPT_VISIBLE_ROWS)
-                    optScroll = cursor - OPT_VISIBLE_ROWS + 1;
-                needsDraw = TRUE;
+                if (optScroll != prevScroll)
+                    dirtyMask |= OPT_DIRTY_FULL;
+                else
+                    dirtyMask |= (1u << (prevCursor - optScroll)) | (1u << (cursor - optScroll)) | OPT_DIRTY_FOOTER;
                 m4aSongNumStart(SONG_141);
             }
             else if (trig & (DPAD_LEFT | DPAD_RIGHT | A_BUTTON))
@@ -909,7 +959,7 @@ bool32 ringOptions_main(void)
                 int dir = (trig & DPAD_LEFT) ? -1 : 1;
                 optToggleRow(cursor, dir, playingId, fastTempo);
                 dirty = TRUE;
-                needsDraw = TRUE;
+                dirtyMask |= (1u << (cursor - optScroll));
                 m4aSongNumStart(SONG_142);
             }
             else if (trig & B_BUTTON)
@@ -923,13 +973,13 @@ bool32 ringOptions_main(void)
             if (trig & START_BUTTON)
             {
                 stMode ^= 1;
-                needsDraw = TRUE;
+                dirtyMask |= OPT_DIRTY_FULL;
                 m4aSongNumStart(SONG_141);
             }
             else if (trig & SELECT_BUTTON)
             {
                 fastTempo = !fastTempo;
-                needsDraw = TRUE;
+                dirtyMask |= OPT_DIRTY_FULL;
                 if (playingId >= 0)
                     m4aMPlayTempoControl(gMPlayTable[gSongTable[playingId].ms].info, fastTempo ? 320 : 256);
                 else
@@ -938,36 +988,36 @@ bool32 ringOptions_main(void)
             }
             else if (stMode == 0)
             {
-                if (trig & DPAD_UP)
+                if (rep & DPAD_UP)
                 {
                     bgmIdx = (bgmIdx > 0) ? bgmIdx - 1 : BGM_LIST_COUNT - 1;
-                    needsDraw = TRUE;
+                    dirtyMask |= OPT_DIRTY_FULL;
                     m4aSongNumStart(SONG_141);
                 }
-                else if (trig & DPAD_DOWN)
+                else if (rep & DPAD_DOWN)
                 {
                     bgmIdx = (bgmIdx + 1 < BGM_LIST_COUNT) ? bgmIdx + 1 : 0;
-                    needsDraw = TRUE;
+                    dirtyMask |= OPT_DIRTY_FULL;
                     m4aSongNumStart(SONG_141);
                 }
-                else if (trig & DPAD_LEFT)
+                else if (rep & DPAD_LEFT)
                 {
                     bgmIdx -= 5;
                     if (bgmIdx < 0) bgmIdx += BGM_LIST_COUNT;
-                    needsDraw = TRUE;
+                    dirtyMask |= OPT_DIRTY_FULL;
                     m4aSongNumStart(SONG_141);
                 }
-                else if (trig & DPAD_RIGHT)
+                else if (rep & DPAD_RIGHT)
                 {
                     bgmIdx += 5;
                     if (bgmIdx >= BGM_LIST_COUNT) bgmIdx -= BGM_LIST_COUNT;
-                    needsDraw = TRUE;
+                    dirtyMask |= OPT_DIRTY_FULL;
                     m4aSongNumStart(SONG_141);
                 }
                 else if (trig & A_BUTTON)
                 {
                     playingId = sBgmList[bgmIdx].id;
-                    needsDraw = TRUE;
+                    dirtyMask |= OPT_DIRTY_FULL;
                     m4aMPlayAllStop();
                     m4aSongNumStart((u16)playingId);
                     m4aMPlayTempoControl(gMPlayTable[gSongTable[playingId].ms].info, fastTempo ? 320 : 256);
@@ -978,7 +1028,7 @@ bool32 ringOptions_main(void)
                     {
                         m4aMPlayAllStop();
                         playingId = -1;
-                        needsDraw = TRUE;
+                        dirtyMask |= OPT_DIRTY_FULL;
                     }
                     else
                     {
@@ -989,10 +1039,10 @@ bool32 ringOptions_main(void)
             }
             else
             {
-                if (trig & DPAD_LEFT) { sfxId = (sfxId > 70) ? sfxId - 1 : 402; needsDraw = TRUE; }
-                else if (trig & DPAD_RIGHT) { sfxId = (sfxId < 402) ? sfxId + 1 : 70; needsDraw = TRUE; }
-                else if (trig & DPAD_UP) { sfxId = (sfxId + 10 <= 402) ? sfxId + 10 : 70; needsDraw = TRUE; }
-                else if (trig & DPAD_DOWN) { sfxId = (sfxId - 10 >= 70) ? sfxId - 10 : 402; needsDraw = TRUE; }
+                if (rep & DPAD_LEFT) { sfxId = (sfxId > 70) ? sfxId - 1 : 402; dirtyMask |= OPT_DIRTY_FULL; }
+                else if (rep & DPAD_RIGHT) { sfxId = (sfxId < 402) ? sfxId + 1 : 70; dirtyMask |= OPT_DIRTY_FULL; }
+                else if (rep & DPAD_UP) { sfxId = (sfxId + 10 <= 402) ? sfxId + 10 : 70; dirtyMask |= OPT_DIRTY_FULL; }
+                else if (rep & DPAD_DOWN) { sfxId = (sfxId - 10 >= 70) ? sfxId - 10 : 402; dirtyMask |= OPT_DIRTY_FULL; }
                 else if (trig & A_BUTTON)
                 {
                     optStopSfxPlayers();
@@ -1004,7 +1054,7 @@ bool32 ringOptions_main(void)
                     {
                         m4aMPlayAllStop();
                         playingId = -1;
-                        needsDraw = TRUE;
+                        dirtyMask |= OPT_DIRTY_FULL;
                     }
                     else
                     {
