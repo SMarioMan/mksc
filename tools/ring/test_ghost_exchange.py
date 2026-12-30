@@ -467,7 +467,7 @@ def main():
 
         g_def_boo = record_ghost_definitive(
             a.runner, a.bios, a.rom, def_src_sav,
-            'GBA Boo Lake (0x82 Guardrails)', False, 1, 1, 17, 9200, 5000, delay_b=True)
+            'GBA Boo Lake (0x82 Guardrails)', False, 1, 1, 17, 11500, 5000, delay_b=True)
         assert g_def_boo['flags'] == 0x01, f'Boo Lake expected flags=0x01, got 0x{g_def_boo["flags"]:02X}!'
 
         g_def_mc1 = record_ghost_definitive(

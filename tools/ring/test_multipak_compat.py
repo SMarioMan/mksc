@@ -66,17 +66,17 @@ def create_all_flags_save(runner: Path, bios: Path, rom: Path, sav_path: Path):
     press(ev, 610, 0, DOWN, 6)   # Options
     press(ev, 640, 0, A, 6)      # Enter Options
     f = 730
-    # Row 0 = BC2 (already JP=ON by default)
-    press(ev, f, 0, DOWN, 6); f += 14       # Row 1 = BATTLE CPU FILL
-    press(ev, f, 0, RIGHT, 6); f += 14      # -> 4P
-    press(ev, f, 0, DOWN, 6); f += 14       # Row 2 = SHARED AUDIO
-    press(ev, f, 0, RIGHT, 6); f += 14      # -> ON
-    press(ev, f, 0, DOWN, 6); f += 14       # Row 3 = LINK SCORING (already MODERN)
-    press(ev, f, 0, DOWN, 6); f += 14       # Row 4 = AUTO-DRIVE
-    press(ev, f, 0, RIGHT, 6); f += 14      # -> ALL
-    for _ in range(9):                      # Rows 5..13 -> UNLOCK ALL
-        press(ev, f, 0, DOWN, 6); f += 14
-    press(ev, f, 0, RIGHT, 6); f += 14      # -> ON
+    # Wrap to last row: OPT_ROW_UNLOCK_ALL -> ON
+    press(ev, f, 0, UP, 6); f += 16
+    press(ev, f, 0, RIGHT, 6); f += 16      # UNLOCK ALL -> ON
+    press(ev, f, 0, DOWN, 6); f += 16       # Wrap back to Row 0 = BC2
+    press(ev, f, 0, DOWN, 6); f += 16       # Row 1 = BATTLE CPU FILL
+    press(ev, f, 0, RIGHT, 6); f += 16      # -> 4P
+    press(ev, f, 0, DOWN, 6); f += 16       # Row 2 = LINK SCORING (already MODERN)
+    press(ev, f, 0, DOWN, 6); f += 16       # Row 3 = SHARED AUDIO
+    press(ev, f, 0, RIGHT, 6); f += 16      # -> ON
+    press(ev, f, 0, DOWN, 6); f += 16       # Row 4 = AUTO-DRIVE
+    press(ev, f, 0, RIGHT, 6); f += 16      # -> ALL
     press(ev, f + 20, 0, B, 6)              # Exit & Save
     with tempfile.TemporaryDirectory() as td:
         csv = Path(td) / 'in.csv'

@@ -1,12 +1,39 @@
+#ifndef RING_SAVE_HOST_SIM
 #include "gba/gba.h"
 #include "gba/flash_internal.h"
 #include "ringSave.h"
+#endif
 
 #ifdef MKSC_RING
 
-#define SRAM_BASE_PTR ((vu8*)0x0E000000)
-#define ROM_BASE_U16  ((vu16*)0x08000000)
-#define ROM_SLOT_U8   ((const vu8*)RING_SAVE_ROM_SLOT_ADDR)
+#ifdef RING_SAVE_HOST_SIM
+#include <stdint.h>
+typedef uintptr_t NorArgU;
+#define BUS_PTR8       BusPtr8
+#define BUS_CPTR8      BusPtr8
+#define BUS_PTR16      BusPtr16
+#define BUS_CPTR32     BusPtr32
+#define BUS_CAST8(x)   BusPtr8((u32)(x))
+#define BUS_CCAST8(x)  BusPtr8((u32)(x))
+#define BUS_CAST16(x)  BusPtr16((u32)(x))
+#define BUS_CCAST32(x) BusPtr32((u32)(x))
+#define BUS_ADDR(x)    ((x).addr)
+#else
+typedef u32 NorArgU;
+#define BUS_PTR8       vu8*
+#define BUS_CPTR8      const vu8*
+#define BUS_PTR16      vu16*
+#define BUS_CPTR32     const vu32*
+#define BUS_CAST8(x)   ((vu8*)(x))
+#define BUS_CCAST8(x)  ((const vu8*)(x))
+#define BUS_CAST16(x)  ((vu16*)(x))
+#define BUS_CCAST32(x) ((const vu32*)(x))
+#define BUS_ADDR(x)    ((u32)(x))
+#endif
+
+#define SRAM_BASE_PTR BUS_CAST8(0x0E000000u)
+#define ROM_BASE_U16  BUS_CAST16(0x08000000u)
+#define ROM_SLOT_U8   BUS_CCAST8(RING_SAVE_ROM_SLOT_ADDR)
 
 #define NOR_PROTO_NONE          0
 #define NOR_PROTO_INTEL         1
@@ -57,14 +84,14 @@ static void ringSave_setSramWait(void)
  * Record IDs: 0x10/0x11 (size 0xBF4) or 0x2x/0x4x/0x8x (size 0x1000).
  * Checksum = (sum of u16 words from +2 to end) ^ 0x2CB4.
  */
-static int ringSave_hasValidRecord(const vu8* base, u32 totalSize)
+static int ringSave_hasValidRecord(BUS_CPTR8 base, u32 totalSize)
 {
     u32 sec;
     u32 sectors = totalSize >> 12;
 
     for (sec = 0; sec < sectors; sec++)
     {
-        const vu8* p = base + (sec << 12);
+        BUS_CPTR8 p = base + (sec << 12);
         u16 stored = (u16)(p[0] | ((u16)p[1] << 8));
         u16 recId = (u16)(p[6] | ((u16)p[7] << 8));
         u32 len = 0;
@@ -91,7 +118,7 @@ static int ringSave_hasValidRecord(const vu8* base, u32 totalSize)
 
 static int ringSave_readTrailer(u32 slotAddr, u32* outGen)
 {
-    const vu32* t = (const vu32*)(slotAddr + RING_SAVE_TRAILER_OFFSET);
+    BUS_CPTR32 t = BUS_CCAST32(slotAddr + RING_SAVE_TRAILER_OFFSET);
     if (t[0] == RING_SAVE_TRAILER_MAGIC && t[1] != 0xFFFFFFFFu)
     {
         *outGen = t[1];
@@ -129,7 +156,7 @@ static void ringSave_initNorSlot(void)
         sNorSlot = 0;
         sNorGen = genA;
     }
-    else if (ringSave_hasValidRecord((const vu8*)RING_SAVE_ROM_SLOT_B_ADDR, 0x10000u))
+    else if (ringSave_hasValidRecord(BUS_CCAST8(RING_SAVE_ROM_SLOT_B_ADDR), 0x10000u))
     {
         sNorSlot = 1;
         sNorGen = 1;
@@ -143,9 +170,9 @@ static void ringSave_initNorSlot(void)
 
 /* Position-independent NOR probe (copied to 4-byte-aligned IWRAM stack). */
 __attribute__((noinline, aligned(4), optimize("Os")))
-static u32 ringSave_norProbeCore(u32 unused0, u32 unused1)
+static u32 ringSave_norProbeCore(NorArgU unused0, NorArgU unused1)
 {
-    vu16* rom = (vu16*)0x08000000;
+    BUS_PTR16 rom = BUS_CAST16(0x08000000u);
     u16 orig0, orig1, m, d;
     u32 p;
     (void)unused0;
@@ -194,11 +221,11 @@ __attribute__((noinline)) static void ringSave_norProbeCoreEnd(void) {}
 
 /* Position-independent SRAM -> NOR Slot B flush (copied to 4-byte-aligned IWRAM stack). */
 __attribute__((noinline, aligned(4), optimize("Os")))
-static u32 ringSave_norFlushCore(u32 proto, u32 len)
+static u32 ringSave_norFlushCore(NorArgU proto, NorArgU len)
 {
-    vu16* rom = (vu16*)0x08000000;
-    vu16* slot = (vu16*)RING_SAVE_ROM_SLOT_B_ADDR;
-    vu8* sram = (vu8*)0x0E000000;
+    BUS_PTR16 rom = BUS_CAST16(0x08000000u);
+    BUS_PTR16 slot = BUS_CAST16(RING_SAVE_ROM_SLOT_B_ADDR);
+    BUS_PTR8 sram = BUS_CAST8(0x0E000000u);
     u32 timeout, i;
 
     if (proto == NOR_PROTO_INTEL)
@@ -265,12 +292,12 @@ __attribute__((noinline)) static void ringSave_norFlushCoreEnd(void) {}
 
 /* Position-independent direct-NOR dual-slot ping-pong (copied to 4-byte-aligned IWRAM stack). */
 __attribute__((noinline, aligned(4), optimize("Os")))
-static u32 ringSave_norPingPongCore(u32 proto, u32 arg)
+static u32 ringSave_norPingPongCore(NorArgU proto, NorArgU arg)
 {
-    vu16* rom = (vu16*)0x08000000;
+    BUS_PTR16 rom = BUS_CAST16(0x08000000u);
     const NorPingPongArgs* args = (const NorPingPongArgs*)arg;
-    vu16* srcSlot = (vu16*)args->srcSlotAddr;
-    vu16* dstSlot = (vu16*)args->dstSlotAddr;
+    BUS_PTR16 srcSlot = BUS_CAST16(args->srcSlotAddr);
+    BUS_PTR16 dstSlot = BUS_CAST16(args->dstSlotAddr);
     u32 sectorBaseWord = (u32)args->sectorNum << 11; /* 2048 halfwords = 4KB */
     u16 chunk[16];
     u32 timeout, w, i;
@@ -311,6 +338,7 @@ static u32 ringSave_norPingPongCore(u32 proto, u32 arg)
                     for (timeout = 0x20000; timeout != 0; timeout--)
                         if (dstSlot[w + i] & 0x0080) break;
                 }
+                dstSlot[0] = 0x00FF;
             }
         }
 
@@ -436,8 +464,12 @@ __attribute__((noinline)) static void ringSave_norPingPongCoreEnd(void) {}
 extern u8 ring_pcmBufferLeft[];
 #define NOR_EXEC_RAM_BYTES 0x630u
 
-static u32 ringSave_runFromStack(const void* startFn, const void* endFn, u32 a0, u32 a1)
+static u32 ringSave_runFromStack(const void* startFn, const void* endFn, NorArgU a0, NorArgU a1)
 {
+#ifdef RING_SAVE_HOST_SIM
+    (void)endFn;
+    return ((u32 (*)(NorArgU, NorArgU))startFn)(a0, a1);
+#else
     u16* codeBuf = (u16*)ring_pcmBufferLeft;
     u32 srcAddr = (u32)startFn & ~1u;
     u32 endAddr = (u32)endFn & ~1u;
@@ -478,6 +510,7 @@ static u32 ringSave_runFromStack(const void* startFn, const void* endFn, u32 a0,
     REG_TM1CNT_H = savedTm1;
     REG_IME = savedIme;
     return result;
+#endif
 }
 
 /* Ensure NOR flash extends to at least 16 MiB before writing save slots at
@@ -485,8 +518,8 @@ static u32 ringSave_runFromStack(const void* startFn, const void* endFn, u32 a0,
  * the ROM header at 0x08000000; refusing NOR writes prevents corrupting the ROM. */
 static int ringSave_norHas16MbSpace(void)
 {
-    const vu32* lo = (const vu32*)0x08000000;
-    const vu32* hi = (const vu32*)0x08800000;
+    BUS_CPTR32 lo = BUS_CCAST32(0x08000000u);
+    BUS_CPTR32 hi = BUS_CCAST32(0x08800000u);
     u32 i;
     for (i = 0; i < 48; i++)
     {
@@ -498,7 +531,7 @@ static int ringSave_norHas16MbSpace(void)
 
 u16 ringSave_detectFallback(void)
 {
-    vu8* sram = SRAM_BASE_PTR;
+    BUS_PTR8 sram = SRAM_BASE_PTR;
     u8 orig0, orig8k, check;
     u32 i;
 
@@ -584,7 +617,7 @@ void ringSave_read(u16 sectorNum, u32 offset, void* dest, u32 size)
 
     if (gRingSaveBackend == RING_SAVE_NOR_DIRECT)
     {
-        const vu8* src = (const vu8*)ringSave_norSlotAddr(sNorSlot);
+        BUS_CPTR8 src = BUS_CCAST8(ringSave_norSlotAddr(sNorSlot));
         for (i = 0; i < size; i++)
         {
             out[i] = src[addr];
@@ -609,11 +642,11 @@ u32 ringSave_verifySector(u16 sectorNum, u8* src)
 
     if (gRingSaveBackend == RING_SAVE_NOR_DIRECT)
     {
-        const vu8* tgt = (const vu8*)ringSave_norSlotAddr(sNorSlot);
+        BUS_CPTR8 tgt = BUS_CCAST8(ringSave_norSlotAddr(sNorSlot));
         for (i = 0; i < 0x1000u; i++)
         {
             if (tgt[(base + i) & mask] != src[i])
-                return (u32)(tgt + ((base + i) & mask));
+                return BUS_ADDR(tgt + ((base + i) & mask));
         }
         return 0;
     }
@@ -622,7 +655,7 @@ u32 ringSave_verifySector(u16 sectorNum, u8* src)
     for (i = 0; i < 0x1000u; i++)
     {
         if (SRAM_BASE_PTR[(base + i) & mask] != src[i])
-            return (u32)(SRAM_BASE_PTR + ((base + i) & mask));
+            return BUS_ADDR(SRAM_BASE_PTR + ((base + i) & mask));
     }
     return 0;
 }
@@ -643,14 +676,14 @@ u16 ringSave_programSector(u16 sectorNum, u8* src)
         args.sectorNum = (u16)(sectorNum & 0xFu);
         args.eraseOnly = 0;
 
-        ringSave_runFromStack((const void*)ringSave_norPingPongCore, (const void*)ringSave_norPingPongCoreEnd, gRingSaveNorProto, (u32)&args);
+        ringSave_runFromStack((const void*)ringSave_norPingPongCore, (const void*)ringSave_norPingPongCoreEnd, gRingSaveNorProto, (NorArgU)&args);
         sNorSlot = nextSlot;
         sNorGen = nextGen;
         return 0;
     }
 
     {
-        vu8* sram = SRAM_BASE_PTR;
+        BUS_PTR8 sram = SRAM_BASE_PTR;
         u32 size = ringSave_sramSize();
         u32 mask = size - 1u;
         u32 base = ((u32)sectorNum << 12) & mask;
@@ -673,7 +706,7 @@ u16 ringSave_eraseSector(u16 sectorNum)
         return 0;
 
     {
-        vu8* sram = SRAM_BASE_PTR;
+        BUS_PTR8 sram = SRAM_BASE_PTR;
         u32 mask = ringSave_sramSize() - 1u;
         u32 base = ((u32)sectorNum << 12) & mask;
         u32 i;
@@ -701,14 +734,14 @@ u16 ringSave_eraseChip(void)
         args.sectorNum = 0;
         args.eraseOnly = 1;
 
-        ringSave_runFromStack((const void*)ringSave_norPingPongCore, (const void*)ringSave_norPingPongCoreEnd, gRingSaveNorProto, (u32)&args);
+        ringSave_runFromStack((const void*)ringSave_norPingPongCore, (const void*)ringSave_norPingPongCoreEnd, gRingSaveNorProto, (NorArgU)&args);
         sNorSlot = nextSlot;
         sNorGen = nextGen;
         return 0;
     }
 
     {
-        vu8* sram = SRAM_BASE_PTR;
+        BUS_PTR8 sram = SRAM_BASE_PTR;
         u32 size = ringSave_sramSize();
         u32 i;
 

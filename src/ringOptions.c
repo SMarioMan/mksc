@@ -205,6 +205,7 @@ static void optRect(u16* fb, int x, int y, int w, int h, u8 c)
     }
 }
 
+__attribute__((noinline))
 static void optFrame(u16* fb, int x, int y, int w, int h, u8 fill, u8 border, u8 highlight)
 {
     optRect(fb, x + 1, y + 1, w - 2, h - 2, fill);
@@ -225,6 +226,7 @@ static inline void optRowPixel(u16* rowPtr, int x, u8 c)
         *p = (u16)((w & 0xFF00) | c);
 }
 
+__attribute__((noinline))
 static void optText(u16* fb, int x, int y, const char* s, u8 fg, u8 shadow)
 {
     while (*s)
@@ -553,7 +555,7 @@ static void optValueText(int row, char* out, u8* colorOut)
     *colorOut = c;
 }
 
-static void optFormatNum(char* out, int val)
+static __attribute__((noinline)) void optFormatNum(char* out, int val)
 {
     int p = 0, d;
     if (val >= 100)

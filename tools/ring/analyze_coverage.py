@@ -41,8 +41,13 @@ MOD_OBJECTS = {
     'src/ringSessionState.o',
     'src/battleBalloons.o',
     'src/flashStorage.o',
+}
+
+STOCK_APPENDIX_OBJECTS = {
     'src/save.o',
 }
+
+ALL_TRACKED_OBJECTS = MOD_OBJECTS | STOCK_APPENDIX_OBJECTS
 
 
 def is_pc_hit(bitmap: bytes, pc: int) -> bool:
@@ -59,11 +64,8 @@ def is_pc_hit(bitmap: bytes, pc: int) -> bool:
 
 
 def parse_map_ranges(map_path: Path) -> list[tuple[int, int, str]]:
-    """Extract (start_addr, end_addr, obj_name) for all text/iwram sections of MOD_OBJECTS."""
+    """Extract (start_addr, end_addr, obj_name) for all text/iwram sections of tracked objects."""
     ranges = []
-    # Match lines like:
-    #  .text          0x00000000083e2000     0x1234 src/ringRumble.o
-    #  .ring_irq      0x0000000003006c00      0x800 src/ringLink.o
     pat = re.compile(
         r'^\s*(?:\.text\S*|\.ring_irq\S*|iwram_code\S*)?\s+'
         r'0x0*([0-9a-fA-F]+)\s+0x([0-9a-fA-F]+)\s+(src/\S+\.o)\s*$'
@@ -75,8 +77,7 @@ def parse_map_ranges(map_path: Path) -> list[tuple[int, int, str]]:
         addr = int(m.group(1), 16)
         size = int(m.group(2), 16)
         obj = m.group(3)
-        if obj in MOD_OBJECTS and size > 0:
-            # Only code regions (ROM 0x08xxxxxx or IWRAM 0x03xxxxxx)
+        if obj in ALL_TRACKED_OBJECTS and size > 0:
             if (addr & 0xFF000000) in (0x08000000, 0x03000000):
                 ranges.append((addr, addr + size, obj))
     ranges.sort()
@@ -102,7 +103,6 @@ def analyze(elf_path: Path, map_path: Path, cov_path: Path, out_json: Path | Non
     assert len(bitmap) == COV_TOTAL_BYTES, f'Bad coverage bitmap size: {len(bitmap)}'
     ranges = parse_map_ranges(map_path)
 
-    # Disassemble executable sections of mksc-ring.elf to enumerate real instructions (skipping .word/.short pools)
     out = subprocess.check_output(['arm-none-eabi-objdump', '-d', str(elf_path)], text=True)
 
     fn_hdr_re = re.compile(r'^([0-9a-fA-F]+)\s+<([^>]+)>:\s*$')
@@ -135,7 +135,6 @@ def analyze(elf_path: Path, map_path: Path, cov_path: Path, out_json: Path | Non
             continue
         pc = int(im.group(1), 16)
         mnem = im.group(2)
-        # Skip literal pool entries emitted by objdump
         if mnem.startswith('.') or mnem in ('nop',):
             continue
         st = fn_stats[(cur_obj, cur_fn)]
@@ -143,7 +142,6 @@ def analyze(elf_path: Path, map_path: Path, cov_path: Path, out_json: Path | Non
         if is_pc_hit(bitmap, pc):
             st['hit'] += 1
 
-    # Aggregate per-file stats
     for (obj, fn), st in fn_stats.items():
         if st['total'] == 0:
             continue
@@ -154,36 +152,47 @@ def analyze(elf_path: Path, map_path: Path, cov_path: Path, out_json: Path | Non
         if st['hit'] > 0:
             fs['hit_fns'] += 1
 
-    total_ins = sum(v['total_ins'] for v in file_stats.values())
-    hit_ins = sum(v['hit_ins'] for v in file_stats.values())
-    total_fns = sum(v['total_fns'] for v in file_stats.values())
-    hit_fns = sum(v['hit_fns'] for v in file_stats.values())
+    mod_files = {o: v for o, v in file_stats.items() if o in MOD_OBJECTS}
+    appendix_files = {o: v for o, v in file_stats.items() if o in STOCK_APPENDIX_OBJECTS}
 
-    print(f'\n=== MKSC Definitive Edition Mod Code Coverage Summary ===')
-    print(f'Overall Instructions: {hit_ins}/{total_ins} ({100.0 * hit_ins / max(1, total_ins):.1f}%)')
-    print(f'Overall Functions:    {hit_fns}/{total_fns} ({100.0 * hit_fns / max(1, total_fns):.1f}%)\n')
+    total_ins = sum(v['total_ins'] for v in mod_files.values())
+    hit_ins = sum(v['hit_ins'] for v in mod_files.values())
+    total_fns = sum(v['total_fns'] for v in mod_files.values())
+    hit_fns = sum(v['hit_fns'] for v in mod_files.values())
+
+    print(f'\n=== MKSC Definitive Edition Pure Mod Code Coverage Summary ===')
+    print(f'Pure Mod Instructions: {hit_ins}/{total_ins} ({100.0 * hit_ins / max(1, total_ins):.1f}%)')
+    print(f'Pure Mod Functions:    {hit_fns}/{total_fns} ({100.0 * hit_fns / max(1, total_fns):.1f}%)\n')
     print(f'{"File":28s} {"Funcs":>10s} {"Func%":>7s} {"Instrs":>12s} {"Ins%":>7s}')
     print('-' * 70)
-    for obj in sorted(file_stats.keys(), key=lambda o: file_stats[o]['hit_ins'] / max(1, file_stats[o]['total_ins'])):
-        fs = file_stats[obj]
+    for obj in sorted(mod_files.keys(), key=lambda o: mod_files[o]['hit_ins'] / max(1, mod_files[o]['total_ins'])):
+        fs = mod_files[obj]
         fp = 100.0 * fs['hit_fns'] / max(1, fs['total_fns'])
         ip = 100.0 * fs['hit_ins'] / max(1, fs['total_ins'])
         print(f'{obj:28s} {fs["hit_fns"]:4d}/{fs["total_fns"]:<5d} {fp:6.1f}% {fs["hit_ins"]:5d}/{fs["total_ins"]:<6d} {ip:6.1f}%')
 
+    if appendix_files:
+        print('\n--- Appendix: Stock-Derived / Mixed Objects (excluded from pure mod total) ---')
+        for obj in sorted(appendix_files.keys()):
+            fs = appendix_files[obj]
+            fp = 100.0 * fs['hit_fns'] / max(1, fs['total_fns'])
+            ip = 100.0 * fs['hit_ins'] / max(1, fs['total_ins'])
+            print(f'{obj:28s} {fs["hit_fns"]:4d}/{fs["total_fns"]:<5d} {fp:6.1f}% {fs["hit_ins"]:5d}/{fs["total_ins"]:<6d} {ip:6.1f}%')
+
     uncovered_fns = [
         (obj, fn, st) for (obj, fn), st in sorted(fn_stats.items())
-        if st['total'] > 0 and st['hit'] == 0
+        if obj in MOD_OBJECTS and st['total'] > 0 and st['hit'] == 0
     ]
     partial_fns = [
         (obj, fn, st) for (obj, fn), st in sorted(fn_stats.items())
-        if st['total'] >= 15 and 0 < st['hit'] and (st['hit'] / st['total']) < 0.60
+        if obj in MOD_OBJECTS and st['total'] >= 15 and 0 < st['hit'] and (st['hit'] / st['total']) < 0.60
     ]
 
-    print(f'\n=== Uncovered Functions (0% executed, count={len(uncovered_fns)}) ===')
+    print(f'\n=== Uncovered Pure Mod Functions (0% executed, count={len(uncovered_fns)}) ===')
     for obj, fn, st in sorted(uncovered_fns, key=lambda x: (-x[2]['total'], x[0], x[1])):
         print(f'  {obj:26s} {fn:42s} ({st["total"]:4d} ins @ {hex(st["addr"])})')
 
-    print(f'\n=== Low-Coverage Functions (<60%, >=15 ins, count={len(partial_fns)}) ===')
+    print(f'\n=== Low-Coverage Pure Mod Functions (<60%, >=15 ins, count={len(partial_fns)}) ===')
     for obj, fn, st in sorted(partial_fns, key=lambda x: (x[2]['hit'] / x[2]['total'], -x[2]['total']))[:40]:
         pct = 100.0 * st['hit'] / st['total']
         print(f'  {obj:26s} {fn:42s} {st["hit"]:4d}/{st["total"]:<4d} ({pct:4.1f}%)')
@@ -191,7 +200,8 @@ def analyze(elf_path: Path, map_path: Path, cov_path: Path, out_json: Path | Non
     if out_json:
         out_json.write_text(json.dumps({
             'overall': {'hit_ins': hit_ins, 'total_ins': total_ins, 'hit_fns': hit_fns, 'total_fns': total_fns},
-            'files': dict(file_stats),
+            'files': dict(mod_files),
+            'appendix': dict(appendix_files),
             'uncovered_fns': [
                 {'file': o, 'func': f, 'ins': s['total'], 'addr': hex(s['addr'])}
                 for o, f, s in uncovered_fns

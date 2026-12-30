@@ -246,6 +246,18 @@ def main():
     step('mirror-gp-award',
          ['python3', 'tools/ring/test_mirror_gp_award.py', '--runner', runner, '--bios', bios,
           '--rom', def_rom, '--sym', def_sym])
+    step('nor-save',
+         ['python3', 'tools/ring/test_nor_save.py', '--runner', runner, '--bios', bios,
+          '--rom', def_rom, '--elf', def_elf])
+    step('ghost-lifecycle',
+         ['python3', 'tools/ring/test_ghost_lifecycle.py', '--runner', runner, '--bios', bios,
+          '--rom', def_rom])
+    step('ring-audio-and-modes',
+         ['python3', 'tools/ring/test_ring_audio_and_modes.py', '--runner', runner, '--bios', bios,
+          '--rom', def_rom, '--elf', def_elf])
+    step('options-rumble-singlepak-edges',
+         ['python3', 'tools/ring/test_options_rumble_and_singlepak_edges.py', '--runner', runner, '--bios', bios,
+          '--rom', def_rom, '--sym', def_sym, '--elf', def_elf])
 
     # 3. Sunset Wilds (both explicit JP and explicit US!), Course Menu, Start Music, Mixed Settings
     step('sunset-jp',

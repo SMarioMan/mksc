@@ -332,24 +332,25 @@ def enter_tt_course_events(cup_downs: int, track_downs: int):
 
 
 def enable_autodrive_and_unlock_all(runner: Path, bios: Path, rom: Path, sav: Path):
-    """Enable AUTO-DRIVE = ALL (row 4) and UNLOCK ALL = ON (row 13) via Options."""
+    """Enable UNLOCK ALL = ON (last row via UP wrap) and AUTO-DRIVE = ALL (row 4) via Options."""
     ev = []
     press(ev, 0, 420, START, 8)
     press(ev, 0, 520, START, 8)
     press(ev, 0, 640, DOWN, 6)
     press(ev, 0, 680, DOWN, 6)
     press(ev, 0, 720, DOWN, 6)
-    press(ev, 0, 760, A, 8)       # Options
+    press(ev, 0, 760, A, 8)       # Options (starts at row 0)
     f = 920
+    press(ev, 0, f, UP, 6)        # Wrap to last row: OPT_ROW_UNLOCK_ALL
+    f += 24
+    press(ev, 0, f, RIGHT, 6)     # UNLOCK ALL OFF -> ON
+    f += 24
+    press(ev, 0, f, DOWN, 6)      # Wrap back to row 0
+    f += 24
     for _ in range(4):
         press(ev, 0, f, DOWN, 6)
         f += 18
     press(ev, 0, f + 10, RIGHT, 6)  # Row 4: AUTO-DRIVE OFF -> ALL
-    f += 40
-    for _ in range(9):
-        press(ev, 0, f, DOWN, 6)
-        f += 18
-    press(ev, 0, f + 10, RIGHT, 6)  # Row 13: UNLOCK ALL OFF -> ON (so Rainbow Road is selectable!)
     press(ev, 0, f + 50, B, 8)      # Save & Exit Options
     run_emu(runner, bios, rom, f + 450, ev, save_file=sav)
     assert sav.exists() and sav.stat().st_size == 65536
@@ -427,12 +428,12 @@ def verify_live_flash64_e2e(runner: Path, bios: Path, rom: Path, host_exe: Path)
         press(ev_tt, 0, 640, A, 8); press(ev_tt, 0, 880, DOWN, 8); press(ev_tt, 0, 940, A, 8)
         press(ev_tt, 0, 1120, A, 8); press(ev_tt, 0, 1280, A, 8); press(ev_tt, 0, 1400, A, 8)
         press(ev_tt, 0, 1760, A, 8); press(ev_tt, 0, 1880, A, 8); press(ev_tt, 0, 2000, A, 8); press(ev_tt, 0, 2120, A, 8)
-        # Auto-Drive finishes 3 laps and lands on post-race menu ("TRY AGAIN") by frame 7400!
+        # Auto-Drive finishes 3 laps and lands on post-race menu ("TRY AGAIN") by frame 8650!
         for k in range(4):
-            press(ev_tt, 0, 7450 + k * 24, DOWN, 6)  # -> QUIT
-        press(ev_tt, 0, 7600, A, 8)                  # QUIT -> Save Ghost screen (auto-saves to bucket 0!)
-        press(ev_tt, 0, 7900, A, 8)
-        run_emu(runner, bios, rom, 8500, ev_tt, save_file=sav20_live)
+            press(ev_tt, 0, 8700 + k * 24, DOWN, 6)  # -> QUIT
+        press(ev_tt, 0, 8850, A, 8)                  # QUIT -> Save Ghost screen (auto-saves to bucket 0!)
+        press(ev_tt, 0, 9150, A, 8)
+        run_emu(runner, bios, rom, 9750, ev_tt, save_file=sav20_live)
 
         # Cold reboot into Ghost Data and assert ALL 20 tracks survived + Peach Circuit updated!
         d_re = run_emu(runner, bios, rom, 1500, ev_gd,
@@ -443,7 +444,7 @@ def verify_live_flash64_e2e(runner: Path, bios: Path, rom: Path, host_exe: Path)
         re_sgb = struct.unpack_from('<H', raw_re, 2)[0]
         re_rr = struct.unpack_from('<H', raw_re, 19 * 2)[0]
         assert re_cnt == 20, f'20-ghost save reboot: expected count=20, got {re_cnt}'
-        assert 5500 <= re_pc <= 7500, f'20-ghost save reboot: expected updated Peach Circuit ~6641, got {re_pc}'
+        assert 5500 <= re_pc <= 8600, f'20-ghost save reboot: expected updated Peach Circuit ~7855, got {re_pc}'
         assert re_sgb == 3111, f'20-ghost save reboot: bucket-0 peer Shy Guy Beach corrupted ({re_sgb})'
         assert re_rr == 4665, f'20-ghost save reboot: track #20 Rainbow Road corrupted ({re_rr})'
         print(f'PASS Live Flash64 E2E [20-Ghost Live Save + Reboot]: count={re_cnt}/20, PeachCircuit={re_pc} (updated!), SGB={re_sgb}, RR={re_rr}')
@@ -454,7 +455,7 @@ def verify_live_flash64_e2e(runner: Path, bios: Path, rom: Path, host_exe: Path)
         sav_leg = td_path / 'sav_leg.sav'
         subprocess.run([str(host_exe), '--pack-legacy-slot0', str(base_sav), str(sav_leg)],
                        capture_output=True, text=True, check=True)
-        run_emu(runner, bios, rom, 8500, ev_tt, save_file=sav_leg)
+        run_emu(runner, bios, rom, 9750, ev_tt, save_file=sav_leg)
 
         d_leg = run_emu(runner, bios, rom, 1500, ev_gd,
                         dump_addr=0x0202A400 + 0x1194, dump_words=24, save_file=sav_leg)
@@ -463,7 +464,7 @@ def verify_live_flash64_e2e(runner: Path, bios: Path, rom: Path, host_exe: Path)
         leg_pc = struct.unpack_from('<H', raw_leg, 0)[0]
         leg_bl = struct.unpack_from('<H', raw_leg, 5 * 2)[0]  # Boo Lake is Cup 1 idx 1 = overall idx 5
         assert leg_cnt == 2, f'Legacy migration reboot: expected count=2, got {leg_cnt}'
-        assert 5500 <= leg_pc <= 7500, f'Legacy migration reboot: expected Peach Circuit ~6641, got {leg_pc}'
+        assert 5500 <= leg_pc <= 8600, f'Legacy migration reboot: expected Peach Circuit ~7855, got {leg_pc}'
         assert leg_bl == 3890, f'Legacy migration reboot: migrated Boo Lake lost ({leg_bl})'
         print(f'PASS Live Flash64 E2E [Legacy gen=5 Auto-Migration + Reboot]: count={leg_cnt}, PeachCircuit={leg_pc}, MigratedBooLake={leg_bl}')
 

@@ -115,15 +115,16 @@ def enable_autodrive_and_unlock_all(runner: Path, bios: Path, rom: Path, sav: Pa
     press(ev, 0, 720, DOWN, 6)
     press(ev, 0, 760, A, 8)         # Options
     f = 920
+    press(ev, 0, f, UP, 6)          # Wrap to last row: OPT_ROW_UNLOCK_ALL
+    f += 24
+    press(ev, 0, f, RIGHT, 6)       # UNLOCK ALL OFF -> ON
+    f += 24
+    press(ev, 0, f, DOWN, 6)        # Wrap back to row 0
+    f += 24
     for _ in range(4):
         press(ev, 0, f, DOWN, 6)
         f += 18
     press(ev, 0, f + 10, RIGHT, 6)  # Row 4: AUTO-DRIVE OFF -> ALL
-    f += 40
-    for _ in range(9):
-        press(ev, 0, f, DOWN, 6)
-        f += 18
-    press(ev, 0, f + 10, RIGHT, 6)  # Row 13: UNLOCK ALL OFF -> ON
     press(ev, 0, f + 50, B, 8)      # Save & Exit Options
     run_emu(runner, bios, rom, f + 450, ev, save_file=sav)
     assert sav.exists() and sav.stat().st_size == 65536
