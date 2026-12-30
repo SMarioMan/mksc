@@ -164,6 +164,8 @@ def main():
          ['python3', 'tools/ring/test_ghost_determinism.py', '--runner', runner, '--bios', bios, '--rom', def_rom, '--sym', def_sym, '--workers', str(a.jobs)])
     step('autodrive',
          ['python3', 'tools/ring/test_autodrive.py', '--runner', runner, '--bios', bios, '--rom', def_rom, '--sym', def_sym, '--elf', def_elf])
+    step('autodrive-quality',
+         ['python3', 'tools/ring/test_autodrive_quality.py', '--runner', runner, '--bios', bios, '--rom', def_rom, '--sym', def_sym, '--jobs', str(a.jobs)])
     step('timetrial-qol',
          ['python3', 'tools/ring/test_timetrial_qol.py', '--runner', runner, '--bios', bios, '--rom', def_rom, '--sym', def_sym])
     step('stereo-panning',
