@@ -124,19 +124,7 @@ static bool32 linkHardwareBusy(void)
 {
     if (ring_active())
         return TRUE;
-    /* Never touch SIO registers if Multi-Pak / Single-Pak / Ghost Exchange is active. */
-    if ((gSceneState.raceState.curRaceStateUnknown & 0x0F00u) == 0x0400u ||
-        (gSceneState.raceState.curRaceStateUnknown & 0x0F00u) == 0x0800u)
-    {
-        if (gSceneState.raceState.driverCount > 1 &&
-            !(gSceneState.raceState.curRaceStateUnknown & 0x0100u))
-        {
-            /* In 1P Battle (CPU fill), driverCount > 1 but no SIO link is active;
-             * check REG_SIOCNT multi-mode bit (bit 13) to detect active SIO2. */
-            if (REG_SIOCNT & 0x2000u)
-                return TRUE;
-        }
-    }
+    /* Never touch SIO registers if Multi-Pak / Single-Pak / Ghost Exchange / UART is active. */
     if (REG_SIOCNT & 0x2000u)
         return TRUE;
     return FALSE;
@@ -301,8 +289,11 @@ void ringRumble_tickFrame(void)
 
     if (inRace && !racePaused)
         pollRaceEvents();
-    else if (!inRace)
+    else if (!inRace && sRumble.prevInRace)
+    {
         sRumble.prevInRace = 0;
+        ringRumble_stop();
+    }
 
     if (racePaused)
     {

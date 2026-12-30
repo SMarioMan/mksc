@@ -7,11 +7,11 @@ for k in ('runner','bios','results'):p.add_argument('--'+k,required=True,type=Pa
 a=p.parse_args();a.results.mkdir(parents=True,exist_ok=True);root=Path(__file__).resolve().parents[2]
 def extract(file,start,end):
  s=(root/file).read_text();return s[s.index(start):s.index(end)]
-native=extract('asm/text08033f14.s','\tthumb_func_start ring_stockTargetResponse','\tthumb_func_start sub_0803D17C')
+native=extract('asm/text0803C84C.s','\tthumb_func_start ring_stockTargetResponse','\tthumb_func_start sub_0803D17C')
 # The extraction starts inside the variant's conditional symbol declaration.
 native=native.replace('\t.else\n\tthumb_func_start race_updateNearbyTargets\nrace_updateNearbyTargets: @ 0x0803D00C\n\t.endif\n','')
-native+=extract('asm/text08033f14.s','\tthumb_func_start sub_803CA78','\tthumb_func_start sub_803CBE4')
-native+=extract('asm/text08033f14.s','\tthumb_func_start sub_803D908','\tthumb_func_start sub_803D938')
+native+=extract('asm/text0803C84C.s','\tthumb_func_start sub_803CA78','\tthumb_func_start sub_803CBE4')
+native+=extract('asm/text0803C84C.s','\tthumb_func_start sub_803D908','\tthumb_func_start sub_803D938')
 native+=extract('asm/text08031468.s','\tthumb_func_start sub_8032C74','\tthumb_func_start sub_8032CA0')
 (a.results/'native.s').write_text('.include "asm/macros.inc"\n.syntax unified\n.text\n'+native)
 # Exercise the actual native animation writer behind its 8/9 dispatcher.
@@ -23,6 +23,7 @@ data=(root/'baserom.gba').read_bytes()
 tables='\n'.join('const u8 '+name+'[15]={'+','.join(str(v) for v in data[offset:offset+15])+'};' for name,offset in (('_080EC846',0xEC846),('_080EC855',0xEC855)))
 source=r'''
 #include "common.h"
+#include "driver.h"
 #include "scene.h"
 static u32 nativeDrivers[8][104], optimizedDrivers[8][104], randomState;
 const u8 _080F2C14[2]={8,17};

@@ -22,8 +22,13 @@ extern u8 gRingMirrorUnlockedRemote;
 
 bool32 ringMirror_isUnlocked(void);
 void ringMirror_ensureSaveInit(void);
-u8 ringMirror_getTrophy(u8 cup, u8 is2P);
-void ringMirror_recordCupResult(u8 cup, u8 is2P, u8 trophy, u8 rank);
+u8 ringMirror_getTrophy(u8 cup, u8 isExtra);
+u8 ringMirror_getRank(u8 cup, u8 isExtra);
+void ringMirror_recordCupResult(u8 cup, u8 isExtra, u8 trophy, u8 rank);
+s32 ringMirror_getCupTrophyForUi(u8 cup, u8 cc, u8 isExtra);
+u32 ringMirror_getCupRankForUi(u8 cup, u8 cc, u8 isExtra);
+u32 ringMirror_applyGpTrophy(u8 cup, u8 isExtra, u8 trophy);
+u32 ringMirror_applyGpRank(u8 cup, u8 isExtra, u8 rank);
 bool32 ringMirror_isRaceActive(void);
 u16 ringMirror_swapKeys(u16 keys);
 void ringMirror_setupClassMenu(u32* widgetBlock);

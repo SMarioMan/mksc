@@ -35384,6 +35384,30 @@ _08028CFC:
 	ldr r0, _08028D3C @ =0x0203EC30
 	ldrb r0, [r0]
 	bl track_isRetroTrack
+.ifdef MKSC_RING
+	ldr r1, _08028CFC_mirror_flag
+	ldrb r1, [r1]
+	cmp r1, #0
+	beq _08028CFC_stock_trophy
+	adds r1, r0, #0
+	mov r0, sl
+	adds r2, r5, #0
+	bl ringMirror_applyGpTrophy
+	movs r1, #2
+	tst r0, r1
+	beq _08028CFC_mirror_first
+	movs r1, #0
+	str r1, [sp, #0x24]
+_08028CFC_mirror_first:
+	movs r1, #1
+	tst r0, r1
+	beq _08028D70
+	str r1, [sp, #0x28]
+	b _08028D70
+	.align 2, 0
+_08028CFC_mirror_flag: .4byte gRingMirrorMode
+_08028CFC_stock_trophy:
+.endif
 	cmp r0, #0
 	bne _08028D40
 	bl save_getSavePointer
@@ -35440,6 +35464,24 @@ _08028D70:
 	ldr r0, _08028DA4 @ =0x0203EC30
 	ldrb r0, [r0]
 	bl track_isRetroTrack
+.ifdef MKSC_RING
+	ldr r1, _08028D70_mirror_flag
+	ldrb r1, [r1]
+	cmp r1, #0
+	beq _08028D70_stock_rank
+	adds r1, r0, #0
+	mov r0, sl
+	ldr r2, [sp, #0x20]
+	bl ringMirror_applyGpRank
+	cmp r0, #0
+	beq _08028DD0
+	movs r1, #1
+	str r1, [sp, #0x28]
+	b _08028DD0
+	.align 2, 0
+_08028D70_mirror_flag: .4byte gRingMirrorMode
+_08028D70_stock_rank:
+.endif
 	cmp r0, #0
 	bne _08028DA8
 	bl save_getSavePointer

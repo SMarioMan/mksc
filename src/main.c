@@ -82,9 +82,8 @@ void AgbMain(void)
     irq_enableIme();
 #ifdef MKSC_RING
     ring_detectHardwareColorProfile();
-#else
-    sceneState->sceneMainFunc = title_main;
 #endif
+    sceneState->sceneMainFunc = title_main;
     sceneState->byte_3002E28 = 1;
     flashStorage_init();
     save_805C8A4();
@@ -96,8 +95,9 @@ void AgbMain(void)
         extern void ringRumble_init(void);
         ringRumble_init();
     }
-    sceneState->sceneMainFunc = (ringSettings_ringBoot() && (REG_KEYINPUT & B_BUTTON))
-        ? ring_main : title_main;
+    if (sceneState->sceneMainFunc == title_main &&
+        ringSettings_ringBoot() && (REG_KEYINPUT & B_BUTTON))
+        sceneState->sceneMainFunc = ring_main;
 #endif
     sub_80436F8();
     sub_8001B30();

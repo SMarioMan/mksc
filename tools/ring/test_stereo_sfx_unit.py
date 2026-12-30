@@ -18,6 +18,11 @@ def main():
     (a.results / 'main.c').write_text(r'''
 #include "common.h"
 #include "gba/m4a_internal.h"
+#include "scene.h"
+
+SceneState gSceneState;
+void race_main(void) {}
+void other_scene(void) {}
 
 typedef struct { s32 x, y; } Position;
 u16 sound_getDistanceVolume(void*, const Position*);
@@ -39,6 +44,7 @@ int ringSettings_stereoPanning(void) { return sStereoOn; }
 int ringMirror_isRaceActive(void) { return sMirrorOn; }
 bool32 ring_active(void) { return sRingActive; }
 bool32 ringSettings_activeSharedAudio(void) { return sSharedAudio; }
+bool32 ring_sharedAudioEnabled(void) { return sRingActive && sSharedAudio; }
 
 static struct MusicPlayerInfo sPlayers[2];
 static struct MusicPlayerTrack sTracks[2][2];
@@ -67,6 +73,7 @@ static void setListener(s16 yaw, s32 xPx, s32 yPx)
 static void resetPlayers(void)
 {
     int i, t;
+    gSceneState.sceneMainFunc = (void*)race_main;
     for (i = 0; i < 2; i++)
     {
         sPlayers[i].ident = ID_NUMBER;
@@ -249,6 +256,30 @@ int main(void)
     sRingActive = 0; sSharedAudio = 0;
     passed++;
 
+    /* 11. Cross-scene exit (leaving race_main) immediately resets panX=0 and clears sPanTracks */
+    resetPlayers();
+    sStereoOn = 1;
+    sRemotePos.x = 100 * 65536; sRemotePos.y = 0;
+    sound_getDistanceVolume(sScene, &sRemotePos);
+    m4aMPlayVolumeControl(&sPlayers[0], 1, 256);
+    if (sTracks[0][0].panX <= 0) FAIL(80, (u32)(s32)sTracks[0][0].panX, 1);
+    gSceneState.sceneMainFunc = (void*)other_scene;
+    ring_updateStereoPan();
+    if (sTracks[0][0].panX != 0) FAIL(81, (u32)(s32)sTracks[0][0].panX, 0);
+    passed++;
+
+    /* 12. Non-panned volume update on an active tracked player clears that player's pan track */
+    resetPlayers();
+    sStereoOn = 1;
+    sRemotePos.x = 100 * 65536; sRemotePos.y = 0;
+    sound_getDistanceVolume(sScene, &sRemotePos);
+    m4aMPlayVolumeControl(&sPlayers[0], 1, 256);
+    m4aMPlayVolumeControl(&sPlayers[0], 1, 200); /* no pending pan -> clearPanTrackForPlayer(0) */
+    sRemotePos.x = -100 * 65536;
+    ring_updateStereoPan();
+    if (sTracks[0][0].panX <= 0) FAIL(82, (u32)(s32)sTracks[0][0].panX, 1);
+    passed++;
+
     result[0] = 0x600dc0de;
     result[1] = passed;
     for (;;) {}
@@ -283,8 +314,8 @@ int main(void)
     assert proc.returncode == 0, proc.stderr
     d = json.loads(proc.stdout)
     v = d['nodes'][0]['dump']
-    assert v[0] == 0x600dc0de and v[1] == 18, f'FAIL stereo unit: {[hex(x) for x in v[:4]]}'
-    print(f'PASS stereo SFX unit ({v[1]}/18 checks): full hard pan [-128..127], yaw rotation, mirror flip, dynamic tracking, stale-pan guard, mono reset, shared-audio mute, distance cutoff, stack safety', flush=True)
+    assert v[0] == 0x600dc0de and v[1] == 20, f'FAIL stereo unit: {[hex(x) for x in v[:4]]}'
+    print(f'PASS stereo SFX unit ({v[1]}/20 checks): full hard pan [-128..127], yaw rotation, mirror flip, dynamic tracking, stale-pan guard, mono reset, shared-audio mute, distance cutoff, stack safety, scene-exit guard, track eviction', flush=True)
 
 
 if __name__ == '__main__':

@@ -15460,6 +15460,19 @@ sub_8009590: @ 0x08009590
 	beq _080095A4
 	b _08009746
 _080095A4:
+.ifdef MKSC_RING
+	ldr r1, _080095C0 @ =0x000011E4
+	adds r2, r4, r1
+	ldr r2, [r2]
+	ldr r1, [r4, #0x14]
+	ldr r0, [r5]
+	bl ringMirror_getCupRankForUi
+	adds r2, r0, #0
+	b _080095D4_ring_rank_done
+	.align 2, 0
+_080095C0: .4byte 0x000011E4
+_080095D4_ring_rank_done:
+.else
 	ldr r1, _080095C0 @ =0x000011E4
 	adds r0, r4, r1
 	ldr r0, [r0]
@@ -15486,6 +15499,7 @@ _080095C4:
 _080095D4:
 	adds r0, r0, r2
 	ldrb r2, [r0]
+.endif
 	adds r0, r5, #0
 	adds r0, #0xf8
 	str r2, [r0]
@@ -15697,6 +15711,19 @@ sub_8009754: @ 0x08009754
 	beq _0800976E
 	b _0800997A
 _0800976E:
+.ifdef MKSC_RING
+	ldr r1, _0800978C @ =0x000011E4
+	adds r2, r4, r1
+	ldr r2, [r2]
+	ldr r1, [r4, #0x14]
+	ldr r0, [r5]
+	bl ringMirror_getCupTrophyForUi
+	adds r1, r0, #0
+	b _080097A0_ring_trophy_done
+	.align 2, 0
+_0800978C: .4byte 0x000011E4
+_080097A0_ring_trophy_done:
+.else
 	ldr r1, _0800978C @ =0x000011E4
 	adds r0, r4, r1
 	ldr r0, [r0]
@@ -15724,6 +15751,7 @@ _080097A0:
 	adds r0, r0, r2
 	movs r1, #0
 	ldrsb r1, [r0, r1]
+.endif
 	cmp r1, #0
 	beq _080097C6
 	cmp r1, #0

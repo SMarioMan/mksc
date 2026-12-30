@@ -216,6 +216,20 @@ def main():
          ['python3', 'tools/ring/test_diag_and_spectators.py', '--runner', runner, '--bios', bios, '--rom', ms_rom, '--elf', ms_elf])
     step('coverage-gaps',
          ['python3', 'tools/ring/test_coverage_gaps.py', '--runner', runner, '--bios', bios, '--rom', def_rom, '--elf', def_elf])
+    step('timetrial-splits',
+         ['python3', 'tools/ring/test_timetrial_splits.py', '--runner', runner, '--bios', bios, '--rom', def_rom, '--sym', def_sym])
+    step('mirror-deep',
+         ['python3', 'tools/ring/test_mirror_deep.py', '--runner', runner, '--bios', bios, '--rom', def_rom, '--sym', def_sym])
+    step('subpixel-projection',
+         ['python3', 'tools/ring/test_subpixel_projection.py', '--runner', runner, '--bios', bios, '--rom', def_rom, '--sym', def_sym])
+    step('ring-results-errors',
+         ['python3', 'tools/ring/test_ring_results_and_errors.py', '--runner', runner, '--bios', bios, '--rom', def_rom, '--elf', def_elf])
+    step('factory-reset',
+         ['python3', 'tools/ring/test_factory_reset.py', '--runner', runner, '--bios', bios, '--rom', def_rom, '--sym', def_sym])
+    step('audio-rumble-edges',
+         ['python3', 'tools/ring/test_audio_and_rumble_edges.py', '--runner', runner, '--bios', bios, '--rom', def_rom, '--elf', def_elf])
+    step('fuzz-stability',
+         ['python3', 'tools/ring/test_fuzz_stability.py', '--runner', runner, '--bios', bios, '--rom', def_rom, '--elf', def_elf])
 
     # 3. Sunset Wilds (both explicit JP and explicit US!), Course Menu, Start Music, Mixed Settings
     step('sunset-jp',

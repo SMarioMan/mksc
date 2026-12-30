@@ -8,6 +8,7 @@ a=p.parse_args();a.results.mkdir(parents=True,exist_ok=True)
 root=Path(__file__).resolve().parents[2]
 (a.results/'main.c').write_text(r'''
 #include "common.h"
+#include "driver.h"
 #include "scene.h"
 u16 ring_raceEffectMusic(const RaceState*);
 static RaceState state;
@@ -38,9 +39,9 @@ int main(void) {
    boo=pair==1?second:pair==2?first:pair==3?~(first|second):0;
    expected=nativeSongs[(star&mask?4:0)|(boo&mask?2:0)|(small&mask?1:0)];
    for(i=0;i<8;i++) {
-    drivers[i].starTimer=i>=count || star&(1<<i)?210:-1;
-    drivers[i].booTimer=i>=count || boo&(1<<i)?360:0;
-    drivers[i].shrinkTimer=i>=count || small&(1<<i)?1:0;
+    drivers[i].field24_0x6a=i>=count || star&(1<<i)?210:-1;
+    drivers[i].driverHitTimer=i>=count || boo&(1<<i)?360:0;
+    drivers[i].field23_0x68=i>=count || small&(1<<i)?1:0;
    }
    if(ring_raceEffectMusic(&state)!=expected) {
     result[0]=0xbad00001;result[1]=count;result[2]=star;result[3]=small;for(;;){}

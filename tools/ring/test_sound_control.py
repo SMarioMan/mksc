@@ -19,12 +19,16 @@ for name in ('m4aMPlayVolumeControl','m4aMPlayPitchControl'):
 (a.results/'main.c').write_text(r'''
 #include "common.h"
 #include "gba/m4a_internal.h"
+#include "scene.h"
+SceneState gSceneState;
+void race_main(void) {}
 void* memcpy(void* destination,const void* source,unsigned bytes) {u8*d=destination;const u8*s=source;while(bytes--)*d++=*s++;return destination;}
 void native_m4aMPlayVolumeControl(struct MusicPlayerInfo*,u16,u16);
 void native_m4aMPlayPitchControl(struct MusicPlayerInfo*,u16,s16);
 bool32 ringSettings_stereoPanning(void) { return FALSE; }
 bool32 ring_active(void) { return FALSE; }
 bool32 ringSettings_activeSharedAudio(void) { return FALSE; }
+bool32 ring_sharedAudioEnabled(void) { return FALSE; }
 s8 ring_computeStereoPanFromListener(const void* state, const void* position) { (void)state; (void)position; return 0; }
 const struct MusicPlayer gMPlayTable[1] = { { 0, 0, 0, 0 } };
 static struct MusicPlayerInfo expectedPlayer,actualPlayer;

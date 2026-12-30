@@ -185,17 +185,27 @@ void ringMirror_multiPakFinalize(u32 receivedMask)
     ringSettings_applyHostWord(sMultiPakHostSettings);
 }
 
-u8 ringMirror_getTrophy(u8 cup, u8 is2P)
+u8 ringMirror_getTrophy(u8 cup, u8 isExtra)
 {
     RingMirrorSave* ms;
     if (cup >= 5)
         return 0xFF;
     ringMirror_ensureSaveInit();
     ms = ringMirror_savePtr();
-    return is2P ? ms->trophies2P[cup] : ms->trophies1P[cup];
+    return isExtra ? ms->trophies2P[cup] : ms->trophies1P[cup];
 }
 
-void ringMirror_recordCupResult(u8 cup, u8 is2P, u8 trophy, u8 rank)
+u8 ringMirror_getRank(u8 cup, u8 isExtra)
+{
+    RingMirrorSave* ms;
+    if (cup >= 5)
+        return 8;
+    ringMirror_ensureSaveInit();
+    ms = ringMirror_savePtr();
+    return isExtra ? ms->ranks2P[cup] : ms->ranks1P[cup];
+}
+
+void ringMirror_recordCupResult(u8 cup, u8 isExtra, u8 trophy, u8 rank)
 {
     RingMirrorSave* ms;
     u8* tSlot;
@@ -204,12 +214,73 @@ void ringMirror_recordCupResult(u8 cup, u8 is2P, u8 trophy, u8 rank)
         return;
     ringMirror_ensureSaveInit();
     ms = ringMirror_savePtr();
-    tSlot = is2P ? &ms->trophies2P[cup] : &ms->trophies1P[cup];
-    rSlot = is2P ? &ms->ranks2P[cup] : &ms->ranks1P[cup];
+    tSlot = isExtra ? &ms->trophies2P[cup] : &ms->trophies1P[cup];
+    rSlot = isExtra ? &ms->ranks2P[cup] : &ms->ranks1P[cup];
     if (trophy < *tSlot)
         *tSlot = trophy;
     if (rank < *rSlot)
         *rSlot = rank;
+}
+
+s32 ringMirror_getCupTrophyForUi(u8 cup, u8 cc, u8 isExtra)
+{
+    if (gRingMirrorMode)
+        return (s8)ringMirror_getTrophy(cup, isExtra);
+    {
+        Save* save = save_getSavePointer();
+        return isExtra ? (s32)save->cupTrophies2P[cup][cc] : (s32)save->cupTrophies1P[cup][cc];
+    }
+}
+
+u32 ringMirror_getCupRankForUi(u8 cup, u8 cc, u8 isExtra)
+{
+    if (gRingMirrorMode)
+        return ringMirror_getRank(cup, isExtra);
+    {
+        Save* save = save_getSavePointer();
+        return isExtra ? (u32)save->cupRanks2P[cup][cc] : (u32)save->cupRanks1P[cup][cc];
+    }
+}
+
+/* Returns bit 0 = dirty (saved better trophy), bit 1 = already had a trophy (not first win). */
+u32 ringMirror_applyGpTrophy(u8 cup, u8 isExtra, u8 trophy)
+{
+    RingMirrorSave* ms;
+    u8* slot;
+    u8 cur;
+    u32 res = 0;
+    if (cup >= 5)
+        return 0;
+    ringMirror_ensureSaveInit();
+    ms = ringMirror_savePtr();
+    slot = isExtra ? &ms->trophies2P[cup] : &ms->trophies1P[cup];
+    cur = *slot;
+    if (cur != 0xFFu)
+        res |= 2u;
+    if (cur == 0xFFu || trophy < cur)
+    {
+        *slot = trophy;
+        res |= 1u;
+    }
+    return res;
+}
+
+/* Returns 1 if rank improved (save dirty), 0 otherwise. */
+u32 ringMirror_applyGpRank(u8 cup, u8 isExtra, u8 rank)
+{
+    RingMirrorSave* ms;
+    u8* slot;
+    if (cup >= 5)
+        return 0;
+    ringMirror_ensureSaveInit();
+    ms = ringMirror_savePtr();
+    slot = isExtra ? &ms->ranks2P[cup] : &ms->ranks1P[cup];
+    if (rank < *slot)
+    {
+        *slot = rank;
+        return 1u;
+    }
+    return 0u;
 }
 
 bool32 ringMirror_isRaceActive(void)

@@ -233,7 +233,8 @@ bool32 ringTimeTrial_tick(void* raceState)
     if (ringSettings_ttLapDeltas() && state->driverCount > 0 && state->drivers[0])
     {
         driver = state->drivers[0];
-        lap = (u8)(driver->field79_0xc6 >> 8);
+        /* MKSC biases driver->lap by 128 (127=grid, 128=Lap 1, 129=Lap 2, 130=Lap 3, 131=Finish). */
+        lap = (driver->lap >= 128) ? (u8)(driver->lap - 128) : 0;
         if (lap > sPrevLap && lap <= 3)
         {
             u32 lapIdx = (u32)(lap - 1);

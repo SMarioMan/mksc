@@ -78,6 +78,8 @@ static void clearAllPanTracks(void)
     sActivePanCount = 0;
 }
 
+extern void race_main(void);
+
 void ring_updateStereoPan(void)
 {
     unsigned s;
@@ -90,7 +92,8 @@ void ring_updateStereoPan(void)
     if (sActivePanCount == 0)
         return;
 
-    if (!ringSettings_stereoPanning() || ring_sharedAudioEnabled())
+    if ((void*)gSceneState.sceneMainFunc != (void*)race_main ||
+        !ringSettings_stereoPanning() || ring_sharedAudioEnabled())
     {
         /* Reset active tracks back to center once when switching to mono or shared audio. */
         for (s = 0; s < MAX_PAN_TRACKS; s++)
