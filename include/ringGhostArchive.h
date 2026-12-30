@@ -39,7 +39,8 @@ typedef struct
 
 #define RING_GHOST_MKSC_VER       9u
 #define RING_GHOST_CODEC_TUPLE    0x8000u
-#define RING_GHOST_ORIG_MASK      0x7FFFu
+#define RING_GHOST_CODEC_TUPLE_LZ 0x4000u
+#define RING_GHOST_ORIG_MASK      0x3FFFu
 
 typedef struct
 {

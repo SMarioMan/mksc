@@ -47,23 +47,32 @@ u32 ringGhost_vslotToBucket(u8 slot)
  *     where len in 3..18 and dist in 1..4096. */
 static inline u32 lzHash3(const u8* p)
 {
-    return (((u32)p[0] * 131u) ^ ((u32)p[1] * 17u) ^ (u32)p[2]) & 127u;
+    return ((((u32)p[0] * 131u) ^ ((u32)p[1] * 17u) ^ ((u32)p[2] << 2)) + (u32)p[2]) & 511u;
 }
+
+/* 5 KiB chained hash table for LZSS (head[512] + prev[2048]) placed in the
+ * unused slice 0x02026C00..0x02027FFF of stock gTempBuffer (disjoint from
+ * RING_GHOST_BANNER_BUF 0x02025400..0x02026BFF and RING_GHOST_CODEC_BUF 0x02028400..0x020293FF). */
+#ifdef HOST_GHOST_TEST
+static u16 sHostLzHead[512];
+static u16 sHostLzPrev[2048];
+#define RING_GHOST_LZ_HEAD sHostLzHead
+#define RING_GHOST_LZ_PREV sHostLzPrev
+#else
+#define RING_GHOST_LZ_HEAD ((u16*)0x02026C00)
+#define RING_GHOST_LZ_PREV ((u16*)0x02027000)
+#endif
 
 u32 ringGhost_compress(const u8* src, u32 srcLen, u8* dst, u32 dstCap)
 {
-    extern u32 ring_ewramScratch[128];
-    u16* head = (u16*)&ring_ewramScratch[0];
-    u16* prev = (u16*)&ring_ewramScratch[64];
+    u16* head = RING_GHOST_LZ_HEAD;
+    u16* prev = RING_GHOST_LZ_PREV;
     u32 sp = 0;
     u32 dp = 0;
     u32 i;
 
-    for (i = 0; i < 128u; i++)
-    {
+    for (i = 0; i < 512u; i++)
         head[i] = 0xFFFFu;
-        prev[i] = 0xFFFFu;
-    }
 
     while (sp < srcLen)
     {
@@ -85,24 +94,36 @@ u32 ringGhost_compress(const u8* src, u32 srcLen, u8* dst, u32 dstCap)
             if (maxLen >= 3u)
             {
                 u32 h = lzHash3(src + sp);
-                u32 cands[6];
-                u32 nc = 0;
-                u32 c;
+                u32 c, pos;
+                u32 steps = 0;
 
                 /* Local short distances catch zero runs and 3-byte tuple repeats immediately. */
                 for (c = 1u; c <= 4u && c <= sp; c++)
-                    cands[nc++] = sp - c;
-                if (head[h] != 0xFFFFu)
-                    cands[nc++] = head[h];
-                if (prev[h] != 0xFFFFu)
-                    cands[nc++] = prev[h];
-
-                for (c = 0; c < nc; c++)
                 {
-                    u32 pos = cands[c];
+                    pos = sp - c;
+                    if (src[pos] == src[sp] && src[pos + 1u] == src[sp + 1u] && src[pos + 2u] == src[sp + 2u])
+                    {
+                        u32 l = 3u;
+                        while (l < maxLen && src[pos + l] == src[sp + l])
+                            l++;
+                        if (l > bestLen)
+                        {
+                            bestLen = l;
+                            bestDist = c;
+                            if (bestLen == maxLen)
+                                break;
+                        }
+                    }
+                }
+
+                /* Walk up to 16 entries in the 512-bucket hash chain across the full 2 KiB+ window. */
+                pos = head[h];
+                while (bestLen < maxLen && pos != 0xFFFFu && steps < 16u)
+                {
                     u32 dist = sp - pos;
-                    if (dist >= 1u && dist <= 4096u &&
-                        src[pos] == src[sp] && src[pos + 1u] == src[sp + 1u] && src[pos + 2u] == src[sp + 2u])
+                    if (dist < 1u || dist > 2048u)
+                        break;
+                    if (src[pos] == src[sp] && src[pos + 1u] == src[sp + 1u] && src[pos + 2u] == src[sp + 2u])
                     {
                         u32 l = 3u;
                         while (l < maxLen && src[pos + l] == src[sp + l])
@@ -111,10 +132,10 @@ u32 ringGhost_compress(const u8* src, u32 srcLen, u8* dst, u32 dstCap)
                         {
                             bestLen = l;
                             bestDist = dist;
-                            if (bestLen == maxLen)
-                                break;
                         }
                     }
+                    pos = prev[pos & 2047u];
+                    steps++;
                 }
             }
 
@@ -133,7 +154,7 @@ u32 ringGhost_compress(const u8* src, u32 srcLen, u8* dst, u32 dstCap)
                     if (p + 3u <= srcLen)
                     {
                         u32 h = lzHash3(src + p);
-                        prev[h] = head[h];
+                        prev[p & 2047u] = head[h];
                         head[h] = (u16)p;
                     }
                 }
@@ -146,7 +167,7 @@ u32 ringGhost_compress(const u8* src, u32 srcLen, u8* dst, u32 dstCap)
                 if (sp + 3u <= srcLen)
                 {
                     u32 h = lzHash3(src + sp);
-                    prev[h] = head[h];
+                    prev[sp & 2047u] = head[h];
                     head[h] = (u16)sp;
                 }
                 dst[dp++] = src[sp++];
@@ -665,13 +686,26 @@ bool32 ringGhost_remove(u8* sectorBuf, u8 trackId)
     return TRUE;
 }
 
+/* Dedicated 4 KiB codec staging buffer at the top of stock gTempBuffer
+ * (0x02025400..0x020293FF), disjoint from RING_GHOST_TEMP_BUF (0x02022400),
+ * RING_GHOST_CACHE_BUF (0x02023400), RING_GHOST_BANNER_BUF (0x02025400..0x02026BFF),
+ * and RING_GHOST_LZ_HEAD/PREV (0x02026C00..0x02027FFF). */
+#ifdef HOST_GHOST_TEST
+static u8 sHostCodecBuf[4096];
+#define RING_GHOST_CODEC_BUF sHostCodecBuf
+#else
+#define RING_GHOST_CODEC_BUF ((u8*)0x02028400)
+#endif
+
 bool32 ringGhost_store(u8* sectorBuf, u8 trackId, u8 charId, u32 totalFrames,
                        const u8* ghostData, u32 ghostLen)
 {
     RingGhostPackHeader* hdr;
-    u32 freeBytes, compSize;
+    u32 freeBytes, compSize, tupleLen;
     u16 origTag;
     u8 slot;
+    u8* dst;
+    u8* codecBuf = RING_GHOST_CODEC_BUF;
 
     if (!ringGhost_isArchiveSector(sectorBuf) || ghostLen == 0 || ghostLen > 4088u)
         return FALSE;
@@ -683,15 +717,49 @@ bool32 ringGhost_store(u8* sectorBuf, u8 trackId, u8 charId, u32 totalFrames,
         return FALSE;
 
     freeBytes = RING_GHOST_SECTOR_SIZE - hdr->dataEnd;
-    compSize = ringGhost_compressTuple(ghostData, ghostLen, sectorBuf + hdr->dataEnd, freeBytes);
-    if (compSize > 0u && hdr->dataEnd + compSize <= RING_GHOST_SECTOR_SIZE)
+    dst = sectorBuf + hdr->dataEnd;
+    compSize = 0u;
+    origTag = 0u;
+
+    /* Stage 1: MKSC 3-byte Tuple-Palette codec into codecBuf (preserving raw 32-byte header). */
+    tupleLen = ringGhost_compressTuple(ghostData, ghostLen, codecBuf, 4088u);
+    if (tupleLen > 32u)
     {
-        origTag = (u16)(ghostLen | RING_GHOST_CODEC_TUPLE);
+        /* Stage 2: Try LZSS over the Tuple-Palette token body [32..tupleLen-1].
+         * Wire layout: [0..31] raw header, [32..33] u16 tupleBodyLen, [34..] LZSS body. */
+        u32 bodyLen = tupleLen - 32u;
+        u32 lzCap = (freeBytes > 34u) ? (freeBytes - 34u) : 0u;
+        u32 lzLen = (lzCap > 0u) ? ringGhost_compress(codecBuf + 32u, bodyLen, dst + 34u, lzCap) : 0u;
+        if (lzLen > 0u && 34u + lzLen < tupleLen && 34u + lzLen <= freeBytes)
+        {
+            u32 k;
+            for (k = 0; k < 32u; k++)
+                dst[k] = codecBuf[k];
+            dst[32] = (u8)(bodyLen & 0xFFu);
+            dst[33] = (u8)(bodyLen >> 8);
+            compSize = 34u + lzLen;
+            origTag = (u16)(ghostLen | RING_GHOST_CODEC_TUPLE | RING_GHOST_CODEC_TUPLE_LZ);
+        }
+        else if (tupleLen <= freeBytes)
+        {
+            u32 k;
+            for (k = 0; k < tupleLen; k++)
+                dst[k] = codecBuf[k];
+            compSize = tupleLen;
+            origTag = (u16)(ghostLen | RING_GHOST_CODEC_TUPLE);
+        }
+        else
+        {
+            /* Valid MKSC tuple stream exceeded freeBytes even after Tuple+LZSS;
+             * raw LZSS over 4088 uncompressed bytes will not fit either. */
+            return FALSE;
+        }
     }
-    else
+
+    if (compSize == 0u)
     {
-        compSize = ringGhost_compress(ghostData, ghostLen, sectorBuf + hdr->dataEnd, freeBytes);
-        if (compSize == 0 || hdr->dataEnd + compSize > RING_GHOST_SECTOR_SIZE)
+        compSize = ringGhost_compress(ghostData, ghostLen, dst, freeBytes);
+        if (compSize == 0u || hdr->dataEnd + compSize > RING_GHOST_SECTOR_SIZE)
             return FALSE;
         origTag = (u16)ghostLen;
     }
@@ -732,6 +800,24 @@ u32 ringGhost_load(const u8* sectorBuf, u8 trackId, u8* outBuf, u32 outCap)
     origLen = (u32)(e->origSize & RING_GHOST_ORIG_MASK);
     if (origLen > outCap || (u32)e->offset + (u32)e->compSize > RING_GHOST_SECTOR_SIZE)
         return 0;
+    if ((e->origSize & (RING_GHOST_CODEC_TUPLE | RING_GHOST_CODEC_TUPLE_LZ)) ==
+        (RING_GHOST_CODEC_TUPLE | RING_GHOST_CODEC_TUPLE_LZ))
+    {
+        const u8* src = sectorBuf + e->offset;
+        u8* codecBuf = RING_GHOST_CODEC_BUF;
+        u32 bodyLen, decLen, k;
+        if (e->compSize <= 34u)
+            return 0;
+        bodyLen = (u32)src[32] | ((u32)src[33] << 8);
+        if (bodyLen == 0u || 32u + bodyLen > 4088u)
+            return 0;
+        for (k = 0; k < 32u; k++)
+            codecBuf[k] = src[k];
+        decLen = ringGhost_decompress(src + 34u, (u32)e->compSize - 34u, codecBuf + 32u, bodyLen);
+        if (decLen != bodyLen)
+            return 0;
+        return ringGhost_decompressTuple(codecBuf, 32u + bodyLen, outBuf, origLen);
+    }
     if (e->origSize & RING_GHOST_CODEC_TUPLE)
         return ringGhost_decompressTuple(sectorBuf + e->offset, e->compSize, outBuf, origLen);
     return ringGhost_decompress(sectorBuf + e->offset, e->compSize, outBuf, origLen);
@@ -1398,19 +1484,88 @@ static bool32 ringGhost_hookWriteTraded(u16 recordId, u8* buf)
             ringGhost_initSector(scratch, recordId);
         }
 
-        /* If target bucket is full (4/4 other tracks), evict oldest entry 0 to make room. */
-        if (ringGhost_findTrack(scratch, trackId) < 0 &&
-            ringGhost_count(scratch) >= RING_GHOST_MAX_PER_SECTOR)
+        /* 1. Try target traded bucket directly without eviction. */
+        if (ringGhost_upsert(scratch, trackId, charFlags, totalFrames, buf + 8, 4088u))
+            return flashStorage_writeRecord(recordId, scratch);
+
+        /* 2. Target bucket full (by count or bytes): try spilling into sibling traded bucket
+         *    without evicting any ghost if the sibling has space. */
+        if (readSectorAny(otherRec, temp))
+        {
+            if (!ringGhost_isArchiveSector(temp))
+            {
+                u8 genLo = temp[4], genHi = temp[5];
+                if (isLegacyTradedGhost(temp) && temp[0x11] != trackId)
+                {
+                    u8 oldTrack = temp[0x11];
+                    u8 oldChar = temp[0x08];
+                    u32 oldFrames = (u32)temp[0x0A] | ((u32)temp[0x0B] << 8);
+                    u8* mig = RING_GHOST_MIGRATE_BUF;
+                    for (i = 0; i < RING_GHOST_SECTOR_SIZE; i++)
+                        mig[i] = temp[i];
+                    ringGhost_initSector(temp, otherRec);
+                    temp[4] = genLo;
+                    temp[5] = genHi;
+                    ringGhost_upsert(temp, oldTrack, oldChar, oldFrames, mig + 8, 4088u);
+                }
+                else
+                {
+                    ringGhost_initSector(temp, otherRec);
+                    temp[4] = genLo;
+                    temp[5] = genHi;
+                }
+            }
+        }
+        else
+        {
+            ringGhost_initSector(temp, otherRec);
+        }
+        if (ringGhost_upsert(temp, trackId, charFlags, totalFrames, buf + 8, 4088u))
+            return flashStorage_writeRecord(otherRec, temp);
+
+        /* 3. Both traded buckets full (by count or bytes): evict oldest entry 0 from target
+         *    bucket in a loop until the incoming traded ghost fits. */
+        while (ringGhost_count(scratch) > 0u)
         {
             const RingGhostPackHeader* hdr = packHeaderConst(scratch);
             ringGhost_remove(scratch, hdr->entries[0].trackId);
+            if (ringGhost_upsert(scratch, trackId, charFlags, totalFrames, buf + 8, 4088u))
+                return flashStorage_writeRecord(recordId, scratch);
         }
-
-        if (ringGhost_upsert(scratch, trackId, charFlags, totalFrames, buf + 8, 4088u))
-            return flashStorage_writeRecord(recordId, scratch);
     }
 
     return FALSE;
+}
+
+static bool32 readPackHeaderFast(s8 phys, RingGhostPackHeader* outHdr)
+{
+    if (phys < 0 || !flashReady())
+        return FALSE;
+    ReadFlash((u16)(u8)phys, 8u, (u8*)outHdr, (u32)sizeof(*outHdr));
+    return (outHdr->magic == RING_GHOST_ARCHIVE_MAGIC &&
+            outHdr->version == RING_GHOST_ARCHIVE_VER &&
+            outHdr->entryCount <= RING_GHOST_MAX_PER_SECTOR);
+}
+
+/* Locate which personal MKGA bucket (0..9) currently holds trackId.
+ * Checks homeBucket first (O(1) in the common case), then scans 0..9 for spilled entries. */
+static s32 findPersonalTrackBucket(u8 trackId, u32 homeBucket)
+{
+    RingGhostPackHeader packHdr;
+    u32 pass, e;
+    for (pass = 0u; pass < 10u; pass++)
+    {
+        u32 b = (pass == 0u) ? homeBucket : (pass <= homeBucket ? pass - 1u : pass);
+        if (readPackHeaderFast(tocPlayerSector(b), &packHdr))
+        {
+            for (e = 0u; e < packHdr.entryCount; e++)
+            {
+                if (packHdr.entries[e].trackId == trackId)
+                    return (s32)b;
+            }
+        }
+    }
+    return -1;
 }
 
 bool32 ringGhost_hookWrite(u16 recordId, u8* buf)
@@ -1419,8 +1574,8 @@ bool32 ringGhost_hookWrite(u16 recordId, u8* buf)
     u8 charFlags;
     u32 totalFrames;
     s32 dense;
-    u32 bucket;
-    u16 archiveRec;
+    u32 homeBucket, pass;
+    s32 existingBucket;
     u8* scratch = RING_GHOST_CACHE_BUF;
 
     sCacheValid = 0;
@@ -1452,40 +1607,103 @@ bool32 ringGhost_hookWrite(u16 recordId, u8* buf)
     ringGhost_migrateAllLegacyPersonal();
 
     charFlags = buf[0x08];
-    bucket = ringGhost_denseToBucket((u8)dense);
-    archiveRec = (u16)(0x20u + bucket);
+    homeBucket = ringGhost_denseToBucket((u8)dense);
+    existingBucket = findPersonalTrackBucket(trackId, homeBucket);
 
-    if (readSectorAny(archiveRec, scratch))
+    /* Try homeBucket first, then dynamically spill into the single other personal sector 0..9
+     * with the most effective free space (at most 2 compressions total, balancing sector load
+     * and preserving all existing ghosts if all 10 sectors are genuinely full). */
+    for (pass = 0u; pass < 2u; pass++)
     {
-        if (!ringGhost_isArchiveSector(scratch))
+        u32 b;
+        u16 archiveRec;
+
+        if (pass == 0u)
         {
-            u8 archGenLo = scratch[4];
-            u8 archGenHi = scratch[5];
+            b = homeBucket;
+        }
+        else
+        {
+            u32 cand, bestFree = 0u;
+            s32 bestB = -1;
+            RingGhostPackHeader packHdr;
+            for (cand = 0u; cand < 10u; cand++)
+            {
+                s8 phys;
+                u32 effFree, effCount;
+                if (cand == homeBucket)
+                    continue;
+                phys = tocPlayerSector(cand);
+                if (phys < 0 || !readPackHeaderFast(phys, &packHdr))
+                {
+                    effFree = RING_GHOST_SECTOR_SIZE - RING_GHOST_DATA_START;
+                    effCount = 0u;
+                }
+                else
+                {
+                    u32 e;
+                    effFree = (packHdr.dataEnd < RING_GHOST_SECTOR_SIZE)
+                                  ? (RING_GHOST_SECTOR_SIZE - packHdr.dataEnd)
+                                  : 0u;
+                    effCount = packHdr.entryCount;
+                    for (e = 0u; e < packHdr.entryCount; e++)
+                    {
+                        if (packHdr.entries[e].trackId == trackId)
+                        {
+                            effFree += packHdr.entries[e].compSize;
+                            if (effCount > 0u)
+                                effCount--;
+                            break;
+                        }
+                    }
+                }
+                if (effCount < RING_GHOST_MAX_PER_SECTOR && effFree > bestFree)
+                {
+                    bestFree = effFree;
+                    bestB = (s32)cand;
+                }
+            }
+            if (bestB < 0)
+                break;
+            b = (u32)bestB;
+        }
+
+        archiveRec = (u16)(0x20u + b);
+
+        if (readSectorAny(archiveRec, scratch))
+        {
+            if (!ringGhost_isArchiveSector(scratch))
+            {
+                u8 archGenLo = scratch[4];
+                u8 archGenHi = scratch[5];
+                ringGhost_initSector(scratch, archiveRec);
+                scratch[4] = archGenLo;
+                scratch[5] = archGenHi;
+            }
+        }
+        else
+        {
             ringGhost_initSector(scratch, archiveRec);
-            scratch[4] = archGenLo;
-            scratch[5] = archGenHi;
+        }
+
+        if (ringGhost_upsert(scratch, trackId, charFlags, totalFrames, buf + 8, 4088u))
+        {
+            bool32 ok = flashStorage_writeRecord(archiveRec, scratch);
+            if (ok && existingBucket >= 0 && (u32)existingBucket != b)
+            {
+                u16 oldRec = (u16)(0x20u + (u32)existingBucket);
+                if (readSectorAny(oldRec, scratch) && ringGhost_isArchiveSector(scratch) &&
+                    ringGhost_remove(scratch, trackId))
+                {
+                    flashStorage_writeRecord(oldRec, scratch);
+                }
+            }
+            return ok;
         }
     }
-    else
-    {
-        ringGhost_initSector(scratch, archiveRec);
-    }
-
-    if (ringGhost_upsert(scratch, trackId, charFlags, totalFrames, buf + 8, 4088u))
-        return flashStorage_writeRecord(archiveRec, scratch);
 
     /* Never clobber an existing MKGA bucket with an uncompressed fallback. */
     return FALSE;
-}
-
-static bool32 readPackHeaderFast(s8 phys, RingGhostPackHeader* outHdr)
-{
-    if (phys < 0 || !flashReady())
-        return FALSE;
-    ReadFlash((u16)(u8)phys, 8u, (u8*)outHdr, (u32)sizeof(*outHdr));
-    return (outHdr->magic == RING_GHOST_ARCHIVE_MAGIC &&
-            outHdr->version == RING_GHOST_ARCHIVE_VER &&
-            outHdr->entryCount <= RING_GHOST_MAX_PER_SECTOR);
 }
 
 /* Hook for sub_805C680(u8* dst32, u8 slot):
@@ -1498,11 +1716,15 @@ s32 ringGhost_hookReadHeader(u8* dst32, u8 slot)
     {
         u8 dense = (u8)(slot - RING_GHOST_VSLOT_BASE);
         u8 trackId = ringGhost_denseToTrack(dense);
-        u32 bucket = ringGhost_denseToBucket(dense);
+        u32 homeBucket = ringGhost_denseToBucket(dense);
+        s32 foundBucket = findPersonalTrackBucket(trackId, homeBucket);
+        u32 bucket = (foundBucket >= 0) ? (u32)foundBucket : homeBucket;
         s8 phys = tocPlayerSector(bucket);
         RingGhostPackHeader packHdr;
 
         *(volatile u16*)0x03005C90 = 8u;
+        if (foundBucket < 0)
+            return 1;
         if (dst32 && readPackHeaderFast(phys, &packHdr))
         {
             u32 e;
@@ -1585,21 +1807,13 @@ s32 ringGhost_hookReadHeader(u8* dst32, u8 slot)
 s32 ringGhost_hookFindTrack(u8 trackId)
 {
     s32 dense = ringGhost_trackToDense(trackId);
-    u32 bucket;
-    RingGhostPackHeader packHdr;
-    u32 e;
+    u32 homeBucket;
 
     if (dense < 0)
         return -1;
-    bucket = ringGhost_denseToBucket((u8)dense);
-    if (readPackHeaderFast(tocPlayerSector(bucket), &packHdr))
-    {
-        for (e = 0; e < packHdr.entryCount; e++)
-        {
-            if (packHdr.entries[e].trackId == trackId)
-                return (s32)(RING_GHOST_VSLOT_BASE + (u32)dense);
-        }
-    }
+    homeBucket = ringGhost_denseToBucket((u8)dense);
+    if (findPersonalTrackBucket(trackId, homeBucket) >= 0)
+        return (s32)(RING_GHOST_VSLOT_BASE + (u32)dense);
     return -1;
 }
 
@@ -1614,7 +1828,7 @@ s32 ringGhost_hookPickSaveSlot(void)
 
 /* Returns:
  *   >= 0 : virtual slot (0x20 + dense) ready for archive save
- *   -1   : valid archive track whose bucket cannot fit (do NOT fall through to stock!)
+ *   -1   : valid archive track that cannot fit in ANY of the 10 personal buckets
  *   -2   : non-archive track; caller falls through to stock slot scan */
 s32 ringGhost_hookFindFreeSlot(void)
 {
@@ -1622,56 +1836,59 @@ s32 ringGhost_hookFindFreeSlot(void)
     u8 trackId = ramGhost[0x11];
     u32 totalFrames = (u32)ramGhost[0x0A] | ((u32)ramGhost[0x0B] << 8);
     s32 dense = ringGhost_trackToDense(trackId);
-    u32 bucket;
-    u16 archiveRec;
+    u32 homeBucket, pass;
     u8* temp = RING_GHOST_TEMP_BUF;
     u8* scratch = RING_GHOST_CACHE_BUF;
     u32 i;
 
     if (dense < 0)
         return -2;
+    if (totalFrames == 0u)
+        return (s32)(RING_GHOST_VSLOT_BASE + (u32)dense);
 
-    bucket = ringGhost_denseToBucket((u8)dense);
-    archiveRec = (u16)(0x20u + bucket);
+    homeBucket = ringGhost_denseToBucket((u8)dense);
     sCacheValid = 0;
 
-    if (readSectorAny(archiveRec, temp))
+    for (pass = 0u; pass < 10u; pass++)
     {
-        if (!ringGhost_isArchiveSector(temp))
+        u32 bucket = (pass == 0u) ? homeBucket : (pass <= homeBucket ? pass - 1u : pass);
+        u16 archiveRec = (u16)(0x20u + bucket);
+
+        if (readSectorAny(archiveRec, temp))
         {
-            if (isLegacyStockGhost(temp) && temp[0x11] != trackId)
+            if (!ringGhost_isArchiveSector(temp))
             {
-                u8 oldTrack = temp[0x11];
-                u8 oldChar = temp[0x08];
-                u32 oldFrames = (u32)temp[0x0A] | ((u32)temp[0x0B] << 8);
-                s32 oldDense = ringGhost_trackToDense(oldTrack);
-                if (oldDense >= 0 && ringGhost_denseToBucket((u8)oldDense) == bucket)
+                if (isLegacyStockGhost(temp) && temp[0x11] != trackId)
                 {
-                    for (i = 0; i < RING_GHOST_SECTOR_SIZE; i++)
-                        scratch[i] = temp[i];
-                    ringGhost_initSector(temp, archiveRec);
-                    ringGhost_upsert(temp, oldTrack, oldChar, oldFrames, scratch + 8, 4088u);
+                    u8 oldTrack = temp[0x11];
+                    u8 oldChar = temp[0x08];
+                    u32 oldFrames = (u32)temp[0x0A] | ((u32)temp[0x0B] << 8);
+                    s32 oldDense = ringGhost_trackToDense(oldTrack);
+                    if (oldDense >= 0 && ringGhost_denseToBucket((u8)oldDense) == bucket)
+                    {
+                        for (i = 0; i < RING_GHOST_SECTOR_SIZE; i++)
+                            scratch[i] = temp[i];
+                        ringGhost_initSector(temp, archiveRec);
+                        ringGhost_upsert(temp, oldTrack, oldChar, oldFrames, scratch + 8, 4088u);
+                    }
+                    else
+                    {
+                        ringGhost_initSector(temp, archiveRec);
+                    }
                 }
                 else
                 {
                     ringGhost_initSector(temp, archiveRec);
                 }
             }
-            else
-            {
-                ringGhost_initSector(temp, archiveRec);
-            }
         }
-    }
-    else
-    {
-        ringGhost_initSector(temp, archiveRec);
-    }
+        else
+        {
+            ringGhost_initSector(temp, archiveRec);
+        }
 
-    if (totalFrames == 0u ||
-        ringGhost_upsert(temp, trackId, ramGhost[0x08], totalFrames, ramGhost + 8, 4088u))
-    {
-        return (s32)(RING_GHOST_VSLOT_BASE + (u32)dense);
+        if (ringGhost_upsert(temp, trackId, ramGhost[0x08], totalFrames, ramGhost + 8, 4088u))
+            return (s32)(RING_GHOST_VSLOT_BASE + (u32)dense);
     }
     return -1;
 }
@@ -1685,10 +1902,12 @@ bool32 ringGhost_hookLoadBySlot(u8 slot, u8* dst)
     {
         u8 dense = (u8)(slot - RING_GHOST_VSLOT_BASE);
         u8 trackId = ringGhost_denseToTrack(dense);
-        u32 bucket = ringGhost_denseToBucket(dense);
+        u32 homeBucket = ringGhost_denseToBucket(dense);
+        s32 foundBucket = findPersonalTrackBucket(trackId, homeBucket);
         u32 i;
 
-        if (loadArchiveBucketCached(bucket) &&
+        if (foundBucket >= 0 &&
+            loadArchiveBucketCached((u32)foundBucket) &&
             ringGhost_load(RING_GHOST_CACHE_BUF, trackId, dst + 8, 4088u) > 0u)
         {
             for (i = 2u; i < RING_GHOST_LOG_HDR_SIZE; i++)
