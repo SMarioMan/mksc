@@ -4077,7 +4077,7 @@ static void ring_resultsFadeOut(void)
  * instead of character palette:
  *   BG pal 14 [1,2]=GP CPU Grey, [3,4]=P1 Red, [5,6]=P2 Green, [7,8]=P3 Yellow, [11,12]=P4 Magenta
  *   BG pal 15 [3,4]=P5 Blue, [5,6]=P6 Orange, [7,8]=P7 Cyan, [11,12]=P8 Purple
- *   BG pal 14/15 [9,10]=neutral white/silver (rank & score digits), BG pal 15 [1,2]=track name untouched. */
+ *   BG pal 14/15 [9,10]=stock digit palette untouched, BG pal 15 [1,2]=track name untouched. */
 static const u16 sResultsPlayerPal[8][2] = {
     /* light (top half), dark (bottom half) in BGR555 */
     { 0x3DFFu, 0x14BCu }, /* P1: Red     (0x001F) */
@@ -4133,8 +4133,8 @@ static void ring_applyResultsPlayerColors(u32 rowCount, const NativeResultRow* r
     u32 i, row, col;
 
     /* 1. Install the 8 player-number 2-tone color pairs in BG pal 14 (P1..P4) and 15 (P5..P8),
-     *    2-tone neutral grey for GP CPUs in BG pal 14 [1,2], and clean white/silver for digits
-     *    in BG pal 14/15 [9,10] (replacing Peach's stock pink in pal 15 [9,10]). */
+     *    and 2-tone neutral grey for GP CPUs in BG pal 14 [1,2]. Leave BG pal 14/15 [9,10]
+     *    at their stock values so rank and score digits remain authentic to the stock game. */
     for (i = 0; i < 4u; i++)
     {
         bgPal[14u * 16u + sSlotPairs[i][0]] = sResultsPlayerPal[i][0];
@@ -4142,12 +4142,8 @@ static void ring_applyResultsPlayerColors(u32 rowCount, const NativeResultRow* r
         bgPal[15u * 16u + sSlotPairs[i][0]] = sResultsPlayerPal[4u + i][0];
         bgPal[15u * 16u + sSlotPairs[i][1]] = sResultsPlayerPal[4u + i][1];
     }
-    bgPal[14u * 16u + 1u]  = 0x6318u; /* CPU light grey  (RGB 192,192,192) */
-    bgPal[14u * 16u + 2u]  = 0x4210u; /* CPU dark grey   (RGB 128,128,128) */
-    bgPal[14u * 16u + 9u]  = 0x7FFFu; /* Local digit light (pure white) */
-    bgPal[14u * 16u + 10u] = 0x6B5Au; /* Local digit shade (bright silver) */
-    bgPal[15u * 16u + 9u]  = 0x7BDFu; /* Other digit light (off-white) */
-    bgPal[15u * 16u + 10u] = 0x5EF7u; /* Other digit shade (silver) */
+    bgPal[14u * 16u + 1u] = 0x6318u; /* CPU light grey (RGB 192,192,192) */
+    bgPal[14u * 16u + 2u] = 0x4210u; /* CPU dark grey  (RGB 128,128,128) */
     pltt_setDirtyFlag(TRUE);
 
     /* 2. Remap red/cyan sheen indices 1/2 and 11/12 -> 9/10 on rank/score digit tiles
