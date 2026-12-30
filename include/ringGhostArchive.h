@@ -93,6 +93,10 @@ void ringGhost_prepareCountTilesEx(u8* tilesBuf, u32 personalCount, u32 maxPerso
 void ringGhost_prepareCountTiles(u8* tilesBuf, u32 personalCount, u32 friendCount);
 void ringGhost_prepareCountTiles40(u8* tilesBuf, u32 personalCount, u32 friendCount);
 
+/* Virtual slots for 8 compressed traded (friend) ghosts across Flash sectors 0x40..0x41. */
+#define RING_GHOST_TRADED_VSLOT_BASE 0x50u
+#define RING_GHOST_MAX_TRADED        8u
+
 /* Native MKSC ghost save/load/UI hooks (asm/text08051f84.s & text08001B4C.s). */
 bool32 ringGhost_hookWrite(u16 recordId, u8* buf);
 s32 ringGhost_hookReadHeader(u8* dst32, u8 slot);
@@ -101,6 +105,14 @@ s32 ringGhost_hookPickSaveSlot(void);
 s32 ringGhost_hookFindFreeSlot(void);
 bool32 ringGhost_hookLoadBySlot(u8 slot, u8* dst);
 bool32 ringGhost_hookLoadSlot(u16 recordId, u8* dst);
+s32 ringGhost_hookFindTradedTrack(u8 trackId);
+s32 ringGhost_hookGetValidTradedSlot(u8 tradedIdx);
+s32 ringGhost_hookFindFreeTradedSlot(void);
+u32 ringGhost_getTradedCount(void);
+void ringGhost_setEraseSlot(u8 slot);
+void ringGhost_scanTradedMenu(u8* menuBase);
+u32 ringGhost_hasGbaFriendGhost(u32 menuIdx);
+u32 ringGhost_xchgShouldPromptOverwrite(u8* xchgMenu);
 
 /* Unused stock ghost header byte 1 (sectorBuf[0x09], inside both the 30-byte
  * sub_805CAC0 header checksum and the 4 KiB sector checksum). Stock cartridges

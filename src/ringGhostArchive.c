@@ -823,13 +823,14 @@ void ringGhost_prepareCountTilesEx(u8* tilesBuf, u32 personalCount, u32 maxPerso
     u8* tile1 = tilesBuf + 32u;
     u8* tile2 = tilesBuf + 64u;
     u8* tile3 = tilesBuf + 96u;
+    u8* tile4 = tilesBuf + 128u;
 
     if (maxPersonal != 40u)
         maxPersonal = 20u;
     if (personalCount > maxPersonal)
         personalCount = maxPersonal;
-    if (friendCount > 2u)
-        friendCount = 2u;
+    if (friendCount > RING_GHOST_MAX_TRADED)
+        friendCount = RING_GHOST_MAX_TRADED;
 
     /* 1. Personal numerator (Tile 0): reuse stock tiles 0, 6..15 for 0..10;
      *    synthesize crisp 2-digit 11..40 matching Tile 15 ("10") style. */
@@ -870,13 +871,29 @@ void ringGhost_prepareCountTilesEx(u8* tilesBuf, u32 personalCount, u32 maxPerso
     }
     drawDigit3x6(tile2, 1u, 0u, 0x5u, 0xEu);
 
-    /* 3. Friend numerator (Tile 3): reuse stock tiles 16..17 for 1..2. */
-    if (friendCount >= 1u)
+    /* 3. Friend numerator (Tile 3): reuse stock tiles 16..17 for 1..2,
+     *    synthesize crisp 3..8 matching Tile 3 pill background. */
+    if (friendCount >= 1u && friendCount <= 2u)
     {
         const u8* src = tilesBuf + ((friendCount + 15u) << 5);
         for (i = 0; i < 32u; i++)
             tile3[i] = src[i];
     }
+    else if (friendCount >= 3u)
+    {
+        for (y = 0; y < 8u; y++)
+        {
+            for (x = 0; x < 8u; x++)
+            {
+                u8 bg = (x == 0u && (y == 0u || y == 7u)) ? 0u : 0xEu;
+                setTilePx4bpp(tile3, x, y, bg);
+            }
+        }
+        drawDigit3x6(tile3, 4u, friendCount, 0x5u, 0xEu);
+    }
+
+    /* 4. Friend denominator (Tile 4): patch "/2" -> "/8". */
+    drawDigit3x6(tile4, 5u, RING_GHOST_MAX_TRADED, 0x5u, 0xEu);
 }
 
 void ringGhost_prepareCountTiles(u8* tilesBuf, u32 personalCount, u32 friendCount)
@@ -922,16 +939,22 @@ extern const u8 _080A4A68[];
 extern const u32 _080DA76C[];
 
 /* Unused stock ghost RAM slots 2 and 3 (0x02022400 and 0x02023400).
- * Slot 0 = active TT ghost, slot 1 = friend/exchange RX, slot 4 = Ghost Data preview. */
-#define RING_GHOST_CACHE_BUF ((u8*)0x02023400)
-#define RING_GHOST_TEMP_BUF  ((u8*)0x02022400)
-#define RING_GHOST_BANNER_BUF ((u8*)0x02025400)
+ * Slot 0 = active TT ghost, slot 1 = friend/exchange RX, slot 4 = Ghost Data preview.
+ * 0x02025400 is only used for Ghost Exchange row banners and is free during saves. */
+#define RING_GHOST_CACHE_BUF   ((u8*)0x02023400)
+#define RING_GHOST_TEMP_BUF    ((u8*)0x02022400)
+#define RING_GHOST_BANNER_BUF  ((u8*)0x02025400)
+#define RING_GHOST_MIGRATE_BUF ((u8*)0x02025400)
 
 static u8 sCacheValid;
 static u16 sCacheRecId;
 static s8 sCachePhysSector;
 static u32 sRetroGhostMask;
+static u32 sTradedGbaMask;
+static u32 sTradedRetroMask;
+static u8 sTradedMenuCount;
 static u8 sDetailExtraTab;
+static u8 sPendingEraseSlot; /* 0 = none, 0x50..0x57 = targeted traded vslot erase */
 
 /* Ghost Exchange session state (nondestructive Definitive Edition peer detection). */
 static u8 sGhostXchgPeerDefinitive;
@@ -959,6 +982,13 @@ static s8 tocPlayerSector(u32 bucket)
     return *(volatile s8*)(0x02032B50u + 0x0Eu + bucket);
 }
 
+static s8 tocTradedSector(u32 fbucket)
+{
+    if (fbucket >= 2u)
+        return -1;
+    return *(volatile s8*)(0x02032B50u + 0x18u + fbucket);
+}
+
 /* Fast 12-byte Flash header probe: detects whether player ghost bucket 0..9
  * currently holds an "MKGA" archive sector without reading 4 KiB. */
 static bool32 probeArchiveHeader12(u32 bucket, s8* outPhys, u8 hdr12[12])
@@ -980,9 +1010,26 @@ static bool32 probeArchiveHeader12(u32 bucket, s8* outPhys, u8 hdr12[12])
     return TRUE;
 }
 
-/* Load archive bucket 0..9 into RING_GHOST_CACHE_BUF with 12-byte header validation
- * so consecutive menu queries across Course Select / Ghost Data / Records read each
- * Flash sector at most once while never serving stale data. */
+static bool32 probeTradedArchiveHeader12(u32 fbucket, s8* outPhys, u8 hdr12[12])
+{
+    s8 phys;
+    u32 magic;
+
+    if (!flashReady())
+        return FALSE;
+    phys = tocTradedSector(fbucket);
+    if (phys < 0)
+        return FALSE;
+    ReadFlash((u16)(u8)phys, 0, hdr12, 12u);
+    magic = (u32)hdr12[8] | ((u32)hdr12[9] << 8) |
+            ((u32)hdr12[10] << 16) | ((u32)hdr12[11] << 24);
+    if (magic != RING_GHOST_ARCHIVE_MAGIC)
+        return FALSE;
+    *outPhys = phys;
+    return TRUE;
+}
+
+/* Load archive bucket 0..9 into RING_GHOST_CACHE_BUF with 12-byte header validation. */
 static bool32 loadArchiveBucketCached(u32 bucket)
 {
     u8 hdr12[12];
@@ -992,6 +1039,43 @@ static bool32 loadArchiveBucketCached(u32 bucket)
     u32 i;
 
     if (!probeArchiveHeader12(bucket, &phys, hdr12))
+        return FALSE;
+
+    if (sCacheValid && sCacheRecId == recId && sCachePhysSector == phys &&
+        ringGhost_isArchiveSector(cache))
+    {
+        bool32 same = TRUE;
+        for (i = 0; i < 12u; i++)
+        {
+            if (cache[i] != hdr12[i])
+            {
+                same = FALSE;
+                break;
+            }
+        }
+        if (same)
+            return TRUE;
+    }
+
+    sCacheValid = 0;
+    if (!readSectorAny(recId, cache) || !ringGhost_isArchiveSector(cache))
+        return FALSE;
+
+    sCacheRecId = recId;
+    sCachePhysSector = phys;
+    sCacheValid = 1;
+    return TRUE;
+}
+
+static bool32 loadTradedBucketCached(u32 fbucket)
+{
+    u8 hdr12[12];
+    s8 phys = -1;
+    u16 recId = (u16)(0x40u + fbucket);
+    u8* cache = RING_GHOST_CACHE_BUF;
+    u32 i;
+
+    if (!probeTradedArchiveHeader12(fbucket, &phys, hdr12))
         return FALSE;
 
     if (sCacheValid && sCacheRecId == recId && sCachePhysSector == phys &&
@@ -1031,6 +1115,304 @@ static bool32 isLegacyStockGhost(const u8* sectorBuf)
     return ringGhost_trackToDense(sectorBuf[0x11]) >= 0;
 }
 
+static bool32 isLegacyTradedGhost(const u8* sectorBuf)
+{
+    u16 frames;
+    if (ringGhost_isArchiveSector(sectorBuf))
+        return FALSE;
+    frames = (u16)((u16)sectorBuf[0x0A] | ((u16)sectorBuf[0x0B] << 8));
+    if (frames == 0u)
+        return FALSE;
+    return ringGhost_trackToDense(sectorBuf[0x11]) >= 0;
+}
+
+/* Migrate ALL uncompressed legacy stock personal ghosts across 0x20..0x29 into
+ * their home MKGA archive buckets with zero data loss, handling arbitrary
+ * multi-hop chains and cycles (up to all 10 stock sectors full). */
+static void ringGhost_migrateAllLegacyPersonal(void)
+{
+    u8 legacyHome[10];
+    u8 isLegacy[10];
+    u32 anyLegacy = 0u;
+    u32 b, i;
+    u8* cache = RING_GHOST_CACHE_BUF;
+    u8* temp = RING_GHOST_TEMP_BUF;
+    u8* mig = RING_GHOST_MIGRATE_BUF;
+
+    for (b = 0; b < 10u; b++)
+    {
+        s8 phys = -1;
+        u8 hdr12[12];
+        isLegacy[b] = 0u;
+        legacyHome[b] = 0xFFu;
+        if (tocPlayerSector(b) < 0)
+            continue;
+        if (probeArchiveHeader12(b, &phys, hdr12))
+            continue;
+        if (readSectorAny((u16)(0x20u + b), temp) && isLegacyStockGhost(temp))
+        {
+            s32 dense = ringGhost_trackToDense(temp[0x11]);
+            if (dense >= 0)
+            {
+                isLegacy[b] = 1u;
+                legacyHome[b] = (u8)ringGhost_denseToBucket((u8)dense);
+                anyLegacy = 1u;
+            }
+        }
+    }
+
+    if (!anyLegacy)
+        return;
+
+    sCacheValid = 0;
+
+    /* Pass 1: convert self-homed legacy sectors in-place (legacyHome[b] == b). */
+    for (b = 0; b < 10u; b++)
+    {
+        if (isLegacy[b] && legacyHome[b] == b)
+        {
+            u16 rec = (u16)(0x20u + b);
+            if (readSectorAny(rec, temp) && isLegacyStockGhost(temp))
+            {
+                u8 genLo = temp[4], genHi = temp[5];
+                u8 trk = temp[0x11], ch = temp[0x08];
+                u32 fr = (u32)temp[0x0A] | ((u32)temp[0x0B] << 8);
+                ringGhost_initSector(cache, rec);
+                cache[4] = genLo;
+                cache[5] = genHi;
+                if (ringGhost_upsert(cache, trk, ch, fr, temp + 8, 4088u))
+                    flashStorage_writeRecord(rec, cache);
+            }
+            isLegacy[b] = 0u;
+        }
+    }
+
+    /* Pass 2 + Cycle Breaker: resolve all remaining chains and cycles. */
+    for (;;)
+    {
+        u32 progress = 0u;
+        u32 cycleStart = 10u;
+
+        /* Resolve any legacy sector whose home bucket is NOT legacy. */
+        for (b = 0; b < 10u; b++)
+        {
+            u32 h;
+            if (!isLegacy[b])
+                continue;
+            h = legacyHome[b];
+            if (isLegacy[h])
+                continue;
+            if (readSectorAny((u16)(0x20u + b), temp) && isLegacyStockGhost(temp))
+            {
+                u16 dstRec = (u16)(0x20u + h);
+                u8 srcGenLo = temp[4], srcGenHi = temp[5];
+                u8 trk = temp[0x11], ch = temp[0x08];
+                u32 fr = (u32)temp[0x0A] | ((u32)temp[0x0B] << 8);
+                if (!readSectorAny(dstRec, cache) || !ringGhost_isArchiveSector(cache))
+                {
+                    u8 dstGenLo = cache[4], dstGenHi = cache[5];
+                    ringGhost_initSector(cache, dstRec);
+                    cache[4] = dstGenLo;
+                    cache[5] = dstGenHi;
+                }
+                if (ringGhost_upsert(cache, trk, ch, fr, temp + 8, 4088u))
+                    flashStorage_writeRecord(dstRec, cache);
+                /* Now that b's ghost is safely stored in dstRec, turn b into an empty MKGA bucket. */
+                ringGhost_initSector(cache, (u16)(0x20u + b));
+                cache[4] = srcGenLo;
+                cache[5] = srcGenHi;
+                flashStorage_writeRecord((u16)(0x20u + b), cache);
+            }
+            isLegacy[b] = 0u;
+            progress = 1u;
+        }
+        if (progress)
+            continue;
+
+        /* Any remaining legacy sectors form pure cycles. Break one cycle via mig buffer. */
+        for (b = 0; b < 10u; b++)
+        {
+            if (isLegacy[b])
+            {
+                cycleStart = b;
+                break;
+            }
+        }
+        if (cycleStart >= 10u)
+            break;
+
+        if (readSectorAny((u16)(0x20u + cycleStart), mig) && isLegacyStockGhost(mig))
+        {
+            u32 h0 = legacyHome[cycleStart];
+            u8 g0Trk = mig[0x11], g0Ch = mig[0x08];
+            u32 g0Fr = (u32)mig[0x0A] | ((u32)mig[0x0B] << 8);
+            u8 g0GenLo = mig[4], g0GenHi = mig[5];
+
+            /* Turn cycleStart into an empty MKGA bucket so the rest of the cycle resolves acyclically. */
+            ringGhost_initSector(cache, (u16)(0x20u + cycleStart));
+            cache[4] = g0GenLo;
+            cache[5] = g0GenHi;
+            flashStorage_writeRecord((u16)(0x20u + cycleStart), cache);
+            isLegacy[cycleStart] = 0u;
+
+            /* Unwind the cycle chain until h0 is no longer legacy. */
+            for (i = 0; i < 10u && isLegacy[h0]; i++)
+            {
+                u32 k;
+                for (k = 0; k < 10u; k++)
+                {
+                    u32 hk;
+                    if (!isLegacy[k])
+                        continue;
+                    hk = legacyHome[k];
+                    if (isLegacy[hk])
+                        continue;
+                    if (readSectorAny((u16)(0x20u + k), temp) && isLegacyStockGhost(temp))
+                    {
+                        u16 dstRec = (u16)(0x20u + hk);
+                        u8 srcGenLo = temp[4], srcGenHi = temp[5];
+                        u8 trk = temp[0x11], ch = temp[0x08];
+                        u32 fr = (u32)temp[0x0A] | ((u32)temp[0x0B] << 8);
+                        if (!readSectorAny(dstRec, cache) || !ringGhost_isArchiveSector(cache))
+                            ringGhost_initSector(cache, dstRec);
+                        if (ringGhost_upsert(cache, trk, ch, fr, temp + 8, 4088u))
+                            flashStorage_writeRecord(dstRec, cache);
+                        ringGhost_initSector(cache, (u16)(0x20u + k));
+                        cache[4] = srcGenLo;
+                        cache[5] = srcGenHi;
+                        flashStorage_writeRecord((u16)(0x20u + k), cache);
+                    }
+                    isLegacy[k] = 0u;
+                }
+            }
+
+            /* Finally write the saved cycle-head ghost into its now-free home bucket h0. */
+            {
+                u16 dstRec = (u16)(0x20u + h0);
+                if (!readSectorAny(dstRec, cache) || !ringGhost_isArchiveSector(cache))
+                    ringGhost_initSector(cache, dstRec);
+                if (ringGhost_upsert(cache, g0Trk, g0Ch, g0Fr, mig + 8, 4088u))
+                    flashStorage_writeRecord(dstRec, cache);
+            }
+        }
+        else
+        {
+            isLegacy[cycleStart] = 0u;
+        }
+    }
+}
+
+void ringGhost_setEraseSlot(u8 slot)
+{
+    sPendingEraseSlot = slot;
+}
+
+static bool32 ringGhost_hookWriteTraded(u16 recordId, u8* buf)
+{
+    u32 totalFrames = (u32)buf[0x0A] | ((u32)buf[0x0B] << 8);
+    u8* scratch = RING_GHOST_CACHE_BUF;
+    u8* temp = RING_GHOST_TEMP_BUF;
+    u32 fbucket = (u32)(recordId - 0x40u);
+    u32 i;
+
+    sCacheValid = 0;
+
+    if (totalFrames == 0u)
+    {
+        /* Targeted erase of a single traded virtual slot (0x50..0x57) from Ghost Data. */
+        if (sPendingEraseSlot >= RING_GHOST_TRADED_VSLOT_BASE &&
+            sPendingEraseSlot < RING_GHOST_TRADED_VSLOT_BASE + RING_GHOST_MAX_TRADED)
+        {
+            u32 tIdx = (u32)(sPendingEraseSlot - RING_GHOST_TRADED_VSLOT_BASE);
+            u32 tb = tIdx >> 2;
+            u32 te = tIdx & 3u;
+            u16 trec = (u16)(0x40u + tb);
+            sPendingEraseSlot = 0u;
+            if (readSectorAny(trec, scratch) && ringGhost_isArchiveSector(scratch))
+            {
+                const RingGhostPackHeader* hdr = packHeaderConst(scratch);
+                if (te < hdr->entryCount)
+                {
+                    u8 tid = hdr->entries[te].trackId;
+                    ringGhost_remove(scratch, tid);
+                    return flashStorage_writeRecord(trec, scratch);
+                }
+            }
+        }
+        sPendingEraseSlot = 0u;
+        return flashStorage_writeRecord(recordId, buf);
+    }
+
+    sPendingEraseSlot = 0u;
+    {
+        u8 trackId = buf[0x11];
+        u8 charFlags = buf[0x08];
+        u16 otherRec = (u16)(0x40u + (fbucket ^ 1u));
+
+        /* If this track already exists in the OTHER traded bucket, remove the duplicate. */
+        if (readSectorAny(otherRec, temp))
+        {
+            if (ringGhost_isArchiveSector(temp))
+            {
+                if (ringGhost_remove(temp, trackId))
+                    flashStorage_writeRecord(otherRec, temp);
+            }
+            else if (isLegacyTradedGhost(temp) && temp[0x11] == trackId)
+            {
+                u8 genLo = temp[4], genHi = temp[5];
+                ringGhost_initSector(temp, otherRec);
+                temp[4] = genLo;
+                temp[5] = genHi;
+                flashStorage_writeRecord(otherRec, temp);
+            }
+        }
+
+        /* Load target traded bucket (0x40 or 0x41), migrating legacy uncompressed ghost if present. */
+        if (readSectorAny(recordId, scratch))
+        {
+            if (!ringGhost_isArchiveSector(scratch))
+            {
+                u8 genLo = scratch[4], genHi = scratch[5];
+                if (isLegacyTradedGhost(scratch) && scratch[0x11] != trackId)
+                {
+                    u8 oldTrack = scratch[0x11];
+                    u8 oldChar = scratch[0x08];
+                    u32 oldFrames = (u32)scratch[0x0A] | ((u32)scratch[0x0B] << 8);
+                    for (i = 0; i < RING_GHOST_SECTOR_SIZE; i++)
+                        temp[i] = scratch[i];
+                    ringGhost_initSector(scratch, recordId);
+                    scratch[4] = genLo;
+                    scratch[5] = genHi;
+                    ringGhost_upsert(scratch, oldTrack, oldChar, oldFrames, temp + 8, 4088u);
+                }
+                else
+                {
+                    ringGhost_initSector(scratch, recordId);
+                    scratch[4] = genLo;
+                    scratch[5] = genHi;
+                }
+            }
+        }
+        else
+        {
+            ringGhost_initSector(scratch, recordId);
+        }
+
+        /* If target bucket is full (4/4 other tracks), evict oldest entry 0 to make room. */
+        if (ringGhost_findTrack(scratch, trackId) < 0 &&
+            ringGhost_count(scratch) >= RING_GHOST_MAX_PER_SECTOR)
+        {
+            const RingGhostPackHeader* hdr = packHeaderConst(scratch);
+            ringGhost_remove(scratch, hdr->entries[0].trackId);
+        }
+
+        if (ringGhost_upsert(scratch, trackId, charFlags, totalFrames, buf + 8, 4088u))
+            return flashStorage_writeRecord(recordId, scratch);
+    }
+
+    return FALSE;
+}
+
 bool32 ringGhost_hookWrite(u16 recordId, u8* buf)
 {
     u8 trackId;
@@ -1040,12 +1422,16 @@ bool32 ringGhost_hookWrite(u16 recordId, u8* buf)
     u32 bucket;
     u16 archiveRec;
     u8* scratch = RING_GHOST_CACHE_BUF;
-    u8* temp = RING_GHOST_TEMP_BUF;
-    u32 i;
 
     sCacheValid = 0;
 
-    if (recordId < 0x20u || recordId > 0x29u || !buf)
+    if (!buf)
+        return FALSE;
+
+    if (recordId == 0x40u || recordId == 0x41u)
+        return ringGhost_hookWriteTraded(recordId, buf);
+
+    if (recordId < 0x20u || recordId > 0x29u)
         return flashStorage_writeRecord(recordId, buf);
 
     totalFrames = (u32)buf[0x0A] | ((u32)buf[0x0B] << 8);
@@ -1060,6 +1446,11 @@ bool32 ringGhost_hookWrite(u16 recordId, u8* buf)
     if (dense < 0)
         return flashStorage_writeRecord(recordId, buf);
 
+    /* Ensure any legacy uncompressed stock personal ghosts across 0x20..0x29
+     * are cleanly migrated to their home MKGA buckets (zero data loss even on
+     * full 10-ghost stock saves with multi-hop chains or cycles). */
+    ringGhost_migrateAllLegacyPersonal();
+
     charFlags = buf[0x08];
     bucket = ringGhost_denseToBucket((u8)dense);
     archiveRec = (u16)(0x20u + bucket);
@@ -1070,61 +1461,9 @@ bool32 ringGhost_hookWrite(u16 recordId, u8* buf)
         {
             u8 archGenLo = scratch[4];
             u8 archGenHi = scratch[5];
-            if (isLegacyStockGhost(scratch) && scratch[0x11] != trackId)
-            {
-                /* Preserve existing stock uncompressed ghost when migrating
-                 * its physical sector to a compressed multi-ghost bucket. */
-                u8 oldTrack = scratch[0x11];
-                u8 oldChar = scratch[0x08];
-                u32 oldFrames = (u32)scratch[0x0A] | ((u32)scratch[0x0B] << 8);
-                s32 oldDense = ringGhost_trackToDense(oldTrack);
-                for (i = 0; i < RING_GHOST_SECTOR_SIZE; i++)
-                    temp[i] = scratch[i];
-
-                if (oldDense >= 0 && ringGhost_denseToBucket((u8)oldDense) == bucket)
-                {
-                    ringGhost_initSector(scratch, archiveRec);
-                    scratch[4] = archGenLo;
-                    scratch[5] = archGenHi;
-                    ringGhost_upsert(scratch, oldTrack, oldChar, oldFrames, temp + 8, 4088u);
-                }
-                else if (oldDense >= 0)
-                {
-                    u16 oldRec = (u16)(0x20u + ringGhost_denseToBucket((u8)oldDense));
-                    if (readSectorAny(oldRec, scratch))
-                    {
-                        if (!ringGhost_isArchiveSector(scratch))
-                        {
-                            u8 oldGenLo = scratch[4];
-                            u8 oldGenHi = scratch[5];
-                            ringGhost_initSector(scratch, oldRec);
-                            scratch[4] = oldGenLo;
-                            scratch[5] = oldGenHi;
-                        }
-                    }
-                    else
-                    {
-                        ringGhost_initSector(scratch, oldRec);
-                    }
-                    if (ringGhost_upsert(scratch, oldTrack, oldChar, oldFrames, temp + 8, 4088u))
-                        flashStorage_writeRecord(oldRec, scratch);
-                    ringGhost_initSector(scratch, archiveRec);
-                    scratch[4] = archGenLo;
-                    scratch[5] = archGenHi;
-                }
-                else
-                {
-                    ringGhost_initSector(scratch, archiveRec);
-                    scratch[4] = archGenLo;
-                    scratch[5] = archGenHi;
-                }
-            }
-            else
-            {
-                ringGhost_initSector(scratch, archiveRec);
-                scratch[4] = archGenLo;
-                scratch[5] = archGenHi;
-            }
+            ringGhost_initSector(scratch, archiveRec);
+            scratch[4] = archGenLo;
+            scratch[5] = archGenHi;
         }
     }
     else
@@ -1139,6 +1478,16 @@ bool32 ringGhost_hookWrite(u16 recordId, u8* buf)
     return FALSE;
 }
 
+static bool32 readPackHeaderFast(s8 phys, RingGhostPackHeader* outHdr)
+{
+    if (phys < 0 || !flashReady())
+        return FALSE;
+    ReadFlash((u16)(u8)phys, 8u, (u8*)outHdr, (u32)sizeof(*outHdr));
+    return (outHdr->magic == RING_GHOST_ARCHIVE_MAGIC &&
+            outHdr->version == RING_GHOST_ARCHIVE_VER &&
+            outHdr->entryCount <= RING_GHOST_MAX_PER_SECTOR);
+}
+
 /* Hook for sub_805C680(u8* dst32, u8 slot):
  *   returns  0 -> dst32 populated from archive (stock success)
  *   returns  1 -> archive slot missing or raw archive sector (stock failure)
@@ -1150,12 +1499,61 @@ s32 ringGhost_hookReadHeader(u8* dst32, u8 slot)
         u8 dense = (u8)(slot - RING_GHOST_VSLOT_BASE);
         u8 trackId = ringGhost_denseToTrack(dense);
         u32 bucket = ringGhost_denseToBucket(dense);
+        s8 phys = tocPlayerSector(bucket);
+        RingGhostPackHeader packHdr;
 
         *(volatile u16*)0x03005C90 = 8u;
+        if (dst32 && readPackHeaderFast(phys, &packHdr))
+        {
+            u32 e;
+            for (e = 0; e < packHdr.entryCount; e++)
+            {
+                if (packHdr.entries[e].trackId == trackId)
+                {
+                    if ((packHdr.entries[e].origSize & RING_GHOST_CODEC_TUPLE) != 0u &&
+                        packHdr.entries[e].offset + 32u <= RING_GHOST_SECTOR_SIZE)
+                    {
+                        ReadFlash((u16)(u8)phys, packHdr.entries[e].offset, dst32, 32u);
+                        return 0;
+                    }
+                    break;
+                }
+            }
+        }
         if (dst32 && loadArchiveBucketCached(bucket) &&
             ringGhost_loadPrefix(RING_GHOST_CACHE_BUF, trackId, dst32, 32u) == 32u)
         {
             return 0;
+        }
+        return 1;
+    }
+
+    if (slot >= RING_GHOST_TRADED_VSLOT_BASE && slot < RING_GHOST_TRADED_VSLOT_BASE + RING_GHOST_MAX_TRADED)
+    {
+        u32 tIdx = (u32)(slot - RING_GHOST_TRADED_VSLOT_BASE);
+        u32 fbucket = tIdx >> 2;
+        u32 eIdx = tIdx & 3u;
+        s8 phys = tocTradedSector(fbucket);
+        RingGhostPackHeader packHdr;
+
+        *(volatile u16*)0x03005C90 = 8u;
+        if (dst32 && readPackHeaderFast(phys, &packHdr) && eIdx < packHdr.entryCount)
+        {
+            if ((packHdr.entries[eIdx].origSize & RING_GHOST_CODEC_TUPLE) != 0u &&
+                packHdr.entries[eIdx].offset + 32u <= RING_GHOST_SECTOR_SIZE)
+            {
+                ReadFlash((u16)(u8)phys, packHdr.entries[eIdx].offset, dst32, 32u);
+                return 0;
+            }
+        }
+        if (dst32 && loadTradedBucketCached(fbucket))
+        {
+            const RingGhostPackHeader* hdr = packHeaderConst(RING_GHOST_CACHE_BUF);
+            if (eIdx < hdr->entryCount &&
+                ringGhost_loadPrefix(RING_GHOST_CACHE_BUF, hdr->entries[eIdx].trackId, dst32, 32u) == 32u)
+            {
+                return 0;
+            }
         }
         return 1;
     }
@@ -1170,6 +1568,16 @@ s32 ringGhost_hookReadHeader(u8* dst32, u8 slot)
             return 1;
         }
     }
+    else if (slot == 10u || slot == 11u)
+    {
+        s8 phys;
+        u8 hdr12[12];
+        if (probeTradedArchiveHeader12((u32)(slot - 10u), &phys, hdr12))
+        {
+            *(volatile u16*)0x03005C90 = 8u;
+            return 1;
+        }
+    }
 
     return -1;
 }
@@ -1178,14 +1586,19 @@ s32 ringGhost_hookFindTrack(u8 trackId)
 {
     s32 dense = ringGhost_trackToDense(trackId);
     u32 bucket;
+    RingGhostPackHeader packHdr;
+    u32 e;
 
     if (dense < 0)
         return -1;
     bucket = ringGhost_denseToBucket((u8)dense);
-    if (loadArchiveBucketCached(bucket) &&
-        ringGhost_findTrack(RING_GHOST_CACHE_BUF, trackId) >= 0)
+    if (readPackHeaderFast(tocPlayerSector(bucket), &packHdr))
     {
-        return (s32)(RING_GHOST_VSLOT_BASE + (u32)dense);
+        for (e = 0; e < packHdr.entryCount; e++)
+        {
+            if (packHdr.entries[e].trackId == trackId)
+                return (s32)(RING_GHOST_VSLOT_BASE + (u32)dense);
+        }
     }
     return -1;
 }
@@ -1286,6 +1699,31 @@ bool32 ringGhost_hookLoadBySlot(u8 slot, u8* dst)
         return FALSE;
     }
 
+    if (slot >= RING_GHOST_TRADED_VSLOT_BASE && slot < RING_GHOST_TRADED_VSLOT_BASE + RING_GHOST_MAX_TRADED)
+    {
+        u32 tIdx = (u32)(slot - RING_GHOST_TRADED_VSLOT_BASE);
+        u32 fbucket = tIdx >> 2;
+        u32 eIdx = tIdx & 3u;
+        u32 i;
+
+        if (loadTradedBucketCached(fbucket))
+        {
+            const RingGhostPackHeader* hdr = packHeaderConst(RING_GHOST_CACHE_BUF);
+            if (eIdx < hdr->entryCount &&
+                ringGhost_load(RING_GHOST_CACHE_BUF, hdr->entries[eIdx].trackId, dst + 8, 4088u) > 0u)
+            {
+                for (i = 2u; i < RING_GHOST_LOG_HDR_SIZE; i++)
+                    dst[i] = RING_GHOST_CACHE_BUF[i];
+                ringGhost_finalizeSectorChecksum(dst);
+                return TRUE;
+            }
+        }
+        return FALSE;
+    }
+
+    if (slot == 10u || slot == 11u)
+        return readSectorAny((u16)(0x40u + (u32)(slot - 10u)), dst);
+
     return readSectorAny((u16)((u32)slot + 0x20u), dst);
 }
 
@@ -1294,6 +1732,181 @@ bool32 ringGhost_hookLoadSlot(u16 recordId, u8* dst)
     if (recordId >= 0x20u && recordId < 0x20u + RING_GHOST_VSLOT_BASE + RING_GHOST_MAX_TRACKS)
         return ringGhost_hookLoadBySlot((u8)(recordId - 0x20u), dst);
     return readSectorAny(recordId, dst);
+}
+
+/* Enumerate all valid traded ghosts across 0x40 and 0x41 (both compressed MKGA
+ * and legacy uncompressed stock traded sectors). Returns count (0..8). */
+static u32 collectValidTradedSlots(u8 outSlots[RING_GHOST_MAX_TRADED], u8 outTracks[RING_GHOST_MAX_TRADED])
+{
+    u32 count = 0u;
+    u32 fb;
+
+    for (fb = 0; fb < 2u && count < RING_GHOST_MAX_TRADED; fb++)
+    {
+        if (loadTradedBucketCached(fb))
+        {
+            const RingGhostPackHeader* hdr = packHeaderConst(RING_GHOST_CACHE_BUF);
+            u32 e;
+            for (e = 0; e < hdr->entryCount && count < RING_GHOST_MAX_TRADED; e++)
+            {
+                outSlots[count] = (u8)(RING_GHOST_TRADED_VSLOT_BASE + (fb << 2) + e);
+                if (outTracks)
+                    outTracks[count] = hdr->entries[e].trackId;
+                count++;
+            }
+        }
+        else if (tocTradedSector(fb) >= 0)
+        {
+            u8 hdr32[32];
+            u8 physSlot = (u8)(10u + fb);
+            if (sub_805C680(hdr32, physSlot) == 0)
+            {
+                u16 fr = (u16)((u16)hdr32[2] | ((u16)hdr32[3] << 8));
+                if (fr != 0u)
+                {
+                    outSlots[count] = physSlot;
+                    if (outTracks)
+                        outTracks[count] = hdr32[9];
+                    count++;
+                }
+            }
+        }
+    }
+    return count;
+}
+
+s32 ringGhost_hookFindTradedTrack(u8 trackId)
+{
+    u8 slots[RING_GHOST_MAX_TRADED];
+    u8 tracks[RING_GHOST_MAX_TRADED];
+    u32 n = collectValidTradedSlots(slots, tracks);
+    u32 i;
+    for (i = 0; i < n; i++)
+    {
+        if (tracks[i] == trackId)
+            return (s32)slots[i];
+    }
+    return -1;
+}
+
+s32 ringGhost_hookGetValidTradedSlot(u8 tradedIdx)
+{
+    u8 slots[RING_GHOST_MAX_TRADED];
+    u32 n;
+    if (tradedIdx >= RING_GHOST_MAX_TRADED)
+        return -1;
+    n = collectValidTradedSlots(slots, NULL);
+    if (tradedIdx < n)
+        return (s32)slots[tradedIdx];
+    return -1;
+}
+
+u32 ringGhost_getTradedCount(void)
+{
+    u8 slots[RING_GHOST_MAX_TRADED];
+    return collectValidTradedSlots(slots, NULL);
+}
+
+static u32 tradedBucketEntryCount(u32 fb)
+{
+    if (loadTradedBucketCached(fb))
+        return ringGhost_count(RING_GHOST_CACHE_BUF);
+    if (tocTradedSector(fb) >= 0)
+    {
+        u8 hdr32[32];
+        if (sub_805C680(hdr32, (u8)(10u + fb)) == 0 &&
+            ((u16)hdr32[2] | ((u16)hdr32[3] << 8)) != 0u)
+            return 1u;
+    }
+    return 0u;
+}
+
+s32 ringGhost_hookFindFreeTradedSlot(void)
+{
+    /* During Ghost Exchange confirmation (_0801AD46), the incoming course is
+     * stored as a menu index (0..39) at (*(u8**)0x03000190)[0x29] BEFORE the
+     * 4 KiB ghost body is transferred into 0x02021400. Convert menuIdx -> raw
+     * trackId first, then fall back to 0x02021411 for post-transfer callers. */
+    u8* ctx = *(u8**)0x03000190;
+    u8 rxTid = 0xFFu;
+    u32 fb;
+
+    if (ctx && ctx[0x28] != 0u && ctx[0x29] < 40u)
+        rxTid = ringGhost_menuIdxToTrackId(ctx[0x29]);
+    if (ringGhost_trackToDense(rxTid) < 0)
+        rxTid = *(volatile u8*)0x02021411;
+
+    if (ringGhost_trackToDense(rxTid) >= 0)
+    {
+        s32 existing = ringGhost_hookFindTradedTrack(rxTid);
+        if (existing >= (s32)RING_GHOST_TRADED_VSLOT_BASE)
+            return (s32)(10u + (((u32)existing - RING_GHOST_TRADED_VSLOT_BASE) >> 2));
+        if (existing == 10 || existing == 11)
+            return existing;
+    }
+
+    for (fb = 0; fb < 2u; fb++)
+    {
+        if (tradedBucketEntryCount(fb) < RING_GHOST_MAX_PER_SECTOR)
+            return (s32)(10u + fb);
+    }
+
+    return -1;
+}
+
+void ringGhost_scanTradedMenu(u8* menuBase)
+{
+    u8 slots[RING_GHOST_MAX_TRADED];
+    u8 tracks[RING_GHOST_MAX_TRADED];
+    u32 n = collectValidTradedSlots(slots, tracks);
+    u32 gbaMask = 0u;
+    u32 retroMask = 0u;
+    u32 i;
+
+    for (i = 0; i < n; i++)
+    {
+        u32 idx40 = ringGhost_trackIdToMenuIdx(tracks[i]);
+        if (idx40 < 20u)
+            gbaMask |= (1u << idx40);
+        else if (idx40 < 40u)
+            retroMask |= (1u << (idx40 - 20u));
+    }
+
+    sTradedGbaMask = gbaMask;
+    sTradedRetroMask = retroMask;
+    sTradedMenuCount = (u8)n;
+    if (menuBase)
+        menuBase[0x11E2] = (u8)n;
+}
+
+u32 ringGhost_hasGbaFriendGhost(u32 menuIdx)
+{
+    if (menuIdx < 20u)
+        return (sTradedGbaMask >> menuIdx) & 1u;
+    if (menuIdx < 40u)
+        return (sTradedRetroMask >> (menuIdx - 20u)) & 1u;
+    return 0u;
+}
+
+u32 ringGhost_xchgShouldPromptOverwrite(u8* xchgMenu)
+{
+    u8* ctx = *(u8**)0x03000190;
+    u8 incomingTid = (ctx && ctx[0x28] != 0u && ctx[0x29] < 40u)
+                         ? ringGhost_menuIdxToTrackId(ctx[0x29])
+                         : 0xFFu;
+    (void)xchgMenu;
+
+    /* If this track already has a traded ghost, update it in place without prompt. */
+    if (ringGhost_trackToDense(incomingTid) >= 0 &&
+        ringGhost_hookFindTradedTrack(incomingTid) >= 0)
+        return 0u;
+
+    /* If fewer than 8 traded ghosts are stored, save automatically without prompt. */
+    if (ringGhost_getTradedCount() < RING_GHOST_MAX_TRADED)
+        return 0u;
+
+    /* All 8 traded slots are occupied -> prompt user to pick a bucket to evict. */
+    return 1u;
 }
 
 void ringGhost_scanRetroMenu(u8* menuBase)
@@ -1318,6 +1931,7 @@ void ringGhost_scanRetroMenu(u8* menuBase)
             total = 40u;
         menuBase[0x11BC] = (u8)total;
     }
+    ringGhost_scanTradedMenu(menuBase);
 }
 
 u32 ringGhost_hasRetroGhost(u32 idx)
@@ -1329,16 +1943,10 @@ u32 ringGhost_hasRetroGhost(u32 idx)
 
 u32 ringGhost_hasRetroFriendGhost(const u8* menuBase, u32 retroIdx)
 {
-    u32 slot;
-    if (!menuBase || retroIdx >= 20u)
+    (void)menuBase;
+    if (retroIdx >= 20u)
         return 0u;
-    for (slot = 0; slot < 2u; slot++)
-    {
-        u32 present = *(const u32*)(menuBase + 0x11C0u + slot * 4u);
-        if (present != 0u && menuBase[0x11C8u + slot] == (u8)(20u + retroIdx))
-            return 1u;
-    }
-    return 0u;
+    return (sTradedRetroMask >> retroIdx) & 1u;
 }
 
 u32 ringGhost_retroGhostMaskForTrack(const u8* menuBase, u32 retroIdx)
@@ -1470,32 +2078,97 @@ void ringGhost_xchgRefreshCatalog(u8* scene)
     u32 sendHi = 0u;
     u32 blockedLo = 0u;
     u32 count = 0u;
-    u32 i;
+    u32 b, i;
 
     if (scene)
         ringGhost_xchgClearExtraSend((u16*)(scene + 0x6A4u));
 
-    for (i = 0; i < maxTracks; i++)
+    /* Fast 60-byte ReadFlash header probe per bucket 0..9 (<=600 B total instead
+     * of 40 KiB) so live SIO2 multiplay never times out on full 20/40-ghost saves! */
+    for (b = 0; b < 10u; b++)
     {
-        u8 tid = ringGhost_menuIdxToTrackId(i);
-        s32 slot = sub_805CE3C(tid);
-        u32 canSend = 0u;
-        if (slot >= 0)
+        s8 phys = flashReady() ? tocPlayerSector(b) : -1;
+        RingGhostPackHeader packHdr;
+        if (phys < 0)
+            continue;
+
+        ReadFlash((u16)(u8)phys, 8u, (u8*)&packHdr, (u32)sizeof(packHdr));
+        if (packHdr.magic == RING_GHOST_ARCHIVE_MAGIC &&
+            packHdr.version == RING_GHOST_ARCHIVE_VER &&
+            packHdr.entryCount <= RING_GHOST_MAX_PER_SECTOR)
         {
-            if (sGhostXchgPeerDefinitive || ringGhost_isStockSafeSlot((u8)slot))
+            u32 e;
+            for (e = 0; e < packHdr.entryCount; e++)
             {
-                canSend = 1u;
-                count++;
-                if (i < 32u)
-                    sendLo |= (1u << i);
+                u8 tid = packHdr.entries[e].trackId;
+                u32 idx40 = ringGhost_trackIdToMenuIdx(tid);
+                if (idx40 >= maxTracks)
+                    continue;
+                if (sGhostXchgPeerDefinitive)
+                {
+                    if (idx40 < 32u)
+                        sendLo |= (1u << idx40);
+                    else
+                        sendHi |= (1u << (idx40 - 32u));
+                }
                 else
-                    sendHi |= (1u << (i - 32u));
-            }
-            else if (i < 20u)
-            {
-                blockedLo |= (1u << i);
+                {
+                    u8 hdr32[32];
+                    bool32 safe = FALSE;
+                    if ((packHdr.entries[e].origSize & RING_GHOST_CODEC_TUPLE) != 0u &&
+                        packHdr.entries[e].offset + 32u <= RING_GHOST_SECTOR_SIZE)
+                    {
+                        ReadFlash((u16)(u8)phys, packHdr.entries[e].offset, hdr32, 32u);
+                        safe = ringGhost_isStockSafeHeader(hdr32);
+                    }
+                    else if (loadArchiveBucketCached(b) &&
+                             ringGhost_loadPrefix(RING_GHOST_CACHE_BUF, tid, hdr32, 32u) == 32u)
+                    {
+                        safe = ringGhost_isStockSafeHeader(hdr32);
+                    }
+                    if (safe)
+                    {
+                        if (idx40 < 32u)
+                            sendLo |= (1u << idx40);
+                        else
+                            sendHi |= (1u << (idx40 - 32u));
+                    }
+                    else if (idx40 < 20u)
+                    {
+                        blockedLo |= (1u << idx40);
+                    }
+                }
             }
         }
+        else
+        {
+            const u8* hdr32 = (const u8*)&packHdr;
+            if (((u16)hdr32[2] | ((u16)hdr32[3] << 8)) != 0u)
+            {
+                u32 idx40 = ringGhost_trackIdToMenuIdx(hdr32[9]);
+                if (idx40 < maxTracks)
+                {
+                    if (sGhostXchgPeerDefinitive || ringGhost_isStockSafeHeader(hdr32))
+                    {
+                        if (idx40 < 32u)
+                            sendLo |= (1u << idx40);
+                        else
+                            sendHi |= (1u << (idx40 - 32u));
+                    }
+                    else if (idx40 < 20u)
+                    {
+                        blockedLo |= (1u << idx40);
+                    }
+                }
+            }
+        }
+    }
+
+    for (i = 0; i < maxTracks; i++)
+    {
+        u32 canSend = (i < 32u) ? ((sendLo >> i) & 1u) : ((sendHi >> (i - 32u)) & 1u);
+        if (canSend)
+            count++;
         if (scene && i < 20u)
             *(u32*)(scene + 0x4Cu + i * 4u) = canSend;
     }
@@ -1567,16 +2240,11 @@ const void* ringGhost_xchgGetListPrompt(u32 idx40)
 
 static bool32 xchgHasFriendTrack(const u8* scene, u32 idx40)
 {
-    u32 s;
-    if (!scene)
+    u8 tid = ringGhost_menuIdxToTrackId(idx40);
+    (void)scene;
+    if (tid == 0xFFu)
         return FALSE;
-    for (s = 0; s < 2u; s++)
-    {
-        if (*(const u32*)(scene + 0xD8u + s * 4u) != 0u &&
-            scene[0xE0u + s] == (u8)idx40)
-            return TRUE;
-    }
-    return FALSE;
+    return ringGhost_hookFindTradedTrack(tid) >= 0;
 }
 
 static const void* xchgBannerSrcForTrack(const u8* scene, u32 idx40, bool32 respectLocks)

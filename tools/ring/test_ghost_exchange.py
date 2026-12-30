@@ -273,13 +273,25 @@ def inspect_personal_ghost_hdr(sav_bytes: bytes, track_id: int) -> bytes:
 
 
 def inspect_friend_ghost_hdr(sav_bytes: bytes, friend_slot_idx: int) -> bytes:
-    """Return the 32-byte ghost header for friend slot 0 (0x40) or 1 (0x41)."""
+    """Return the 32-byte ghost header for traded ghost index 0..7 across 0x40..0x41."""
     recs = read_flash64_records(sav_bytes)
-    rid = 0x40 + friend_slot_idx
-    assert rid in recs, f'Friend slot {friend_slot_idx} (recordId 0x{rid:02X}) not found in save!'
-    sec = recs[rid]
-    assert sec[8:12] != b'MKGA', 'Friend slot must store raw stock 4 KiB format, not MKGA!'
-    return sec[8:40]
+    collected = []
+    for rid in (0x40, 0x41):
+        sec = recs.get(rid)
+        if sec is None:
+            continue
+        if sec[8:12] == b'MKGA':
+            entry_cnt = sec[13]
+            for i in range(entry_cnt):
+                tid, ch, comp_sz, e_off, orig_tag, tot_fr = struct.unpack_from('<BBHHHI', sec, 20 + i * 12)
+                assert orig_tag & 0x8000, 'Expected tuple-compressed MKGA friend entry'
+                collected.append(sec[e_off:e_off + 32])
+        else:
+            collected.append(sec[8:40])
+    assert friend_slot_idx < len(collected), (
+        f'Friend slot {friend_slot_idx} not found in save (only {len(collected)} traded ghosts present)!'
+    )
+    return collected[friend_slot_idx]
 
 
 def record_ghost_definitive(runner: Path, bios: Path, rom: Path, sav: Path,
@@ -744,8 +756,9 @@ def main():
         assert struct.unpack_from('<H', hdr_vl1, 2)[0] == g_def_vl1['frames']
         print('  [Test 4a] PASS: SNES Vanilla Lake 1 (tid=44, hdr[1]=0x03) saved to Friend Slot 11!', flush=True)
 
-        # Step 4b: Both Friend Slots (10=Boo Lake, 11=SNES VL1) are now FULL!
-        # P1 sends SNES Mario Circuit 1 (item 21, tid=32, hdr[1]=0x02) -> P2 enters Overwrite Pick -> overwrites Slot 10!
+        # Step 4b: With 8 traded slots (2x4 MKGA), P2 has 2/8 used (0=Boo Lake, 1=SNES VL1).
+        # P1 sends SNES Mario Circuit 1 (item 21, tid=32, hdr[1]=0x02) -> saves cleanly to
+        # traded slot #2 with ZERO overwrite prompt, preserving BOTH Boo Lake & SNES VL1!
         ev_t4b = []
         ghost_xchg_enter_events(ev_t4b, 0)
         ghost_xchg_enter_events(ev_t4b, 1)
@@ -757,30 +770,20 @@ def main():
         press(ev_t4b, 0, f + 120, A, 8)
         press(ev_t4b, 1, 1620, A, 8)
         press(ev_t4b, 1, 1700, A, 8)
-        press(ev_t4b, 1, f + 600, A, 8)    # State 5: Receive Preview -> YES (goes to State 6: "REPLACE?")
-        press(ev_t4b, 1, f + 820, A, 8)    # State 6: REPLACE -> A (goes to State 7: Overwrite Pick showing Slot 10 & Slot 11!)
-        shot_ow = (a.shot_dir / 'xchg_retro_overwrite_pick') if a.shot_dir else None
-        if shot_ow:
-            run_emu(a.runner, a.bios, a.rom, f + 1000, ev_t4b, players=2,
-                    save_file=def_src_sav, save_p2=def_rx_sav, screens=shot_ow)
-        press(ev_t4b, 1, f + 1050, A, 8)   # State 7: Pick Slot 10 (Boo Lake) -> goes to State 8 (Overwrite Confirm)
-        press(ev_t4b, 1, f + 1220, LEFT, 6)  # State 8 defaults to NO (1) -> toggle to YES (0)!
-        shot_owc = (a.shot_dir / 'xchg_retro_overwrite_confirm') if a.shot_dir else None
-        if shot_owc:
-            run_emu(a.runner, a.bios, a.rom, f + 1260, ev_t4b, players=2,
-                    save_file=def_src_sav, save_p2=def_rx_sav, screens=shot_owc)
-        press(ev_t4b, 1, f + 1280, A, 8)   # State 8: Confirm Overwrite YES -> begins transfer!
-        for dt in (2500, 2750, 3000, 3250, 3500):
+        press(ev_t4b, 1, f + 600, A, 8)    # State 5: Receive Preview -> YES (direct transfer, no overwrite prompt!)
+        for dt in (1850, 2100, 2350, 2600, 2850):
             press(ev_t4b, 0, f + dt, A, 8)
             press(ev_t4b, 1, f + dt, A, 8)
-        run_emu(a.runner, a.bios, a.rom, f + 4200, ev_t4b, players=2,
+        run_emu(a.runner, a.bios, a.rom, f + 3500, ev_t4b, players=2,
                 save_file=def_src_sav, save_p2=def_rx_sav)
 
-        hdr_mc1 = inspect_friend_ghost_hdr(def_rx_sav.read_bytes(), 0)
+        hdr_bl_after = inspect_friend_ghost_hdr(def_rx_sav.read_bytes(), 0)
         hdr_vl1_after = inspect_friend_ghost_hdr(def_rx_sav.read_bytes(), 1)
-        assert hdr_mc1[9] == 32 and hdr_mc1[1] == 0x02, f'Test 4b: Slot 10 expected tid=32 flags=0x02, got tid={hdr_mc1[9]} f=0x{hdr_mc1[1]:02X}'
-        assert hdr_vl1_after[9] == 44 and hdr_vl1_after[1] == 0x03, 'Test 4b: Slot 11 SNES VL1 disturbed!'
-        print('  [Test 4b] PASS: Overwrite Pick/Confirm replaced Slot 10 with SNES MC1 (tid=32) & preserved Slot 11 (tid=44)!',
+        hdr_mc1 = inspect_friend_ghost_hdr(def_rx_sav.read_bytes(), 2)
+        assert hdr_bl_after[9] == 17 and hdr_bl_after[1] == 0x01, 'Test 4b: Slot 0 Boo Lake disturbed!'
+        assert hdr_vl1_after[9] == 44 and hdr_vl1_after[1] == 0x03, 'Test 4b: Slot 1 SNES VL1 disturbed!'
+        assert hdr_mc1[9] == 32 and hdr_mc1[1] == 0x02, f'Test 4b: Slot 2 expected tid=32 flags=0x02, got tid={hdr_mc1[9]} f=0x{hdr_mc1[1]:02X}'
+        print('  [Test 4b] PASS: 3rd traded ghost SNES MC1 (tid=32) saved to Slot 2/8 with 0 prompt & preserved Boo Lake + SNES VL1!',
               flush=True)
 
         # Step 4c: Verify Extra Tab UI (red Boo icons + Detail Card) on cold-rebooted P2!

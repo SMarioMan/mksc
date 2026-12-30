@@ -198,6 +198,8 @@ def main():
          ['python3', 'tools/ring/test_multipak_compat.py', '--runner', runner, '--bios', bios, '--rom', def_rom, '--sym', def_sym, '--stock-rom', root / 'mksc.gba'])
     step('ghost-exchange',
          ['python3', 'tools/ring/test_ghost_exchange.py', '--runner', runner, '--bios', bios, '--rom', def_rom, '--stock-rom', root / 'mksc.gba', '--elf', def_elf])
+    step('ghost-8traded-migration',
+         ['python3', 'tools/ring/test_ghost_8traded_and_migration.py', '--runner', runner, '--bios', bios, '--rom', def_rom])
     step('director',
          ['python3', 'tools/ring/test_director.py', '--runner', runner, '--bios', bios, '--rom', def_rom, '--sym', def_sym])
     step('stock-audio-parity',

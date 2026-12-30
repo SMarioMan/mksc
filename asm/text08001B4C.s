@@ -1167,6 +1167,10 @@ _08002438:
 	cmp r5, #1
 	ble _0800235E
 _0800243E:
+.ifdef MKSC_RING
+	adds r0, r6, #0
+	bl ringGhost_scanTradedMenu
+.endif
 	bl main_frameProc
 	ldr r4, _08002498 @ =sub_8001DDC
 	ldr r5, _0800249C @ =0x03002E20
@@ -16725,6 +16729,12 @@ _08009F0C:
 	movs r4, #0
 	movs r5, #0
 _08009F10:
+.ifdef MKSC_RING
+	adds r0, r6, #0
+	bl ringGhost_hasGbaFriendGhost
+	cmp r0, #0
+	beq 4f
+.else
 	lsls r0, r4, #2
 	movs r1, #0x8e
 	lsls r1, r1, #5
@@ -16739,6 +16749,7 @@ _08009F10:
 	ldrb r0, [r0]
 	cmp r0, r6
 	bne _08009F42
+.endif
 	movs r3, #0xa1
 	lsls r3, r3, #3
 	adds r0, r7, r3
@@ -16750,9 +16761,13 @@ _08009F10:
 	adds r2, r3, #0
 	bl oam_renderCellData
 _08009F42:
+.ifdef MKSC_RING
+4:
+.else
 	adds r4, #1
 	cmp r4, #1
 	ble _08009F10
+.endif
 	ldr r0, _08009FA8 @ =_080C8FC4
 	ldr r1, _08009F98 @ =_080D95F0
 	movs r3, #0xa1
@@ -22668,7 +22683,11 @@ _0800CF1C: .4byte 0xFFFFD000
 _0800CF20: .4byte 0x000003C9
 _0800CF24:
 	adds r6, #1
+.ifdef MKSC_RING
+	cmp r6, #7
+.else
 	cmp r6, #1
+.endif
 	bgt _0800CF2C
 	b _0800CE2A
 _0800CF2C:
@@ -23589,6 +23608,12 @@ _0800D6C2:
 	adds r0, #0x18
 	mov r8, r0
 _0800D6D0:
+.ifdef MKSC_RING
+	mov r0, sl
+	bl ringGhost_hasGbaFriendGhost
+	cmp r0, #0
+	beq 4f
+.else
 	lsls r0, r5, #2
 	movs r1, #0x8e
 	lsls r1, r1, #5
@@ -23603,6 +23628,7 @@ _0800D6D0:
 	ldrb r0, [r0]
 	cmp r0, sl
 	bne _0800D72E
+.endif
 	ldrh r0, [r4, #0x20]
 	adds r0, #0xe0
 	strh r0, [r6]
@@ -23635,9 +23661,13 @@ _0800D71A:
 	movs r3, #0
 	bl oam_renderCellData
 _0800D72E:
+.ifdef MKSC_RING
+4:
+.else
 	adds r5, #1
 	cmp r5, #1
 	ble _0800D6D0
+.endif
 	ldr r7, [sp, #0x10]
 	cmp r7, #7
 	bgt _0800D73C
@@ -24310,6 +24340,13 @@ _0800DC5C:
 	rsbs r0, r1, #0
 	orrs r0, r1
 	lsrs r5, r0, #0x1f
+.ifdef MKSC_RING
+	mov r0, ip
+	bl ringGhost_hasGbaFriendGhost
+	cmp r0, #0
+	beq _0800DCC2
+	b _0800DCC0
+.else
 	movs r4, #0
 	movs r0, #0x8e
 	lsls r0, r0, #5
@@ -24339,6 +24376,7 @@ _0800DCA2:
 	adds r0, r2, r3
 	cmp r1, r0
 	bne _0800DCA2
+.endif
 _0800DCC0:
 	adds r5, #2
 _0800DCC2:
@@ -25109,6 +25147,13 @@ _0800E2A8:
 	rsbs r0, r1, #0
 	orrs r0, r1
 	lsrs r5, r0, #0x1f
+.ifdef MKSC_RING
+	mov r0, ip
+	bl ringGhost_hasGbaFriendGhost
+	cmp r0, #0
+	beq _0800E31A
+	b _0800E318
+.else
 	movs r4, #0
 	movs r0, #0x8e
 	lsls r0, r0, #5
@@ -25138,6 +25183,7 @@ _0800E2FA:
 	adds r0, r2, r3
 	cmp r1, r0
 	bne _0800E2FA
+.endif
 _0800E318:
 	adds r5, #2
 _0800E31A:
@@ -25917,6 +25963,13 @@ sub_0800E8B8: @ 0x0800E8B8
 	rsbs r0, r1, #0
 	orrs r0, r1
 	lsrs r6, r0, #0x1f
+.ifdef MKSC_RING
+	adds r0, r7, #0
+	bl ringGhost_hasGbaFriendGhost
+	cmp r0, #0
+	beq _0800E91C
+	b _0800E91A
+.else
 	movs r5, #0
 	movs r1, #0x8e
 	lsls r1, r1, #5
@@ -25948,6 +26001,7 @@ _0800E8F6:
 	adds r0, r2, r3
 	cmp r1, r0
 	bne _0800E8F6
+.endif
 _0800E91A:
 	adds r6, #2
 _0800E91C:

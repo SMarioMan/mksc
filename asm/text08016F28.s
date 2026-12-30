@@ -1001,6 +1001,12 @@ _080178AE:
 
 	thumb_func_start sub_80178BC
 sub_80178BC: @ 0x080178BC
+.ifdef MKSC_RING
+	push {lr}
+	bl ringGhost_xchgShouldPromptOverwrite
+	pop {r1}
+	bx r1
+.else
 	push {r4, r5, r6, lr}
 	adds r4, r0, #0
 	movs r5, #0
@@ -1053,6 +1059,7 @@ _08017910:
 	pop {r4, r5, r6}
 	pop {r1}
 	bx r1
+.endif
 
 	thumb_func_start sub_8017918
 sub_8017918: @ 0x08017918
@@ -3053,6 +3060,14 @@ _08018C68:
 	adds r4, r4, r3
 	movs r0, #1
 	ldrb r1, [r7, #0x11]
+.ifdef MKSC_RING
+	cmp r1, #0x50
+	blt 1f
+	subs r1, #0x50
+	lsrs r1, r1, #2
+	adds r1, #10
+1:
+.endif
 	lsls r0, r1
 	ldrh r1, [r4]
 	orrs r0, r1
@@ -11149,6 +11164,12 @@ _0801CBF8:
 	mov r6, sb
 	cmp r6, #1
 	ble _0801CB60
+.ifdef MKSC_RING
+	bl ringGhost_getTradedCount
+	adds r1, r7, #0
+	adds r1, #0xb4
+	str r0, [r1]
+.endif
 	add sp, #4
 	pop {r3, r4, r5}
 	mov r8, r3

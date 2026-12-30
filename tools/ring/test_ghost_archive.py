@@ -474,8 +474,9 @@ def verify_live_flash64_e2e(runner: Path, bios: Path, rom: Path, host_exe: Path)
         # ------------------------------------------------------------------
         ev_ge = []
         for p in (0, 1):
-            press(ev_ge, p, 420, START, 8); press(ev_ge, p, 520, START, 8)
-            press(ev_ge, p, 640, DOWN, 8); press(ev_ge, p, 680, DOWN, 8); press(ev_ge, p, 720, A, 8)
+            d = 10 if p == 1 else 0
+            press(ev_ge, p, 420 + d, START, 8); press(ev_ge, p, 520 + d, START, 8)
+            press(ev_ge, p, 640 + d, DOWN, 8); press(ev_ge, p, 680 + d, DOWN, 8); press(ev_ge, p, 720 + d, A, 8)
             press(ev_ge, p, 1200, A, 8)
         f = 1620
         for _ in range(20):

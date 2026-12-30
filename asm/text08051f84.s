@@ -21743,9 +21743,11 @@ sub_805CFC4: @ 0x0805CFC4
 _0805D014: .4byte 0x03002E20
 _0805D018: .4byte 0x00000801
 _0805D01C: .4byte 0x02020400
+.ifndef MKSC_RING
 _0805D020:
 	lsrs r0, r5, #0x18
 	b _0805D080
+.endif
 _0805D024:
 	mov r0, sp
 	movs r1, #2
@@ -21780,6 +21782,19 @@ _0805D03C:
 	bl flashStorage_readFallbackRecord
 .endif
 _0805D056:
+.ifdef MKSC_RING
+	adds r0, r5, #0
+	bl ringGhost_hookFindTradedTrack
+	cmp r0, #0
+	blt _0805D0B2
+	lsls r0, r0, #0x18
+	lsrs r0, r0, #0x18
+	ldr r1, _0805D0C0 @ =0x02020400
+	movs r2, #0x80
+	lsls r2, r2, #5
+	adds r1, r1, r2
+	bl ringGhost_hookLoadBySlot
+.else
 	adds r7, r5, #0
 	movs r4, #0xa
 	ldr r6, _0805D0C4 @ =0x02032B30
@@ -21826,6 +21841,7 @@ _0805D080:
 	adds r0, r4, #0
 	adds r1, r5, #0
 	bl flashStorage_readFallbackRecord
+.endif
 _0805D0B2:
 	add sp, #0x20
 	pop {r3, r4}
@@ -21842,6 +21858,20 @@ _0805D0C4: .4byte 0x02032B30
 sub_0805D0C8: @ 0x0805D0C8
 	push {r4, r5, lr}
 	sub sp, #0x20
+.ifdef MKSC_RING
+	lsls r0, r0, #0x18
+	lsrs r0, r0, #0x18
+	bl ringGhost_hookGetValidTradedSlot
+	cmp r0, #0
+	blt _0805D120
+	lsls r0, r0, #0x18
+	lsrs r0, r0, #0x18
+	ldr r1, _0805D128 @ =0x02020400
+	movs r2, #0x80
+	lsls r2, r2, #5
+	adds r1, r1, r2
+	bl ringGhost_hookLoadBySlot
+.else
 	lsls r0, r0, #0x18
 	movs r1, #0xa0
 	lsls r1, r1, #0x14
@@ -21885,6 +21915,7 @@ _0805D0F8:
 	adds r0, r4, #0
 	adds r1, r5, #0
 	bl flashStorage_readFallbackRecord
+.endif
 _0805D120:
 	add sp, #0x20
 	pop {r4, r5}

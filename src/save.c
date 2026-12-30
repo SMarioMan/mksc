@@ -306,6 +306,11 @@ void save_markGhostSlotDirty(u8 slot)
             slot -= 20;
         slot >>= 1;
     }
+    else if (slot >= RING_GHOST_TRADED_VSLOT_BASE &&
+             slot < RING_GHOST_TRADED_VSLOT_BASE + RING_GHOST_MAX_TRADED)
+    {
+        slot = (u8)(SAVE_GHOST_TRADED_BASE + ((slot - RING_GHOST_TRADED_VSLOT_BASE) >> 2));
+    }
 #endif
     if (save_getGhostBufPtr()->header.totalFrames != 0)
         save_getPtr()->dirtyMask |= 1 << slot;
@@ -322,13 +327,25 @@ static inline s8 save_getValidTradedGhostSlotInline(u8 tradedIdx)
 
 void save_markTradedGhostDirty(u8 tradedIdx)
 {
+#ifdef MKSC_RING
+    s32 slot = ringGhost_hookGetValidTradedSlot(tradedIdx);
+    if (slot >= (s32)RING_GHOST_TRADED_VSLOT_BASE)
+        slot = (s32)(SAVE_GHOST_TRADED_BASE + (((u32)slot - RING_GHOST_TRADED_VSLOT_BASE) >> 2));
+    if (slot >= 0 && save_getGhostBufPtr()->header.totalFrames != 0)
+        save_getPtr()->dirtyMask |= 1 << (u8)slot;
+    return;
+#else
     u8 slot = save_getValidTradedGhostSlotInline(tradedIdx);
     if (save_getGhostBufPtr()->header.totalFrames != 0)
         save_getPtr()->dirtyMask |= 1 << slot;
+#endif
 }
 
 s8 save_findTradedGhostForTrack(u8 trackId)
 {
+#ifdef MKSC_RING
+    return (s8)ringGhost_hookFindTradedTrack(trackId);
+#else
     s32 slot;
     for (slot = SAVE_GHOST_TRADED_BASE; slot < SAVE_GHOST_TRADED_BASE + SAVE_GHOST_TRADED_COUNT; slot++)
     {
@@ -338,15 +355,20 @@ s8 save_findTradedGhostForTrack(u8 trackId)
             return (s8)slot;
     }
     return -1;
+#endif
 }
 
 s32 save_getValidTradedGhostSlot(u8 tradedIdx)
 {
+#ifdef MKSC_RING
+    return ringGhost_hookGetValidTradedSlot(tradedIdx);
+#else
     GhostHeader hdr;
     s8 slot = tradedIdx + SAVE_GHOST_TRADED_BASE;
     if (sub_805C680(&hdr, (u8)slot) != 0 || save_isGhostHeaderEmpty(&hdr))
         return -1;
     return slot;
+#endif
 }
 
 s8 save_findFreeUserGhostSlot(void)
@@ -370,6 +392,9 @@ s8 save_findFreeUserGhostSlot(void)
 
 s8 save_findFreeTradedGhostSlot(void)
 {
+#ifdef MKSC_RING
+    return (s8)ringGhost_hookFindFreeTradedSlot();
+#else
     s32 slot;
     for (slot = SAVE_GHOST_TRADED_BASE; slot < SAVE_GHOST_TRADED_BASE + SAVE_GHOST_TRADED_COUNT; slot++)
     {
@@ -378,6 +403,7 @@ s8 save_findFreeTradedGhostSlot(void)
             return (s8)slot;
     }
     return -1;
+#endif
 }
 
 s8 save_getStaffGhostSlot(void)
@@ -387,6 +413,14 @@ s8 save_getStaffGhostSlot(void)
 
 void save_markGhostSlotErased(u8 slot)
 {
+#ifdef MKSC_RING
+    if (slot >= RING_GHOST_TRADED_VSLOT_BASE &&
+        slot < RING_GHOST_TRADED_VSLOT_BASE + RING_GHOST_MAX_TRADED)
+    {
+        ringGhost_setEraseSlot(slot);
+        slot = (u8)(SAVE_GHOST_TRADED_BASE + ((slot - RING_GHOST_TRADED_VSLOT_BASE) >> 2));
+    }
+#endif
     save_markGhostSlotErasedInline(slot);
 }
 

@@ -29,6 +29,7 @@ def default_suites(root: Path, runner: Path, bios: Path, rom: Path, elf: Path, s
         ('ghost-lifecycle', ['python3', 'tools/ring/test_ghost_lifecycle.py', '--runner', runner, '--bios', bios, '--rom', rom]),
         ('ghost-determinism', ['python3', 'tools/ring/test_ghost_determinism.py', '--runner', runner, '--bios', bios, '--rom', rom, '--sym', sym, '--workers', '2']),
         ('ghost-exchange', ['python3', 'tools/ring/test_ghost_exchange.py', '--runner', runner, '--bios', bios, '--rom', rom, '--stock-rom', stock, '--elf', elf]),
+        ('ghost-8traded-migration', ['python3', 'tools/ring/test_ghost_8traded_and_migration.py', '--runner', runner, '--bios', bios, '--rom', rom]),
         ('mirror', ['python3', 'tools/ring/test_mirror.py', '--runner', runner, '--bios', bios, '--rom', rom, '--sym', sym]),
         ('mirror-deep', ['python3', 'tools/ring/test_mirror_deep.py', '--runner', runner, '--bios', bios, '--rom', rom, '--sym', sym]),
         ('mirror-8p', ['python3', 'tools/ring/test_mirror_8p.py', '--runner', runner, '--bios', bios, '--rom', rom, '--elf', elf]),
