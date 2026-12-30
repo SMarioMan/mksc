@@ -293,6 +293,17 @@ def main():
     step('mixed-settings',
          ['python3', 'tools/ring/test_mixed_settings.py', '--runner', runner, '--bios', bios,
           '--rom', def_rom, '--elf', def_elf, '--results', results / 'mixed-settings'])
+    step('ghost-overflow-stress',
+         ['python3', 'tools/ring/test_ghost_overflow_stress.py', '--runner', runner, '--bios', bios])
+    step('audio-quality-stereo-e2e',
+         ['python3', 'tools/ring/test_audio_quality_and_stereo_e2e.py', '--runner', runner, '--bios', bios,
+          '--rom', def_rom, '--elf', def_elf])
+    step('link-error-reentry',
+         ['python3', 'tools/ring/test_link_error_and_reentry.py', '--runner', runner, '--bios', bios,
+          '--rom', def_rom, '--elf', def_elf])
+    step('wave3-gameplay-edges',
+         ['python3', 'tools/ring/test_wave3_gameplay_edges.py', '--runner', runner, '--bios', bios,
+          '--rom', def_rom, '--elf', def_elf, '--stock-rom', root / 'mksc.gba'])
 
     # 4. Max-Stress 8P Performance, Rendering, Fault Injection, Map Display & Endurance
     step('menu-perf-max-stress',

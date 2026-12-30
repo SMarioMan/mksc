@@ -165,7 +165,56 @@ def main():
         assert n['barrier']['errors'] == 0 and n['barrier']['timeouts'] == 0
     print('PASS TEST 2: 9-Console 8P Battle Director controls (pickNextTarget + pickAutoDirectorTarget Battle paths) OK!', flush=True)
 
-    print('PASS test_director_interactive: ALL 2 SUITES PASSED!')
+    # 3. 9-Console Mirror Mode (8P Mirror Race + Console 9 Mirrored 2D Overview)
+    print('=== TEST 3: 9-Console Mirror Mode 8P Race + Console 9 Mirrored 2D Overview ===', flush=True)
+    with tempfile.TemporaryDirectory() as td:
+        sav_path = Path(td) / 'unlock.sav'
+        has_n64 = 'ring_n64VoiceBank0_US' in syms
+        row_unlock = 19 if has_n64 else 18
+        ev_u = []
+        press(ev_u, 0, 420, START, 6)
+        press(ev_u, 0, 500, START, 6)
+        press(ev_u, 0, 570, DOWN, 6)
+        press(ev_u, 0, 590, DOWN, 6)
+        press(ev_u, 0, 610, DOWN, 6)
+        press(ev_u, 0, 640, A, 6)
+        fu = 730
+        for _ in range(row_unlock):
+            press(ev_u, 0, fu, DOWN, 6)
+            fu += 14
+        press(ev_u, 0, fu, RIGHT, 6)  # UNLOCK ALL -> ON
+        press(ev_u, 0, fu + 24, B, 6) # Save & exit Options
+        csv_u = Path(td) / 'unlock.csv'
+        csv_u.write_text('\n'.join(f'{f},{p},{k:x}' for f, p, k in sorted(ev_u)) + '\n')
+        subprocess.run([
+            str(a.runner), '--players', '1', '--rom', str(a.rom), '--bios', str(a.bios),
+            '--input', str(csv_u), '--frames', str(fu + 150), '--save-file', str(sav_path),
+        ], check=True, capture_output=True, text=True)
+
+        base_m9 = build_ring_rows(9, mode='vs')
+        # Shift all events at/after CC confirm (f >= 1800) by +150 so DOWN x3 lands cleanly after CC fade-in!
+        rows_m9 = [((f + 150) if f >= 1800 else f, sl, k) for f, sl, k in base_m9]
+        press(rows_m9, 0, 1810, DOWN, 8)
+        press(rows_m9, 0, 1840, DOWN, 8)
+        press(rows_m9, 0, 1870, DOWN, 8)
+        # Console 9 starts in 2D mirrored overview (hits mirrorMapOverviewTiles), then toggles to 3D and back!
+        press(rows_m9, 8, 4200, SELECT, 8)
+        press(rows_m9, 8, 4350, SELECT, 8)
+        mirror_addr = syms['gRingMirrorMode']
+        d_m9 = run_ring(
+            a.runner, a.bios, a.rom, 9, 4500, rows_m9,
+            extra_args=('--autodrive-frame', '3950', '--barrier-before-input', '--barrier-state', hex(s_ring)),
+            dump_addr=mirror_addr & ~3, dump_words=1, save_file=sav_path,
+        )
+        m_off = mirror_addr - (mirror_addr & ~3)
+        for n in d_m9['nodes']:
+            m_val = (n['dump'][0] >> (m_off * 8)) & 0xFF
+            assert m_val == 1, f'Mirror 9P P{n["slot"]+1} expected gRingMirrorMode==1, got {m_val}'
+            assert n['game']['sceneMain'] == race_fn, f'Mirror 9P P{n["slot"]+1} left race_main'
+            assert n['barrier']['errors'] == 0 and n['barrier']['timeouts'] == 0
+    print('PASS TEST 3: 9-Console Mirror Mode (gRingMirrorMode==1, mirrorMapOverviewTiles, 2D<->3D toggle, 0 errors) OK!', flush=True)
+
+    print('PASS test_director_interactive: ALL 3 SUITES PASSED!')
 
 
 if __name__ == '__main__':

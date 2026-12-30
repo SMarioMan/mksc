@@ -65,6 +65,10 @@ def default_suites(root: Path, runner: Path, bios: Path, rom: Path, elf: Path, s
         ('director-interactive', ['python3', 'tools/ring/test_director_interactive.py', '--runner', runner, '--bios', bios, '--rom', rom, '--elf', elf]),
         ('shared-audio-stereo-8p-rumble', ['python3', 'tools/ring/test_shared_audio_stereo_and_8p_rumble.py', '--runner', runner, '--bios', bios, '--rom', rom, '--elf', elf]),
         ('ring-8p-finish-fault-recovery', ['python3', 'tools/ring/test_ring_8p_finish_and_fault_recovery.py', '--runner', runner, '--bios', bios, '--rom', rom, '--elf', elf]),
+        ('ghost-overflow-stress', ['python3', 'tools/ring/test_ghost_overflow_stress.py', '--runner', runner, '--bios', bios]),
+        ('audio-quality-stereo-e2e', ['python3', 'tools/ring/test_audio_quality_and_stereo_e2e.py', '--runner', runner, '--bios', bios, '--rom', rom, '--elf', elf]),
+        ('link-error-reentry', ['python3', 'tools/ring/test_link_error_and_reentry.py', '--runner', runner, '--bios', bios, '--rom', rom, '--elf', elf]),
+        ('wave3-gameplay-edges', ['python3', 'tools/ring/test_wave3_gameplay_edges.py', '--runner', runner, '--bios', bios, '--rom', rom, '--elf', elf, '--stock-rom', stock]),
     ]
     for name, cmd in optional_new:
         if (root / cmd[1]).exists():

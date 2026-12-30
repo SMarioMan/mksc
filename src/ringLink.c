@@ -3002,6 +3002,8 @@ u32 ring_nativeBattleTrack(int arena)
     SpmState* menu = sNativeCourseMenu ? sNativeCourseMenu : *(SpmState**)0x0203EBE8;
     if (menu && menu->gamemode == GAMEMODE_BATTLE && menu->trackPage)
         return track_getRetroBattleTrack(arena);
+    if (!sRing.enabled && sMultiPakBattleRetro)
+        return track_getRetroBattleTrack(arena);
     return gBattleCup[arena];
 }
 
@@ -3315,6 +3317,7 @@ void ring_updateNativeBattleRetro(SpmState* menu, int state)
     }
     if (state == 5)
     {
+        if (menu != sNativeCourseMenu) sMultiPakBattleRetro = (u8)menu->trackPage;
         if (gKeyTriggerBuf[0] & (L_BUTTON | R_BUTTON))
         {
             ring_switchNativeBattlePage(menu);
