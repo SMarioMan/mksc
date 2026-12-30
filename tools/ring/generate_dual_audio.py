@@ -18,6 +18,7 @@ without modifying them, emitting:
 """
 import argparse
 import json
+import math
 from pathlib import Path
 import re
 import struct
@@ -108,6 +109,44 @@ int main(int argc, char** argv) {
 '''
 
 
+def sanitize_oneshot_pcm(pcm: bytes) -> bytes:
+    """Strip trailing header-overshoot metadata spikes (e.g. -111, 2 from the
+    next WaveData header in the restored-audio IPS) and apply a short cosine
+    fade-out if the sample ends on a non-zero DC offset, preventing end-of-sample
+    clicks during playback and Lanczos-6 resampling."""
+    n = len(pcm)
+    if n < 16:
+        return pcm
+    vals = list(struct.unpack(f'<{n}b', pcm))
+
+    # 1. Detect a quiet run (>=8 samples with |x| <= 2) inside the last 64 bytes
+    #    followed by a sudden header/metadata spike (|x| >= 10), and zero from
+    #    the spike onward.
+    win_start = max(0, n - 64)
+    quiet = 0
+    for i in range(win_start, n):
+        if abs(vals[i]) <= 2:
+            quiet += 1
+        else:
+            if quiet >= 8 and abs(vals[i]) >= 10:
+                for j in range(i, n):
+                    vals[j] = 0
+                break
+            quiet = 0
+
+    # 2. If the sample still ends on a non-zero DC offset (|last| > 1), apply a
+    #    smooth 32-sample raised-cosine fade-out to 0 so the channel stops cleanly.
+    if abs(vals[-1]) > 1:
+        fade_len = min(32, n)
+        start = n - fade_len
+        for k in range(fade_len):
+            w = 0.5 * (1.0 + math.cos(math.pi * (k + 1) / fade_len))
+            vals[start + k] = int(round(vals[start + k] * w))
+        vals[-1] = 0
+
+    return struct.pack(f'<{n}b', *vals)
+
+
 def resample_samples(samples: bytes, refs: set[int], max_rate: int) -> tuple[bytes, dict[int, int]]:
     """Resample every referenced WaveData block whose base rate exceeds max_rate
     using a band-limited Lanczos-6 anti-aliasing filter (wrapping cleanly across
@@ -133,11 +172,13 @@ def resample_samples(samples: bytes, refs: set[int], max_rate: int) -> tuple[byt
             if len(pcm) < size:
                 pcm = pcm + bytes(size - len(pcm))
 
+            looped = 1 if (stat & 0x4000) else 0
             if max_rate > 0 and orig_rate > max_rate and size > 1:
+                if not looped:
+                    pcm = sanitize_oneshot_pcm(pcm)
                 ratio = max_rate / orig_rate
                 new_freq = int(round(max_rate * 1024))
                 new_size = max(1, int(round(size * ratio)))
-                looped = 1 if (stat & 0x4000) else 0
                 new_loop = min(new_size - 1, int(round(loop * ratio))) if looped else 0
                 in_pcm_path.write_bytes(pcm)
                 subprocess.run([
@@ -145,6 +186,8 @@ def resample_samples(samples: bytes, refs: set[int], max_rate: int) -> tuple[byt
                     str(size), str(new_size), str(looped), str(loop),
                 ], check=True)
                 new_pcm = out_pcm_path.read_bytes()
+                if not looped:
+                    new_pcm = sanitize_oneshot_pcm(new_pcm)
                 guard = new_pcm[new_loop:new_loop + 1] if looped else b'\x00'
                 wave_block = struct.pack('<HHIII', typ, stat, new_freq, new_loop, new_size) + new_pcm + guard
             else:

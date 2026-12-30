@@ -58,6 +58,22 @@ def main():
             if n_stat & 0x4000:
                 assert 0 <= n_loop < n_size, f'Invalid resampled loop {n_loop} >= {n_size}'
             assert new_off + 16 + n_size + 1 <= len(blob_bytes), 'WaveData extends past blob'
+        if not (n_stat & 0x4000) and n_size >= 16:
+            pcm = struct.unpack_from(f'<{n_size}b', blob_bytes, new_off + 16)
+            guard = struct.unpack_from('b', blob_bytes, new_off + 16 + n_size)[0]
+            assert abs(pcm[-1]) <= 2 and abs(guard) <= 2, (
+                f'One-shot tail click at orig=0x{orig_off:X} -> new=0x{new_off:X}: last={pcm[-1]}, guard={guard}'
+            )
+            win = pcm[-64:] if n_size >= 64 else pcm
+            quiet = 0
+            for x in win:
+                if abs(x) <= 2:
+                    quiet += 1
+                else:
+                    assert not (quiet >= 8 and abs(x) >= 10), (
+                        f'Post-silence spike ({x}) at orig=0x{orig_off:X} -> new=0x{new_off:X}'
+                    )
+                    quiet = 0
 
     objects = count = 0
     sample_targets = set()

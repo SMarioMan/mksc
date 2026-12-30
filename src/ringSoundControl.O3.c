@@ -170,9 +170,15 @@ void m4aMPlayVolumeControl(struct MusicPlayerInfo* player, u16 selected, u16 vol
     u16 origSelected = selected;
     s8 pan = 0;
     u8 hadPending = 0;
+    /* MPlay[0] is BGM (has its own authored track->pan); MPlay[1] is the local
+     * player's own kart engine. Neither is ever a world-space positional SFX,
+     * so neither may steal a pending pan left behind by a distant caller that
+     * skipped m4aMPlayVolumeControl (e.g. vol <= 0x18). */
+    u8 isBgm = (player == gMPlayTable[0].info);
+    u8 isLocalEngine = (player == gMPlayTable[1].info);
     const void* pendingState = NULL;
     const void* pendingPos = NULL;
-    if (gRingHasPendingPan)
+    if (!isBgm && !isLocalEngine && gRingHasPendingPan)
     {
         pan = gRingPendingPan;
         pendingState = gRingPendingState;
@@ -195,11 +201,16 @@ void m4aMPlayVolumeControl(struct MusicPlayerInfo* player, u16 selected, u16 vol
             track->volX = volume / 4;
             if (hadPending)
                 track->panX = pan;
+            else if (!isBgm)
+                track->panX = 0;
             track->flags |= MPT_FLG_VOLCHG;
         }
         selected >>= 1; remaining--; track++;
     }
     player->ident = ID_NUMBER;
+
+    if (isBgm || isLocalEngine)
+        return;
 
     count = NUM_MUSIC_PLAYERS;
     for (i = 0; i < count; i++)

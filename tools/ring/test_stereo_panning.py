@@ -71,8 +71,9 @@ def main():
     right_addr = syms['gSoundInfo'] + 0x350
     left_addr = syms['ring_pcmBufferLeft']
 
-    # 1. Default (Stereo Panning ON): verify active L & R PCM buffers with true L/R separation
-    #    and positional SFX panning events firing during an active race.
+    # 1. Default (Stereo Panning ON): verify active L & R PCM buffers with true L/R separation,
+    #    positional SFX panning events firing during an active race, and local player's kart
+    #    engine (MPlay[1]) remaining strictly centered (panX == 0, volML == volMR).
     ev_on = gp_race_events()
     right_on = run_dump(a.runner, a.bios, a.rom, 2800, ev_on, right_addr, 88)
     left_on = run_dump(a.runner, a.bios, a.rom, 2800, ev_on, left_addr, 88)
@@ -81,7 +82,21 @@ def main():
     diff_on = sum(1 for r, l in zip(right_on, left_on) if r != l)
     assert diff_on > 20, f'Expected strong L/R stereo separation (>20/88 words), got {diff_on}/88'
     pan_events_on = run_dump(a.runner, a.bios, a.rom, 2800, ev_on, syms['gRingStereoPanEvents'], 1)[0]
-    print(f'PASS Stereo ON: active L/R PCM with {diff_on}/88 separated words, gRingStereoPanEvents={pan_events_on}')
+    rom_bytes = a.rom.read_bytes()
+    mplay1_track_addr = int.from_bytes(rom_bytes[syms['gMPlayTable'] - 0x08000000 + 16:syms['gMPlayTable'] - 0x08000000 + 20], 'little')
+    eng_words = run_dump(a.runner, a.bios, a.rom, 2800, ev_on, mplay1_track_addr, 6)
+    eng_flags = eng_words[0] & 0xFF
+    eng_vol_mr = eng_words[4] & 0xFF
+    eng_vol_ml = (eng_words[4] >> 8) & 0xFF
+    eng_pan_x = (eng_words[5] >> 8) & 0xFF
+    if eng_pan_x >= 128:
+        eng_pan_x -= 256
+    assert eng_flags & 0x80, f'Expected local kart engine (MPlay[1]) active, flags=0x{eng_flags:02x}'
+    assert eng_pan_x == 0, f'Local kart engine panX hijacked to {eng_pan_x} (expected 0)!'
+    assert eng_vol_mr > 0 and eng_vol_ml == eng_vol_mr, (
+        f'Local kart engine L/R volume mismatch: volML={eng_vol_ml}, volMR={eng_vol_mr}'
+    )
+    print(f'PASS Stereo ON: active L/R PCM with {diff_on}/88 separated words, gRingStereoPanEvents={pan_events_on}, local engine centered (panX={eng_pan_x}, volML={eng_vol_ml}==volMR={eng_vol_mr})')
 
     # 2. Toggle Stereo Panning OFF in Options (row 1 -> LEFT -> B), reboot into GP race -> exact Mono!
     with tempfile.TemporaryDirectory() as td:

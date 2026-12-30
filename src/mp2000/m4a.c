@@ -885,7 +885,17 @@ void TrkVolPitSet(struct MusicPlayerInfo* mplayInfo, struct MusicPlayerTrack* tr
             y = 127;
 
         track->volMR = (u32)((y + 128) * x) >> 8;
+#ifdef MKSC_RING
+        {
+            extern u8 gRingStereoEnabled;
+            if (y == 0 && gRingStereoEnabled)
+                track->volML = track->volMR;
+            else
+                track->volML = (u32)((127 - y) * x) >> 8;
+        }
+#else
         track->volML = (u32)((127 - y) * x) >> 8;
+#endif
     }
 
     if (track->flags & MPT_FLG_PITSET)

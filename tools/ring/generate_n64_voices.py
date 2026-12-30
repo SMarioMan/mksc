@@ -255,11 +255,20 @@ int main(int argc, char** argv) {
     int8_t* out8 = malloc((size_t)out_n + 4);
     for (int i = 0; i < out_n; i++) {
         double v = soft_limit(tmp[i] * gain, 96.0, 125.0);
+        if (!looped) {
+            int fade_len = (out_n < 64) ? out_n : 64;
+            int rem = out_n - 1 - i;
+            if (rem < fade_len) {
+                double w = 0.5 * (1.0 - cos(M_PI * (double)rem / (double)fade_len));
+                v *= w;
+            }
+        }
         int iv = (int)lrint(v);
         if (iv > 126) iv = 126;
         if (iv < -126) iv = -126;
         out8[i] = (int8_t)iv;
     }
+    if (!looped && out_n > 0) out8[out_n - 1] = 0;
 
     FILE* of = fopen(argv[9], "wb");
     fwrite(out8, 1, (size_t)out_n, of);
