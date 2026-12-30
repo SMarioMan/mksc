@@ -93,34 +93,43 @@ def main():
         press(ev_gbp, 0, f, DOWN)
         f += 14
     press(ev_gbp, 0, f, RIGHT)  # AUTO -> GBP (fires test pulse, arms external clock)
-    _, d_gbp = run_emu(a.runner, a.bios, a.rom, 1, f + 20, ev_gbp,
-                       dump_addr=rumble_addr, dump_words=4)
+    data_gbp, d_gbp = run_emu(a.runner, a.bios, a.rom, 1, f + 20, ev_gbp,
+                              dump_addr=rumble_addr, dump_words=4)
     w1, w2, w3 = d_gbp[0][1], d_gbp[0][2], d_gbp[0][3]
     gbp_step = (w1 >> 24) & 0xFF
     gbp_active = w2 & 0xFF
-    assert gbp_step == 1, f'Expected GBP external-clock step==1 (armed, waiting for GBP master), got {gbp_step}'
-    assert gbp_active == 0, f'Expected gbpActive==0 without GBP hardware, got {gbp_active}'
-    print(f'PASS GBP mode non-blocking external-clock state machine (gbpStep={gbp_step}, gbpActive={gbp_active})')
+    gbp_rumble = data_gbp['nodes'][0].get('rumble', {})
+    assert gbp_step == 13, f'Expected full 13-word GBP SIO transaction (gbpStep==13), got {gbp_step}'
+    assert gbp_active == 1, f'Expected gbpActive==1 with mGBA GBP driver attached, got {gbp_active}'
+    assert gbp_rumble.get('on', 0) > 0 and gbp_rumble.get('off', 0) > 0, f'Expected mGBA GBP rumble callbacks, got {gbp_rumble}'
+    assert (gbp_rumble.get('hwDevices', 0) & 0x42) == 0x42, f'Expected HW_GB_PLAYER|HW_RUMBLE (0x42), got {gbp_rumble}'
+    print(f'PASS GBP SIO rumble (gbpStep={gbp_step}, gbpActive={gbp_active}, mGBA on={gbp_rumble["on"]}, off={gbp_rumble["off"]})')
 
     # Now step GBP -> CART and sample mid-pulse (f+14+3) and post-pulse (f+14+30)
     ev_cart = list(ev_gbp)
     f_cart = f + 20
     press(ev_cart, 0, f_cart, RIGHT)  # GBP -> CART (fires 12-frame test pulse "*****--**--*")
-    _, d_mid = run_emu(a.runner, a.bios, a.rom, 1, f_cart + 6, ev_cart,
-                       dump_addr=rumble_addr, dump_words=4)
+    data_mid, d_mid = run_emu(a.runner, a.bios, a.rom, 1, f_cart + 6, ev_cart,
+                              dump_addr=rumble_addr, dump_words=4)
     w2_m, w3_m = d_mid[0][2], d_mid[0][3]
     cart_probed = (w2_m >> 8) & 0xFF
     cart_present = (w2_m >> 16) & 0xFF
     cart_inited = (w2_m >> 24) & 0xFF
     cart_state_mid = w3_m & 0xFF
-    assert cart_probed == 1 and cart_inited == 1, f'Cart GPIO not initialized: probed={cart_probed} inited={cart_inited}'
+    assert cart_probed == 1 and cart_present == 1 and cart_inited == 1, (
+        f'Cart GPIO not detected/initialized: probed={cart_probed} present={cart_present} inited={cart_inited}'
+    )
     assert cart_state_mid == 1, f'Expected cartState==1 mid-test-pulse, got {cart_state_mid}'
 
-    _, d_end = run_emu(a.runner, a.bios, a.rom, 1, f_cart + 30, ev_cart,
-                       dump_addr=rumble_addr, dump_words=4)
+    data_end, d_end = run_emu(a.runner, a.bios, a.rom, 1, f_cart + 30, ev_cart,
+                              dump_addr=rumble_addr, dump_words=4)
     cart_state_end = d_end[0][3] & 0xFF
     assert cart_state_end == 0, f'Expected cartState==0 after test pulse ends, got {cart_state_end}'
-    print(f'PASS Cart GPIO test pulse (probed={cart_probed}, present={cart_present}, mid={cart_state_mid}, end={cart_state_end})')
+    cart_rumble = data_end['nodes'][0].get('rumble', {})
+    assert cart_rumble.get('on', 0) > gbp_rumble.get('on', 0), (
+        f'Expected Cart GPIO test pulse to fire additional mGBA mRumble callbacks: {cart_rumble} vs {gbp_rumble}'
+    )
+    print(f'PASS Cart GPIO test pulse (probed={cart_probed}, present={cart_present}, mid={cart_state_mid}, end={cart_state_end}, mGBA on={cart_rumble["on"]})')
 
     # 3. Pause menu motor silence during 1P race (enter Quick Run / GP, hold A+LEFT into wall/off-road, press START)
     ev_pause = []
