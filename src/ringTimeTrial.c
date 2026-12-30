@@ -75,7 +75,10 @@ static void uploadSplitHudSprite(s32 deltaFrames)
     while (sec >= 10u) { sec -= 10u; sec10++; }
     while (cs >= 10u) { cs -= 10u; frac10++; }
 
-    text[len++] = (deltaFrames < 0) ? '-' : '+';
+    if (deltaFrames < 0)
+        text[len++] = '-';
+    else if (deltaFrames > 0)
+        text[len++] = '+';
     if (sec10 > 0u)
         text[len++] = (char)('0' + sec10);
     text[len++] = (char)('0' + sec);
@@ -286,8 +289,8 @@ void ringTimeTrial_renderHud(void)
         uploadSplitHudSprite(gRingTtLastDelta);
         sHudDirty = 0;
     }
-    pos.x = 200;
-    pos.y = 26;
+    pos.x = 64;
+    pos.y = 27;
     oam_renderCellData(splitCells, &pos, 0, 0, 0, 0);
     gRingTtHudRenderedCount++;
 }

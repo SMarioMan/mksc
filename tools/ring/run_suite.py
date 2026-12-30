@@ -230,6 +230,20 @@ def main():
          ['python3', 'tools/ring/test_audio_and_rumble_edges.py', '--runner', runner, '--bios', bios, '--rom', def_rom, '--elf', def_elf])
     step('fuzz-stability',
          ['python3', 'tools/ring/test_fuzz_stability.py', '--runner', runner, '--bios', bios, '--rom', def_rom, '--elf', def_elf])
+    step('visual-regression',
+         ['python3', 'tools/ring/test_visual_regression.py', '--runner', runner, '--bios', bios, '--rom', def_rom])
+    step('multipak-mixed-4p',
+         ['python3', 'tools/ring/test_multipak_mixed_4p.py', '--runner', runner, '--bios', bios,
+          '--rom', def_rom, '--stock-rom', root / 'mksc.gba', '--sym', def_sym])
+    step('director-multipak-extras',
+         ['python3', 'tools/ring/test_director_and_multipak_extras.py', '--runner', runner, '--bios', bios,
+          '--rom', def_rom, '--elf', def_elf])
+    step('ring-shuffle',
+         ['python3', 'tools/ring/test_ring_shuffle.py', '--runner', runner, '--bios', bios,
+          '--rom', def_rom, '--elf', def_elf])
+    step('mirror-gp-award',
+         ['python3', 'tools/ring/test_mirror_gp_award.py', '--runner', runner, '--bios', bios,
+          '--rom', def_rom, '--sym', def_sym])
 
     # 3. Sunset Wilds (both explicit JP and explicit US!), Course Menu, Start Music, Mixed Settings
     step('sunset-jp',
