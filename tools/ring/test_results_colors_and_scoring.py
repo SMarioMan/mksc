@@ -208,6 +208,12 @@ def verify_bg_player_palettes(pal_words: list[int], player_count: int):
         got = (pal[bank * 16 + s_hi] & 0x7FFF, pal[bank * 16 + s_lo] & 0x7FFF)
         exp = PLAYER_PALS[pid]
         assert got == exp, f'P{pid + 1} results palette mismatch: got {tuple(hex(x) for x in got)} != exp {tuple(hex(x) for x in exp)}'
+    cpu_got = (pal[14 * 16 + 1] & 0x7FFF, pal[14 * 16 + 2] & 0x7FFF)
+    assert cpu_got == (0x6318, 0x4210), f'CPU grey palette mismatch: got {tuple(hex(x) for x in cpu_got)}'
+    d14_got = (pal[14 * 16 + 9] & 0x7FFF, pal[14 * 16 + 10] & 0x7FFF)
+    d15_got = (pal[15 * 16 + 9] & 0x7FFF, pal[15 * 16 + 10] & 0x7FFF)
+    assert d14_got == (0x7FFF, 0x6B5A), f'Local digit palette mismatch: got {tuple(hex(x) for x in d14_got)}'
+    assert d15_got == (0x7BDF, 0x5EF7), f'Other digit palette mismatch: got {tuple(hex(x) for x in d15_got)}'
 
 
 def main():

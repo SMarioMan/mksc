@@ -4075,9 +4075,9 @@ static void ring_resultsFadeOut(void)
 
 /* Recolor Ring Link results screen character names by player number (P1..P8)
  * instead of character palette:
- *   BG pal 14 [3,4]=P1 Red, [5,6]=P2 Green, [7,8]=P3 Yellow, [11,12]=P4 Magenta
+ *   BG pal 14 [1,2]=GP CPU Grey, [3,4]=P1 Red, [5,6]=P2 Green, [7,8]=P3 Yellow, [11,12]=P4 Magenta
  *   BG pal 15 [3,4]=P5 Blue, [5,6]=P6 Orange, [7,8]=P7 Cyan, [11,12]=P8 Purple
- *   BG pal 15 [9,10]=white/silver (digits + GP CPUs), [1,2]=track name untouched. */
+ *   BG pal 14/15 [9,10]=neutral white/silver (rank & score digits), BG pal 15 [1,2]=track name untouched. */
 static const u16 sResultsPlayerPal[8][2] = {
     /* light (top half), dark (bottom half) in BGR555 */
     { 0x3DFFu, 0x14BCu }, /* P1: Red     (0x001F) */
@@ -4097,7 +4097,7 @@ static void ring_applyResultsPlayerRowPalettes(u32 rowCount)
     for (row = 0; row < rowCount; row++)
     {
         u32 id = sPlaces[row];
-        u16 palBits = (id < sRing.count && id < 4u) ? 0xE000u : 0xF000u;
+        u16 palBits = (id < sRing.count && id >= 4u) ? 0xF000u : 0xE000u;
         u32 rTop = (3u + row * 2u) * 32u;
         u32 rBot = (4u + row * 2u) * 32u;
         for (col = 7u; col < 12u; col++)
@@ -4132,7 +4132,9 @@ static void ring_applyResultsPlayerColors(u32 rowCount, const NativeResultRow* r
     u8 digitLut[16];
     u32 i, row, col;
 
-    /* 1. Install the 8 player-number 2-tone color pairs in BG pal 14 (P1..P4) and 15 (P5..P8). */
+    /* 1. Install the 8 player-number 2-tone color pairs in BG pal 14 (P1..P4) and 15 (P5..P8),
+     *    2-tone neutral grey for GP CPUs in BG pal 14 [1,2], and clean white/silver for digits
+     *    in BG pal 14/15 [9,10] (replacing Peach's stock pink in pal 15 [9,10]). */
     for (i = 0; i < 4u; i++)
     {
         bgPal[14u * 16u + sSlotPairs[i][0]] = sResultsPlayerPal[i][0];
@@ -4140,12 +4142,21 @@ static void ring_applyResultsPlayerColors(u32 rowCount, const NativeResultRow* r
         bgPal[15u * 16u + sSlotPairs[i][0]] = sResultsPlayerPal[4u + i][0];
         bgPal[15u * 16u + sSlotPairs[i][1]] = sResultsPlayerPal[4u + i][1];
     }
+    bgPal[14u * 16u + 1u]  = 0x6318u; /* CPU light grey  (RGB 192,192,192) */
+    bgPal[14u * 16u + 2u]  = 0x4210u; /* CPU dark grey   (RGB 128,128,128) */
+    bgPal[14u * 16u + 9u]  = 0x7FFFu; /* Local digit light (pure white) */
+    bgPal[14u * 16u + 10u] = 0x6B5Au; /* Local digit shade (bright silver) */
+    bgPal[15u * 16u + 9u]  = 0x7BDFu; /* Other digit light (off-white) */
+    bgPal[15u * 16u + 10u] = 0x5EF7u; /* Other digit shade (silver) */
     pltt_setDirtyFlag(TRUE);
 
-    /* 2. Remap cyan sheen indices 11/12 -> 9/10 on rank/score digit tiles (0x100..0x109, 0x120..0x129)
-     *    so pal14/pal15 slots [11,12] (P4 Magenta / P8 Purple) never tint the digits. */
+    /* 2. Remap red/cyan sheen indices 1/2 and 11/12 -> 9/10 on rank/score digit tiles
+     *    (0x100..0x109, 0x120..0x129) so pal14 [1,2] (CPU Grey) and pal14/15 [11,12]
+     *    (P4 Magenta / P8 Purple) never tint the digits. */
     for (i = 0; i < 16u; i++)
         digitLut[i] = (u8)i;
+    digitLut[1] = 9;
+    digitLut[2] = 10;
     digitLut[11] = 9;
     digitLut[12] = 10;
     for (i = 0; i < 10u; i++)
@@ -4160,8 +4171,8 @@ static void ring_applyResultsPlayerColors(u32 rowCount, const NativeResultRow* r
         u32 id = sPlaces[row];
         u32 ch = (u32)rows[row].menuCharacter & 7u;
         u8 lightSrc = sCharLightIdx[ch];
-        u8 slotLight = (id < sRing.count) ? sSlotPairs[id & 3u][0] : 9u;
-        u8 slotDark  = (id < sRing.count) ? sSlotPairs[id & 3u][1] : 10u;
+        u8 slotLight = (id < sRing.count) ? sSlotPairs[id & 3u][0] : 1u;
+        u8 slotDark  = (id < sRing.count) ? sSlotPairs[id & 3u][1] : 2u;
         u8 lut[16];
         u32 rTop = (3u + row * 2u) * 32u;
         u32 rBot = (4u + row * 2u) * 32u;
