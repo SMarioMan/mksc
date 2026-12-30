@@ -70,8 +70,10 @@ def create_all_flags_save(runner: Path, bios: Path, rom: Path, sav_path: Path):
     press(ev, f, 0, UP, 6); f += 16
     press(ev, f, 0, RIGHT, 6); f += 16      # UNLOCK ALL -> ON
     press(ev, f, 0, DOWN, 6); f += 16       # Wrap back to Row 0 = BC2
-    press(ev, f, 0, DOWN, 6); f += 16       # Row 1 = BATTLE CPU FILL
-    press(ev, f, 0, RIGHT, 6); f += 16      # -> 4P
+    press(ev, f, 0, DOWN, 6); f += 16       # Row 1 = CPU FILL
+    press(ev, f, 0, RIGHT, 6); f += 16      # -> FILL TO 2
+    press(ev, f, 0, RIGHT, 6); f += 16      # -> FILL TO 3
+    press(ev, f, 0, RIGHT, 6); f += 16      # -> FILL TO 4
     press(ev, f, 0, DOWN, 6); f += 16       # Row 2 = LINK SCORING (already MODERN)
     press(ev, f, 0, DOWN, 6); f += 16       # Row 3 = SHARED AUDIO
     press(ev, f, 0, RIGHT, 6); f += 16      # -> ON

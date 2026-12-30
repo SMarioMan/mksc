@@ -321,6 +321,9 @@ def main():
     step('shuffle-bag-and-subpixel',
          ['python3', 'tools/ring/test_shuffle_bag_and_subpixel.py', '--runner', runner, '--bios', bios,
           '--rom', def_rom])
+    step('vs-cpu-fill',
+         ['python3', 'tools/ring/test_vs_cpu_fill.py', '--runner', runner, '--bios', bios,
+          '--rom', def_rom, '--elf', def_elf, '--stock-rom', root / 'mksc.gba'])
 
     # 4. Max-Stress 8P Performance, Rendering, Fault Injection, Map Display & Endurance
     step('menu-perf-max-stress',

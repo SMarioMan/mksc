@@ -24,6 +24,10 @@ void ringBattleAi_clear(void);
  * 1P Battle or Multi-Pak Battle. */
 void ringBattleAi_setupNativeBattle(RaceState* state);
 
+/* Append native racing CPU drivers (human = 0) for Multi-Pak VS mode when
+ * CPU Fill is enabled (and no stock peer is connected). */
+void ringBattleAi_setupNativeVs(RaceState* state);
+
 /* Append CPU Battle drivers for Ring Link Battle using host-authoritative fill. */
 void ringBattleAi_setupRingBattle(RaceState* state, u32 humanCount, u8* characters);
 

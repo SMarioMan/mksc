@@ -28,10 +28,15 @@
 #define RING_OPT_MODERN_SCORING   (1u << 12) /* Host-authoritative: Modern (1) vs Original 1-pt (0) */
 #define RING_OPT_TT_QUICK_RESET   (1u << 13) /* Per-user: L+R+SELECT instant Time Trial restart */
 
-/* Battle CPU fill modes (host-authoritative in multiplayer). */
+/* VS & Battle CPU fill modes (host-authoritative in multiplayer: 0=NONE, 1..7=FILL TO 2..8). */
 #define RING_BATTLE_CPU_OFF       0u
-#define RING_BATTLE_CPU_4P        1u
-#define RING_BATTLE_CPU_8P        2u
+#define RING_BATTLE_CPU_2P        1u
+#define RING_BATTLE_CPU_3P        2u
+#define RING_BATTLE_CPU_4P        3u
+#define RING_BATTLE_CPU_5P        4u
+#define RING_BATTLE_CPU_6P        5u
+#define RING_BATTLE_CPU_7P        6u
+#define RING_BATTLE_CPU_8P        7u
 
 /* Sprite LOD modes (per-user; AUTO checks mGBA OpenGL render scale register). */
 #define RING_SPRITE_LOD_AUTO      0u

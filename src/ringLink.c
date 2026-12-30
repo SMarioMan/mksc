@@ -1258,9 +1258,9 @@ void loadtrack_8031F9C(RaceState* state)
 {
     u32 i;
 
-    /* Stock Vs. generates only two, three or four start positions. Tracks
-     * already contain the eight-position Grand Prix grid. */
-    if (sRing.enabled && sRing.count > 4 && (state->curRaceStateUnknown & 0x400))
+    /* Stock Vs. generates only two, three or four start positions based on
+     * humanCount. Tracks already contain the eight-position Grand Prix grid. */
+    if ((state->driverCount > 4 || state->driverCount > state->humanCount) && (state->curRaceStateUnknown & 0x400))
         sub_8031ED8(state);
     else
         loadtrack_stockStartGrid(state);
@@ -1558,9 +1558,10 @@ static bool32 ring_syncUnlocks(void)
     if (!ringMirror_isUnlocked()) localMask |= 1U << 18;
     if (!ring_exchangeWord((u16)(localMask & 0x1FFF), words)) return FALSE;
     for (i = 0; i < sRing.count; i++) sharedLo &= words[i];
-    if (!ring_exchangeWord((u16)(((localMask >> 13) & 0x3F) | (ringSettings_packHostWord() << 6)), words)) return FALSE;
+    if (!ring_exchangeWord((u16)((localMask >> 13) & 0x3F), words)) return FALSE;
     for (i = 0; i < sRing.count; i++) sharedHi &= (words[i] & 0x3F);
-    ringSettings_applyHostWord((u16)(words[0] >> 6));
+    if (!ring_exchangeWord(ringSettings_packHostWord(), words)) return FALSE;
+    ringSettings_applyHostWord(words[0]);
     sharedMask = sharedLo | (sharedHi << 13);
     sRingSpecialLockMask = (u8)(sharedMask & 7);
     sRingExtraLockMask = (u16)((sharedMask >> 3) & 0x7FFF);
@@ -1589,7 +1590,10 @@ static u32 ring_activeIdentityCount(void)
     }
     else if (ringMirror_isDefinitiveMultiPak())
     {
-        count = gSceneState.raceState.driverCount;
+        if (gSceneState.raceState.curRaceStateUnknown & 0x800)
+            count = gSceneState.raceState.driverCount;
+        else
+            count = gSceneState.raceState.humanCount;
         if (!count) count = sio2_sMPlayerId.playerCount;
     }
     else if (!sio2_isConnected() && gRingBattleCpuMask &&
@@ -1606,6 +1610,9 @@ const u16* ring_playerMarker(unsigned id)
 {
     extern bool32 ringMirror_isDefinitiveMultiPak(void);
     if (!gRingPlayerMarkers)
+        return (const u16*)1;
+    if ((gSceneState.raceState.curRaceStateUnknown & 0x400) &&
+        id >= gSceneState.raceState.humanCount)
         return (const u16*)1;
     if ((sRing.enabled || ringMirror_isDefinitiveMultiPak() ||
          (!sio2_isConnected() && gRingBattleCpuMask)) &&
@@ -2143,16 +2150,20 @@ static void prepareRace(const u8* characters, int mode, int engine, int course, 
     {
         ringBattleAi_clear();
     }
-    if (mode == GP_MODE)
+    if (mode == GP_MODE || mode == VS_MODE)
     {
-        u32 used = 0, character;
-        for (i = 0; i < sRing.count; i++) used |= 1 << sCharacters[i];
-        for (i = sRing.count; i < 8; i++)
+        u32 target = (mode == GP_MODE) ? 8u : ringBattleAi_targetCount(sRing.count);
+        if (target > sRing.count)
         {
-            for (character = 0; used & (1 << character); character++);
-            used |= 1 << character;
-            sCharacters[i] = character;
-            sub_804AE58(state, spm_menuCharIdxToCharId(character), 0);
+            u32 used = 0, character;
+            for (i = 0; i < sRing.count; i++) used |= 1u << sCharacters[i];
+            for (i = sRing.count; i < target; i++)
+            {
+                for (character = 0; used & (1u << character); character++);
+                used |= 1u << character;
+                sCharacters[i] = (u8)character;
+                sub_804AE58(state, spm_menuCharIdxToCharId(character), 0);
+            }
         }
     }
     state->headerTableIdx = sBattle ? (retro ? track_getRetroBattleTrack(course) : track_getBattleTrack(course)) :
@@ -3823,14 +3834,15 @@ bool32 ring_finishRace(void)
                 sRoundPrevScores[i] = sRoundScores[i];
             if (ringSettings_activeModernScoring())
             {
-                for (i = 0; i < sRing.count; i++)
+                u32 count = state->driverCount > 8u ? 8u : state->driverCount;
+                for (i = 0; i < count; i++)
                     if (sPlaces[i] < 8)
                     {
                         u32 total = (u32)sRoundScores[sPlaces[i]] + linkPlacePoints[i];
                         sRoundScores[sPlaces[i]] = (u16)(total > 9999u ? 9999u : total);
                     }
             }
-            else if (sRing.count > 0 && sPlaces[0] < 8)
+            else if (state->driverCount > 0 && sPlaces[0] < 8)
             {
                 if (sRoundScores[sPlaces[0]] < 9999u)
                     sRoundScores[sPlaces[0]] += 1;
@@ -4250,8 +4262,9 @@ static bool32 results_main(void)
     u32 quitConfirmFrame = 0;
     bool32 musicStarted = FALSE;
     bool32 isRing = sRing.enabled;
-    u32 rowCount = isRing ? (sGame == GP_MODE ? 8u : sRing.count)
-                          : (gSceneState.raceState.driverCount > 8u ? 8u : gSceneState.raceState.driverCount);
+    u32 rowCount = (sGame == GP_MODE)
+        ? 8u
+        : (gSceneState.raceState.driverCount > 8u ? 8u : gSceneState.raceState.driverCount);
     if (sGame == GP_MODE)
     {
         extern void results_buildStandings(void);

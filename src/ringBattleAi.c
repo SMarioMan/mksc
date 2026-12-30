@@ -60,12 +60,13 @@ void ringBattleAi_setup1pModeMenu(u32* widgetBlock)
 u32 ringBattleAi_targetCount(u32 humanCount)
 {
     u8 mode = ringSettings_activeBattleCpuFill();
-    if (humanCount <= 1)
-        return (mode == RING_BATTLE_CPU_8P) ? 8u : 4u;
-    if (mode == RING_BATTLE_CPU_4P)
-        return humanCount < 4u ? 4u : humanCount;
-    if (mode == RING_BATTLE_CPU_8P)
-        return humanCount < 8u ? 8u : humanCount;
+    if (humanCount <= 1u)
+        return (mode >= RING_BATTLE_CPU_2P && mode <= RING_BATTLE_CPU_8P) ? (u32)(mode + 1u) : 4u;
+    if (mode >= RING_BATTLE_CPU_2P && mode <= RING_BATTLE_CPU_8P)
+    {
+        u32 target = (u32)(mode + 1u);
+        return humanCount < target ? target : humanCount;
+    }
     return humanCount;
 }
 
@@ -119,6 +120,46 @@ void ringBattleAi_setupNativeBattle(RaceState* state)
          * and elimination identically to human players! */
         sub_804AE58(state, charId, 1);
         gRingBattleCpuMask |= (u8)(1u << i);
+    }
+}
+
+void ringBattleAi_setupNativeVs(RaceState* state)
+{
+    u32 humanCount = state->humanCount;
+    u32 target;
+    u32 usedMask = 0;
+    u32 i;
+
+    if (humanCount < 2u || !(state->curRaceStateUnknown & 0x400u))
+        return;
+
+    target = ringBattleAi_targetCount(humanCount);
+    if (target <= humanCount)
+        return;
+
+    /* Reserve extra script actors when Multi-Pak VS backfills past 4 karts. */
+    if (target > 4u)
+        ring_reserveBattleActors(state);
+
+    for (i = 0; i < humanCount && i < state->driverCount; i++)
+    {
+        if (state->drivers[i])
+            usedMask |= (1u << (state->drivers[i]->character & 7));
+    }
+
+    for (i = humanCount; i < target; i++)
+    {
+        u32 menuCh;
+        int charId = 0;
+        for (menuCh = 0; menuCh < 8u; menuCh++)
+        {
+            charId = spm_menuCharIdxToCharId((int)menuCh);
+            if (!(usedMask & (1u << (charId & 7))))
+                break;
+        }
+        usedMask |= (1u << (charId & 7));
+        ring_selectedCharacters[i] = (u8)charId;
+        sub_804AE58(state, charId, 0);
     }
 }
 

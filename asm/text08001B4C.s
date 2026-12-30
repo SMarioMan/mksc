@@ -1988,6 +1988,12 @@ _08002A72:
 	bgt _08002AD0
 	cmp r0, #0
 	beq _08002AA0
+.ifdef MKSC_RING
+	cmp r0, #2
+	bne _08002AD0
+	adds r0, r6, #0
+	bl ringBattleAi_setupNativeVs
+.endif
 	b _08002AD0
 _08002A82:
 .ifdef MKSC_RING

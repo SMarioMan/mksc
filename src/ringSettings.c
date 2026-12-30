@@ -487,28 +487,31 @@ u8 ringSettings_activeAutoDrive(void)
     return ringSettings_getAutoDrive();
 }
 
-/* Host-authoritative multiplayer sync (7 bits packed into ring_syncUnlocks) */
+/* Host-authoritative multiplayer sync (8 bits packed into ring_syncUnlocks) */
 
 u16 ringSettings_packHostWord(void)
 {
     u16 bits = 0;
+    u8 fill;
     ringSettings_ensureInit();
+    fill = ringSettings_getBattleCpuFill();
     if (ringSettings_getFlag(RING_OPT_SHARED_AUDIO))
         bits |= 1u << 0;
 #ifdef MKSC_RING_JP_BC2
     if (ringSettings_getFlag(RING_OPT_JP_BC2))
         bits |= 1u << 1;
 #endif
-    bits |= (u16)((ringSettings_getBattleCpuFill() & 3u) << 2);
+    bits |= (u16)((fill & 3u) << 2);
     if (ringSettings_getFlag(RING_OPT_MODERN_SCORING))
         bits |= 1u << 4;
     bits |= (u16)((ringSettings_getAutoDrive() & 3u) << 5);
+    bits |= (u16)(((fill >> 2) & 1u) << 7);
     return bits;
 }
 
 void ringSettings_applyHostWord(u16 hostBits)
 {
-    u8 fill = (u8)((hostBits >> 2) & 3u);
+    u8 fill = (u8)(((hostBits >> 2) & 3u) | (((hostBits >> 7) & 1u) << 2));
     u8 autoDrive = (u8)((hostBits >> 5) & 3u);
     if (fill > RING_BATTLE_CPU_8P)
         fill = RING_BATTLE_CPU_OFF;

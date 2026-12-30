@@ -381,7 +381,7 @@ static const OptRowMeta sOptMeta[OPT_ROW_COUNT] = {
 #ifdef MKSC_RING_JP_BC2
     { "BATTLE COURSE 2", TRUE,  "JP OR US TRACK LAYOUT" },
 #endif
-    { "BATTLE CPU FILL", TRUE,  "ADD CPUS TO EMPTY SLOTS" },
+    { "CPU FILL",        TRUE,  "ADD CPUS TO VS AND BATTLE" },
     { "LINK SCORING",    TRUE,  "MODERN POINTS OR 1 PER WIN" },
     { "SHARED AUDIO",    TRUE,  "ONLY P1 PLAYS MUSIC IN LINK" },
     { "AUTO-DRIVE",      TRUE,  "AUTOPILOT FOR ENDURANCE TEST" },
@@ -428,8 +428,12 @@ static void optValueText(int row, char* out, u8* colorOut)
     case OPT_ROW_BATTLE_CPU:
         {
             u8 fill = ringSettings_getBattleCpuFill();
-            if (fill == RING_BATTLE_CPU_4P) { optCopyStr(out, "FILL TO 4"); c = 10; }
-            else if (fill == RING_BATTLE_CPU_8P) { optCopyStr(out, "FILL TO 8"); c = 10; }
+            if (fill >= RING_BATTLE_CPU_2P && fill <= RING_BATTLE_CPU_8P)
+            {
+                optCopyStr(out, "FILL TO 2");
+                out[8] = (char)('1' + fill);
+                c = 10;
+            }
             else { optCopyStr(out, "NONE"); c = 11; }
         }
         break;
@@ -574,8 +578,8 @@ static void optToggleRow(int row, int dir, int playingId, bool32 fastTempo)
     case OPT_ROW_BATTLE_CPU:
         {
             int cur = (int)ringSettings_getBattleCpuFill() + dir;
-            if (cur < 0) cur = 2;
-            if (cur > 2) cur = 0;
+            if (cur < 0) cur = (int)RING_BATTLE_CPU_8P;
+            if (cur > (int)RING_BATTLE_CPU_8P) cur = 0;
             ringSettings_setBattleCpuFill((u8)cur);
         }
         break;

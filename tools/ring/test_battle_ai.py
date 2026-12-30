@@ -110,10 +110,9 @@ def main():
         press(ev2, 0, 590, DOWN)
         press(ev2, 0, 610, DOWN)
         press(ev2, 0, 640, A)       # P1 enters OPTIONS
-        press(ev2, 0, 740, DOWN)    # Row 1: BATTLE CPU FILL
-        press(ev2, 0, 765, RIGHT)   # Up to 4
-        press(ev2, 0, 790, RIGHT)   # Up to 8
-        press(ev2, 0, 825, B)       # Save & exit to Title
+        press(ev2, 0, 740, DOWN)    # Row 1: CPU FILL
+        press(ev2, 0, 765, LEFT)    # Wrap NONE -> FILL TO 8
+        press(ev2, 0, 800, B)       # Save & exit to Title
         # P1: Title -> Multi -> Ring Link (60fps cadence matching test_options.py)
         press(ev2, 0, 1120, START)
         press(ev2, 0, 1200, START)
