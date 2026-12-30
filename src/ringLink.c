@@ -4202,6 +4202,7 @@ static void ring_applyResultsPlayerColors(u32 rowCount, const NativeResultRow* r
     bgPal[14u * 16u + 11u] = sResultsPlayerPal[3][0]; /* P4 Magenta */
     bgPal[14u * 16u + 12u] = sResultsPlayerPal[3][1];
     bgPal[14u * 16u + 13u] = sResultsPlayerPal[7][0]; /* P8 Purple light */
+    bgPal[14u * 16u + 14u] = bgPal[15u * 16u + 14u];  /* Match pal 15 crisp dark outline */
     bgPal[14u * 16u + 15u] = sResultsPlayerPal[7][1]; /* P8 Purple dark */
 
     bgPal[15u * 16u + 3u]  = sResultsPlayerPal[4][0]; /* P5 Blue */
