@@ -146,10 +146,14 @@ def main():
         ev2.append((4350, 0, 0))
         ev2.append((4350, 1, 0))
 
-        mp = run_emu(a.runner, a.bios, a.rom, 2, 4300, ev2, dump_addr=cpu_mask_addr, dump_words=2, ring=True)
+        base_ai = min(cpu_mask_addr, ai_ticks_addr) & ~3
+        words_ai = ((max(cpu_mask_addr, ai_ticks_addr) - base_ai) // 4) + 1
+        mp = run_emu(a.runner, a.bios, a.rom, 2, 4300, ev2, dump_addr=base_ai, dump_words=words_ai, ring=True)
         p1, p2 = mp['nodes'][0], mp['nodes'][1]
-        mask1, ticks1 = p1['dump'][0] & 0xFF, p1['dump'][1]
-        mask2, ticks2 = p2['dump'][0] & 0xFF, p2['dump'][1]
+        mask1 = p1['dump'][(cpu_mask_addr - base_ai) // 4] & 0xFF
+        ticks1 = p1['dump'][(ai_ticks_addr - base_ai) // 4]
+        mask2 = p2['dump'][(cpu_mask_addr - base_ai) // 4] & 0xFF
+        ticks2 = p2['dump'][(ai_ticks_addr - base_ai) // 4]
         a1 = sum(1 for d in p1['game']['drivers'] if d['address'] != 0)
         a2 = sum(1 for d in p2['game']['drivers'] if d['address'] != 0)
         assert a1 == 8 and a2 == 8, (
