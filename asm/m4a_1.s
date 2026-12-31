@@ -872,8 +872,8 @@ _rmix_fast2_done:
 	beq _rmix_pop_store_fw
 	mov r4, r4, lsr #9
 	orr r4, r4, r9, lsl #23
-	ldr r0, [sp, #0x24]
-	cmp r0, #0
+	ldr r12, [sp, #0x24]
+	cmp r12, #0
 	ldrlt pc, =_rmix_stereo_slow
 	ldr pc, =_rmix_mono_slow
 
@@ -1245,8 +1245,8 @@ _srmix_fast2_done:
 	sub r2, r6, r3
 	cmp r8, #0
 	beq _srmix_pop_store_fw
-	ldr r0, [sp, #0x24]
-	cmp r0, #0
+	ldr r12, [sp, #0x24]
+	cmp r12, #0
 	ldrlt pc, =_srmix_stereo_slow
 	ldr pc, =_srmix_mono_slow
 

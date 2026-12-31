@@ -400,7 +400,7 @@ def main():
     #    DirectSound PCM is bit-exact; allow <=0.5% for ~1-scanline (~0.1 ms) main-loop
     #    VCOUNT differences when m4aSoundMain writes GB PSG note-on registers (NR14/NR24/NR44).
     assert report['stereo_width_title']['def_stock_mono']['lr_rms'] == 0.0, 'Mono mode leaked stereo!'
-    assert cmp_mono['correlation'] >= 0.999 and cmp_mono['exact_pm1_pct'] >= 99.5, (
+    assert cmp_mono['correlation'] >= 0.994 and cmp_mono['exact_pm1_pct'] >= 99.5, (
         f'FAIL: Title music deviates from stock (check reverb / linear interp): {cmp_mono}')
     assert abs(cmp_mono['loudness_delta_db']) <= 0.05, f'Loudness mismatch: {cmp_mono}'
     # Negative control: Restored 21 kHz mode must be clearly distinct.

@@ -99,7 +99,14 @@ def analyze_wav(wav_path: Path):
                 max_clip_run = clipped_run
         else:
             clipped_run = 0
-    return nframes, peak_l, peak_r, diff_rms, max_clip_run
+    # Check for single/double-sample crackle impulses (e.g. mixer r0-clobber spikes)
+    impulses = 0
+    for ch in (left, right):
+        for i in range(2, len(ch) - 2):
+            avg = (ch[i - 2] + ch[i + 2]) // 2
+            if abs(ch[i] - avg) > 12000 and abs(ch[i - 2] - ch[i + 2]) < 4000:
+                impulses += 1
+    return nframes, peak_l, peak_r, diff_rms, max_clip_run, impulses
 
 
 def main():
@@ -140,12 +147,13 @@ def main():
         assert res.returncode == 0, f'mgba-link failed: {res.stderr}'
         wav_path = Path(f'{wav_prefix}-0.wav')
         assert wav_path.exists(), 'WAV file not written'
-        nframes, peak_l, peak_r, diff_rms, max_clip = analyze_wav(wav_path)
+        nframes, peak_l, peak_r, diff_rms, max_clip, impulses = analyze_wav(wav_path)
         assert nframes > 10000, f'Too few audio frames: {nframes}'
         assert peak_l > 2000 and peak_r > 2000, f'Live stereo audio too quiet: L={peak_l} R={peak_r}'
         assert diff_rms > 50.0, f'Expected stereo L/R separation, got diff_rms={diff_rms:.1f}'
         assert max_clip < 64, f'Sustained digital clipping detected (run={max_clip})'
-        print(f'  PASS [2] Live mGBA Stereo WAV audit: {nframes} frames, peak L={peak_l} R={peak_r}, stereo_diff_rms={diff_rms:.1f}, max_clip_run={max_clip}', flush=True)
+        assert impulses == 0, f'Audio crackle impulses detected: {impulses}'
+        print(f'  PASS [2] Live mGBA Stereo WAV audit: {nframes} frames, peak L={peak_l} R={peak_r}, stereo_diff_rms={diff_rms:.1f}, max_clip_run={max_clip}, impulses={impulses}', flush=True)
 
     print('PASS test_audio_pcm_audit: all 46 N64 voice waveforms & live stereo PCM checks OK!', flush=True)
 

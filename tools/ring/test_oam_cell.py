@@ -26,6 +26,7 @@ u8 gRingSubpixelEnabled = 0;
 u16 gRingSubpixelOam[128];
 u8 gRingSubpixelWasActive = 0;
 u8 gRingForceFullResSprites = 0;
+u8 gRingMinimapColors = 0;
 void ring_resetSubpixel(void) {}
 u16 ring_lookupSubpixel(const Vec2s16* p) { (void)p; return 0; }
 void ringSettings_refreshSpriteLod(void) {}

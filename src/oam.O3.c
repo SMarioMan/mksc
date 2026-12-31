@@ -45,6 +45,37 @@ void oam_renderMipmapCellData(const OamMipmapCellData* a1, Vec2s16* position, in
 void oam_renderCellDataSimple(const u16* cellData, int x, int y, int scale, struc_6* a6);
 bool32 sub_802FF58(Vec2s16* a1, s16 a2);
 
+#ifdef MKSC_RING
+static int __attribute__((noinline)) ring_findClosestAffineMtx(s16 pa, s16 pb, s16 pc, s16 pd)
+{
+    int best = 0;
+    u32 bestErr = 0xFFFFFFFFu;
+    int k;
+    for (k = 0; k < 32; k++)
+    {
+        const u16* prevAff = &sBuffer[3 + (k << 4)];
+        s16 ppa = (s16)prevAff[0];
+        s16 ppb = (s16)prevAff[4];
+        s16 ppc = (s16)prevAff[8];
+        s16 ppd = (s16)prevAff[12];
+        s32 da = (s32)ppa - (s32)pa;
+        s32 db = (s32)ppb - (s32)pb;
+        s32 dc = (s32)ppc - (s32)pc;
+        s32 dd = (s32)ppd - (s32)pd;
+        u32 err = (u32)(da < 0 ? -da : da) + (u32)(db < 0 ? -db : db) +
+                  (u32)(dc < 0 ? -dc : dc) + (u32)(dd < 0 ? -dd : dd);
+        if ((ppa < 0) != (pa < 0)) err += 0x10000u;
+        if ((ppd < 0) != (pd < 0)) err += 0x10000u;
+        if (err < bestErr)
+        {
+            bestErr = err;
+            best = k;
+        }
+    }
+    return best;
+}
+#endif
+
 inline int oam_bufferCellAffineMtx(OamCell* cell)
 {
 #ifdef MKSC_RING
@@ -61,7 +92,11 @@ inline int oam_bufferCellAffineMtx(OamCell* cell)
     }
 #endif
     if (sNextAffineId > 31)
+#ifdef MKSC_RING
+        return ring_findClosestAffineMtx(cell->affinePa, cell->affinePb, cell->affinePc, cell->affinePd);
+#else
         return -1;
+#endif
 
     (sBuffer + 3)[0x10 * sNextAffineId] = cell->affinePa;
     (sBuffer + 7)[0x10 * sNextAffineId] = cell->affinePb;
@@ -151,20 +186,45 @@ static s32 __attribute__((noinline)) ring_scaledCenterDeltaNonZero(int v, int sc
 static bool32 ring_renderSingleScaledCell(OamCell* cell, BalloonOffsetCache* cache) __attribute__((noinline));
 static bool32 ring_renderSingleScaledCell(OamCell* cell, BalloonOffsetCache* cache)
 {
+    extern u8 gRingMinimapColors;
     const u16* data = cell->cellData + 1;
     u32 attr0 = data[0], attr1 = data[1], attr2 = data[2];
     int offset = sBufferOffset, affine = sNextAffineId;
     int x, y, flags, id = -1;
     int sx, sy;
     if (offset > 511) return -1;
+    sx = cell->scaleX;
+    sy = cell->scaleY;
+    /* Far-away colored world balloons (<= 4x4 px on screen at scale >= 1024)
+     * render as compact 8x8 non-affine sprites (8 OBJ cycles vs 42 cycles,
+     * 8 scanlines vs 16 scanlines, 0 affine slots), preventing 8-player Battle
+     * horizon scanlines from exceeding GBA's 1,210-cycle OBJ hardware limit. */
+    if (((attr2 & 1023) - 0x3E8u) < 8u && (attr2 >> 12) < 8)
+    {
+        id = attr2 >> 12;
+        if (sx >= 1024 && sy >= 1024 && gRingMinimapColors)
+        {
+            int cy = cell->offsetY + ring_scaledCenterDeltaNonZero(-33, sy) - 4;
+            int outY = cy & 255;
+            if (outY >= 160 && outY + 8 <= 256)
+                return 0;
+            {
+                u32 out0 = (u32)outY | (attr0 & 0x3C00u);
+                u32 out1 = (u32)((cell->offsetX - 4) & 511);
+                *(u32*)&sBuffer[offset] = out0 | (out1 << 16);
+                sBuffer[offset + 2] = (u16)((attr2 & ~0x3FFu) | (0x3F8u + (u32)id));
+                sBufferOffset = offset + 4;
+                return 0;
+            }
+        }
+    }
     {
         int reused = 0;
         s16 pa = cell->affinePa, pb = cell->affinePb, pc = cell->affinePc, pd = cell->affinePd;
         if (attr1 & 0x1000) { pa = -pa; pb = -pb; cell->affinePa = pa; cell->affinePb = pb; }
         if (attr1 & 0x2000) { pc = -pc; pd = -pd; cell->affinePc = pc; cell->affinePd = pd; }
-        if (((attr2 & 1023) - 0x3E8u) < 8u && (attr2 >> 12) < 8)
+        if (id >= 0)
         {
-            id = attr2 >> 12;
             if (!cache || (attr1 & 0x3000))
             {
                 int previous = ring_balloonAffineIndex[id];
@@ -202,19 +262,23 @@ static bool32 ring_renderSingleScaledCell(OamCell* cell, BalloonOffsetCache* cac
         }
         if (!reused)
         {
-            u16* aff;
-            if (affine > 31) return -1;
-            aff = &sBuffer[3 + (affine << 4)];
-            aff[0] = pa;
-            aff[4] = pb;
-            aff[8] = pc;
-            aff[12] = pd;
-            sNextAffineId = affine + 1;
-            if (id >= 0) ring_balloonAffineIndex[id] = affine;
+            if (affine > 31)
+            {
+                if (!cache) return -1;
+                affine = ring_findClosestAffineMtx(pa, pb, pc, pd);
+            }
+            else
+            {
+                u16* aff = &sBuffer[3 + (affine << 4)];
+                aff[0] = pa;
+                aff[4] = pb;
+                aff[8] = pc;
+                aff[12] = pd;
+                sNextAffineId = affine + 1;
+                if (id >= 0) ring_balloonAffineIndex[id] = affine;
+            }
         }
     }
-    sx = cell->scaleX;
-    sy = cell->scaleY;
     flags = 0x100;
     if (sx < 256 || sy < 256)
         flags = 0x300;
@@ -240,10 +304,19 @@ static bool32 ring_renderSingleScaledCell(OamCell* cell, BalloonOffsetCache* cac
         }
     }
     {
-        u32 out0 = ((y + cell->offsetY) & 255) | (attr0 & 0xFC00) | flags;
-        u32 out1 = ((x + cell->offsetX) & 511) | (affine << 9) | (attr1 & 0xC000);
-        *(u32*)&sBuffer[offset] = out0 | (out1 << 16);
-        sBuffer[offset + 2] = attr2;
+        int outY = (y + cell->offsetY) & 255;
+        if (cache)
+        {
+            int bh = (int)ring_sHalfH[attr0 >> 14][attr1 >> 14] << (flags == 0x300 ? 2 : 1);
+            if (outY >= 160 && outY + bh <= 256)
+                return 0;
+        }
+        {
+            u32 out0 = (u32)outY | (attr0 & 0xFC00) | flags;
+            u32 out1 = ((x + cell->offsetX) & 511) | (affine << 9) | (attr1 & 0xC000);
+            *(u32*)&sBuffer[offset] = out0 | (out1 << 16);
+            sBuffer[offset + 2] = attr2;
+        }
     }
     sBufferOffset = offset + 4;
     return 0;
