@@ -186,6 +186,7 @@ static s32 __attribute__((noinline)) ring_scaledCenterDeltaNonZero(int v, int sc
 static bool32 ring_renderSingleScaledCell(OamCell* cell, BalloonOffsetCache* cache) __attribute__((noinline));
 static bool32 ring_renderSingleScaledCell(OamCell* cell, BalloonOffsetCache* cache)
 {
+    extern u8 gRingForceFullResSprites;
     extern u8 gRingMinimapColors;
     const u16* data = cell->cellData + 1;
     u32 attr0 = data[0], attr1 = data[1], attr2 = data[2];
@@ -195,22 +196,23 @@ static bool32 ring_renderSingleScaledCell(OamCell* cell, BalloonOffsetCache* cac
     if (offset > 511) return -1;
     sx = cell->scaleX;
     sy = cell->scaleY;
-    /* Far-away colored world balloons (<= 4x4 px on screen at scale >= 1024)
-     * render as compact 8x8 non-affine sprites (8 OBJ cycles vs 42 cycles,
-     * 8 scanlines vs 16 scanlines, 0 affine slots), preventing 8-player Battle
-     * horizon scanlines from exceeding GBA's 1,210-cycle OBJ hardware limit. */
+    /* When Auto Sprite Quality is in 1x/real-GBA mode (!gRingForceFullResSprites),
+     * render very distant colored balloons (scale >= 1536, <= 2.6x2.6 px) as 8x8
+     * non-affine sprites (8 OBJ cycles vs 42 cycles, 8 scanlines vs 16 scanlines,
+     * 0 affine slots) to stay under real GBA's 1,210-cycle scanline OBJ limit.
+     * In high-res emulator mode (gRingForceFullResSprites), keep full 16x16 balloons. */
     if (((attr2 & 1023) - 0x3E8u) < 8u && (attr2 >> 12) < 8)
     {
         id = attr2 >> 12;
-        if (sx >= 1024 && sy >= 1024 && gRingMinimapColors)
+        if (!gRingForceFullResSprites && sx >= 1536 && sy >= 1536 && gRingMinimapColors)
         {
-            int cy = cell->offsetY + ring_scaledCenterDeltaNonZero(-33, sy) - 4;
+            int cy = cell->offsetY + ring_scaledCenterDeltaNonZero(-33, sy) - 1;
             int outY = cy & 255;
             if (outY >= 160 && outY + 8 <= 256)
                 return 0;
             {
                 u32 out0 = (u32)outY | (attr0 & 0x3C00u);
-                u32 out1 = (u32)((cell->offsetX - 4) & 511);
+                u32 out1 = (u32)((cell->offsetX - 1) & 511);
                 *(u32*)&sBuffer[offset] = out0 | (out1 << 16);
                 sBuffer[offset + 2] = (u16)((attr2 & ~0x3FFu) | (0x3F8u + (u32)id));
                 sBufferOffset = offset + 4;
