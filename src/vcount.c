@@ -47,6 +47,10 @@ VCountEntry* vcount_register(int vcount, VCount_fn func)
     VCountEntry* i;
     VCountEntry* next;
     volatile DispStat* dispstat;
+#ifdef MKSC_RING
+    u16 ime = REG_IME;
+    REG_IME = 0;
+#endif
 
     result = (VCountEntry*)frmheap_calloc(&gVCountState.heap, 1, sizeof(VCountEntry));
     if (result)
@@ -79,6 +83,9 @@ VCountEntry* vcount_register(int vcount, VCount_fn func)
         dispstat->vcountCmp = next->vcount;
         dispstat->vcountIrq = TRUE;
     }
+#ifdef MKSC_RING
+    REG_IME = ime;
+#endif
     return result;
 }
 

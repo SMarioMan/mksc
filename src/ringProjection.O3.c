@@ -25,9 +25,6 @@ u8 gRingSubpixelWasActive;
  * menus, race collision, OAM, and ghost paths stay well off sp_usr. */
 u32 ring_ewramScratch[128];
 u32 ring_balloonOffsetCache[16];
-/* Dedicated 512-byte stack for ring_runWithSerialIrq() so VBlank graphics/
- * palette publication never adds stack depth onto the interrupted sp_usr. */
-u32 ring_vblankStack[128] __attribute__((aligned(8)));
 
 void ring_resetSubpixel(void)
 {

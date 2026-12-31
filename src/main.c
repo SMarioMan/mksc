@@ -162,22 +162,6 @@ static bool32 main_ringPublicationFits(u32 line)
     return line >= 160 && line < 215 && cycles < (215 - line) * 1232;
 }
 
-#ifdef MKSC_RING
-extern void ring_runWithSerialIrq(void (*fn)(void));
-static void main_publishAndVBlankHelper(void)
-{
-    main_publishGraphics();
-    ring_graphicsPublished();
-    if (gSceneState.vBlankFunc)
-        gSceneState.vBlankFunc();
-}
-static void main_vblankFuncHelper(void)
-{
-    if (gSceneState.vBlankFunc)
-        gSceneState.vBlankFunc();
-}
-#endif
-
 bool32 main_tryPublishRingGraphics(void)
 {
     u16 ime = REG_IME;
@@ -185,21 +169,22 @@ bool32 main_tryPublishRingGraphics(void)
     REG_IME = 0;
     /* Rendering can finish just after the VBlank IRQ rejected an incomplete
      * buffer. Publish in the same blanking interval when enough time remains,
-     * rather than discard an entire game tick waiting for the next IRQ. */
+     * rather than discard an entire game tick waiting for the next IRQ.
+     * Keep REG_IME=0 throughout and service UART between 256-byte DMA chunks
+     * so no IRQ ever preempts ROM DMA/prefetch on real hardware. */
     if ((REG_IE & IRQ_MASK_VBLANK) && REG_VCOUNT >= 160 && REG_VCOUNT <= 210 &&
         ring_canPublishLateGraphics() && main_ringPublicationFits(REG_VCOUNT))
     {
-        u16 savedIe = REG_IE;
         DmaStop(0);
-        /* Keep SIO IRQ active while DMA/palette publication runs so hardware
-         * 4-byte UART RX FIFO IRQs preempt DMA without idle Timer 2 ticks. */
-        REG_IE = savedIe & IRQ_MASK_SIO;
-        REG_IME = ime;
+        ring_pollUartInVblank();
         main_publishGraphics();
+        ring_pollUartInVblank();
         ring_graphicsPublished();
-        if (gSceneState.vBlankFunc) gSceneState.vBlankFunc();
-        REG_IME = 0;
-        REG_IE = savedIe;
+        if (gSceneState.vBlankFunc)
+        {
+            gSceneState.vBlankFunc();
+            ring_pollUartInVblank();
+        }
         if (REG_VCOUNT < 160) ring_graphicsOverruns++;
         published = TRUE;
     }
@@ -220,29 +205,27 @@ void main_vblankHandler(void)
     main_increaseFrameCounter();
 #ifdef MKSC_RING
     ring_newVideoFrame();
+    ring_pollUartInVblank();
 #endif
     DmaStop(0);
 #ifdef MKSC_RING
-    /* Forwarding must not be interrupted by bulk graphics DMA or vBlankFunc.
-     * Allow SIO and Timer 2 IRQs to preempt them when Ring is active. */
+    /* Service UART RX/TX cooperatively between 256-byte DMA chunks while IRQs
+     * remain masked, eliminating nested IRQ-during-DMA crashes on real GBA. */
     if (ring_canPublishGraphics())
     {
-        if (ring_active())
-            ring_runWithSerialIrq(main_publishAndVBlankHelper);
-        else
+        main_publishGraphics();
+        ring_pollUartInVblank();
+        ring_graphicsPublished();
+        if (sceneState->vBlankFunc)
         {
-            main_publishGraphics();
-            ring_graphicsPublished();
-            if (sceneState->vBlankFunc)
-                sceneState->vBlankFunc();
+            sceneState->vBlankFunc();
+            ring_pollUartInVblank();
         }
     }
     else if (sceneState->vBlankFunc)
     {
-        if (ring_active())
-            ring_runWithSerialIrq(main_vblankFuncHelper);
-        else
-            sceneState->vBlankFunc();
+        sceneState->vBlankFunc();
+        ring_pollUartInVblank();
     }
 #else
     {

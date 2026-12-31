@@ -118,8 +118,8 @@ def main():
     for forbidden in ('__ring_queueWorldCellCold_veneer', '__ring_lookupSubpixel_veneer'):
         assert forbidden not in symbols, f'Forbidden cold veneer in .ring_irq: {forbidden}'
 
-    vb_stack = symbols.get('ring_vblankStack', 0)
-    assert vb_stack and (vb_stack & 7) == 0, f'ring_vblankStack missing or misaligned: {vb_stack:#x}'
+    assert 'ring_runWithSerialIrq' not in symbols, 'Forbidden nested-IRQ DMA trampoline ring_runWithSerialIrq present'
+    assert 'ring_pollUartInVblank' in symbols, 'ring_pollUartInVblank missing'
 
     # ring_collideFast is linked after intr_main and reaches IWRAM through
     # irq_init()'s fixed 512-byte copy of intr_main into sIntrMain.
@@ -134,7 +134,7 @@ def main():
     # 1. Zero BIOS SWIs reachable from IRQ handlers or registered VBlank/VCount callbacks.
     # A nested SWI inside an IRQ clobbers lr_svc/spsr_svc if an outer BIOS SWI was preempted.
     irq_roots = (
-        'main_vblankHandler', 'main_publishAndVBlankHelper', 'main_vblankFuncHelper',
+        'main_vblankHandler', 'ring_pollUartInVblank',
         'vcount_irqHandler', 'ring_serialHandler', 'ring_timerHandler',
         'sub_8001DDC', 'sub_800C680', 'menuVblank', 'optVblank', 'gbm_vblank',
         'vcount_804AF74', 'mapDisplayVblank', 'error_vblank',

@@ -917,11 +917,11 @@ static void ring_queueWorldCell(const u16* data, Vec2s16* position, int scaleX, 
     sCellListEntryCount = index + 1;
     if (gRingMirrorMode)
     {
-        /* Keep floating rank digits (4bpp tile 0x132) and multiplayer
-         * P1-P8 labels (virtual tile 0x3E0..0x3E7, pal < 8) unflipped. */
+        /* Keep floating rank/player markers (4bpp tiles 0x132, 0x134, 0x136)
+         * and multiplayer P1-P8 labels (virtual tile 0x3E0..0x3E7, pal < 8) unflipped. */
         u32 tile = attr2 & 0x3FF;
         if (!(count == 1 &&
-              ((tile == 0x132 && !(data[1] & 0x2000)) ||
+              (((tile == 0x132 || tile == 0x134 || tile == 0x136) && !(data[1] & 0x2000)) ||
                ((tile - 0x3E0) < 8 && (attr2 >> 12) < 8))))
             *(u32*)&cell->affinePa = (u16)(s16)-scaleX;
     }
@@ -1399,18 +1399,26 @@ void oam_dmaCopyToHw(void)
     if (!sCopyDisabled)
     {
 #ifdef MKSC_RING
+        extern void ring_pollUartInVblank(void);
         u32 offset;
         for (offset = 0; offset < sizeof(sBuffer); offset += 256)
+        {
             DmaCopy32(0, (const u8*)sBuffer + offset, (u8*)OAM + offset, 256);
+            ring_pollUartInVblank();
+        }
         if (gRingSubpixelEnabled)
         {
             for (offset = 0; offset < sizeof(sSubpixelBuffer); offset += 256)
+            {
                 DmaCopy32(0, (const u8*)sSubpixelBuffer + offset, (u8*)0x04FFF800 + offset, 256);
+                ring_pollUartInVblank();
+            }
             sSubpixelWasActive = 1;
         }
         else if (sSubpixelWasActive)
         {
             DMA_FILL(0, 0, (void*)0x04FFF800, sizeof(sSubpixelBuffer), 32);
+            ring_pollUartInVblank();
             sSubpixelWasActive = 0;
         }
 #else

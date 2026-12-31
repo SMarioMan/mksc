@@ -154,46 +154,7 @@ ring_umul3232H32:
     bx lr
 .size ring_umul3232H32, .-ring_umul3232H32
 
-/* Run a VBlank graphics-publication callback in SYS mode with ONLY SIO (0x80)
- * IRQ enabled so hardware 4-byte UART RX FIFO IRQs preempt DMA without idle
- * Timer 2 ticks pushing VBlank publication past scanline 227. */
-.align 2
-.global ring_runWithSerialIrq
-.type ring_runWithSerialIrq, %function
-ring_runWithSerialIrq:
-    push {r4, r5, lr}
-    mrs r4, spsr
-    ldr r5, =0x04000200
-    mov r2, #0
-    strh r2, [r5, #8]           @ REG_IME = 0 before modifying REG_IE (GBA HW rule)
-    ldrh r3, [r5]
-    push {r3, r4}
-    and r3, r3, #0x80
-    strh r3, [r5]
-    mov r2, #1
-    strh r2, [r5, #8]           @ REG_IME = 1
-    msr cpsr_c, #0x9F
-    mov r1, sp
-    ldr sp, =ring_vblankStack + 512
-    push {r1, lr}
-    msr cpsr_c, #0x1F
-    mov lr, pc
-    bx r0
-    msr cpsr_c, #0x9F
-    pop {r1, lr}
-    mov sp, r1
-    msr cpsr_c, #0x92
-    mov r2, #0
-    strh r2, [r5, #8]           @ REG_IME = 0 before restoring REG_IE
-    pop {r3, r4}
-    strh r3, [r5]
-    mov r2, #1
-    strh r2, [r5, #8]           @ REG_IME = 1
-    msr spsr_cxsf, r4
-    pop {r4, r5, lr}
-    bx lr
-    .ltorg
-.size ring_runWithSerialIrq, .-ring_runWithSerialIrq
+
 
 /* Run audio mixing on a dedicated 2 KiB EWRAM stack so SoundMain_4 (372 B)
  * never overflows SP_usr into .ring_irq IWRAM code from any caller. */

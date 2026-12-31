@@ -42,6 +42,12 @@ void dmaq_process(DmaQueue* queue)
                 dmaRegs[0] = (u32)src;
                 dmaRegs[1] = (u32)dst;
                 dmaRegs[2] = entry->config & 0xFFFF0000 | ((size >> shift) & 0xFFFF);
+#ifdef MKSC_RING
+                {
+                    extern void ring_pollUartInVblank(void);
+                    ring_pollUartInVblank();
+                }
+#endif
 
                 switch (srcMode)
                 {

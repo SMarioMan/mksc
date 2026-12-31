@@ -1169,6 +1169,16 @@ static void RING_IRQ ring_timerHandler(void)
     ring_serialHandler();
 }
 
+/* Fast non-nested UART FIFO service called between 256-byte VBlank DMA chunks
+ * with IRQs masked, avoiding nested IRQ-during-DMA prefetch hazards on real GBA. */
+void ring_pollUartInVblank(void)
+{
+    if (!sRing.enabled || sRing.failed) return;
+    if (!(REG_SIOCNT & RING_UART_RX_EMPTY) ||
+        (sRing.queued && !(REG_SIOCNT & RING_UART_TX_FULL)))
+        ring_serialHandler();
+}
+
 static u8 sLastPollVCount;
 
 static void poll(void)
@@ -1624,18 +1634,24 @@ static u32 ring_activeIdentityCount(void)
 }
 const u16* ring_playerMarker(unsigned id)
 {
-    extern bool32 ringMirror_isDefinitiveMultiPak(void);
     if (!gRingPlayerMarkers)
         return (const u16*)1;
-    if ((gSceneState.raceState.curRaceStateUnknown & 0x400) &&
+    if ((gSceneState.raceState.curRaceStateUnknown & (0x100 | 0x400)) &&
         id >= gSceneState.raceState.humanCount)
         return (const u16*)1;
-    if ((sRing.enabled || ringMirror_isDefinitiveMultiPak() ||
-         (!sio2_isConnected() && gRingBattleCpuMask)) &&
+    if ((sRing.enabled || (!sio2_isConnected() && gRingBattleCpuMask)) &&
         id < ring_activeIdentityCount())
         return sKartMarkerCells[id];
-    /* Stock marker table only has 4 entries (P1-P4); never read past slot 3! */
+    /* Single-Pak and Multi-Pak retain original stock markers (P1-P4 only). */
     return id >= 4u ? (const u16*)1 : 0;
+}
+int ring_gpMarkerMode(void)
+{
+    if (sRing.enabled)
+        return 1; /* Colored P1-P8 player markers */
+    if (!gRingPlayerMarkers)
+        return 0; /* Disabled in Options */
+    return 2;     /* Stock blue GP rank markers */
 }
 static const u16 sBalloonCells[8][4] = {
     {1,0x00D7,0x41F8,0x07E8},{1,0x00D7,0x41F8,0x17E9},

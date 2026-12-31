@@ -281,24 +281,38 @@ static u32 ringSave_norFlushCore(NorArgU proto, NorArgU len)
         {
             u16 s1 = slot[0], s2 = slot[0];
             if (((s1 ^ s2) & 0x0040u) == 0 && s2 == 0xFFFFu) break;
+            if (((s1 ^ s2) & 0x0040u) != 0 && (s2 & 0x0020u))
+            {
+                s1 = slot[0]; s2 = slot[0];
+                if (((s1 ^ s2) & 0x0040u) == 0 && s2 == 0xFFFFu) break;
+                rom[0] = 0x00F0;
+                break;
+            }
         }
         rom[0] = 0x00F0;
-        for (timeout = 16384; timeout != 0; timeout--) __asm__ volatile("nop");
+        for (timeout = 4096; timeout != 0; timeout--) __asm__ volatile("nop");
 
         for (i = 0; i < (len >> 1); i++)
         {
             u16 val = (u16)(sram[i * 2] | ((u16)sram[i * 2 + 1] << 8));
             if (val == 0xFFFFu) continue;
             rom[a1] = d1; rom[a2] = d2; rom[a1] = 0x00A0; slot[i] = val;
-            for (timeout = 256; timeout != 0; timeout--) __asm__ volatile("nop");
+            for (timeout = 8; timeout != 0; timeout--) __asm__ volatile("nop");
             for (timeout = 0x40000; timeout != 0; timeout--)
             {
                 u16 s1 = slot[i], s2 = slot[i];
                 if (((s1 ^ s2) & 0x0040u) == 0 && s2 == val) break;
+                if (((s1 ^ s2) & 0x0040u) != 0 && (s2 & 0x0020u))
+                {
+                    s1 = slot[i]; s2 = slot[i];
+                    if (((s1 ^ s2) & 0x0040u) == 0 && s2 == val) break;
+                    rom[0] = 0x00F0;
+                    break;
+                }
             }
         }
         rom[0] = 0x00F0;
-        for (timeout = 16384; timeout != 0; timeout--) __asm__ volatile("nop");
+        for (timeout = 4096; timeout != 0; timeout--) __asm__ volatile("nop");
     }
     return 0;
 }
@@ -374,6 +388,10 @@ static u32 ringSave_norPingPongCore(NorArgU proto, NorArgU arg)
         u32 a2 = (proto == NOR_PROTO_AMD_STD || proto == NOR_PROTO_AMD_STD_SWAP) ? 0x2AAu : 0x2AAAu;
         u16 d1 = (proto == NOR_PROTO_AMD_STD_SWAP || proto == NOR_PROTO_AMD_EXT_SWAP) ? 0x00A9u : 0x00AAu;
         u16 d2 = (proto == NOR_PROTO_AMD_STD_SWAP || proto == NOR_PROTO_AMD_EXT_SWAP) ? 0x0056u : 0x0055u;
+        u16 dq1Mask = (proto == NOR_PROTO_AMD_STD_SWAP || proto == NOR_PROTO_AMD_EXT_SWAP) ? 0x0001u : 0x0002u;
+        u16 w2bLoad = (proto == NOR_PROTO_AMD_STD_SWAP) ? 0x0026u : 0x0025u;
+        u16 w2bConfirm = (proto == NOR_PROTO_AMD_STD_SWAP) ? 0x002Au : 0x0029u;
+        u8 useW2b = (proto == NOR_PROTO_AMD_STD || proto == NOR_PROTO_AMD_STD_SWAP) ? 1u : 0u;
 
         /* Erase 128KB block at dstSlot (delays verified on real S29GL256/MSP128). */
         rom[0] = 0x00F0;
@@ -384,9 +402,16 @@ static u32 ringSave_norPingPongCore(NorArgU proto, NorArgU arg)
         {
             u16 s1 = dstSlot[0], s2 = dstSlot[0];
             if (((s1 ^ s2) & 0x0040u) == 0 && s2 == 0xFFFFu) break;
+            if (((s1 ^ s2) & 0x0040u) != 0 && (s2 & 0x0020u))
+            {
+                s1 = dstSlot[0]; s2 = dstSlot[0];
+                if (((s1 ^ s2) & 0x0040u) == 0 && s2 == 0xFFFFu) break;
+                rom[0] = 0x00F0;
+                break;
+            }
         }
         rom[0] = 0x00F0;
-        for (timeout = 16384; timeout != 0; timeout--) __asm__ volatile("nop");
+        for (timeout = 4096; timeout != 0; timeout--) __asm__ volatile("nop");
 
         if (!args->eraseOnly)
         {
@@ -394,6 +419,7 @@ static u32 ringSave_norPingPongCore(NorArgU proto, NorArgU arg)
             {
                 int inSec = (args->sectorSrc != 0 && w >= sectorBaseWord && w < sectorBaseWord + 2048u);
                 int allFF = 1;
+                int needSingle = !useW2b;
                 for (i = 0; i < 16; i++)
                 {
                     u16 v;
@@ -409,38 +435,71 @@ static u32 ringSave_norPingPongCore(NorArgU proto, NorArgU arg)
                 }
                 if (allFF) continue;
 
-                if (proto == NOR_PROTO_AMD_STD_SWAP)
+                if (useW2b)
                 {
-                    /* Fast 16-word Write-to-Buffer (verified PASS on S29GL256/MSP128). */
+                    /* Fast 16-word Write-to-Buffer with DQ5/DQ1 abort detection
+                     * and automatic single-word fallback if unsupported/aborted. */
+                    int w2bOk = 0;
                     rom[a1] = d1; rom[a2] = d2;
-                    dstSlot[w] = 0x0026u; /* 0x25 with D0/D1 swapped */
+                    dstSlot[w] = w2bLoad;
                     dstSlot[w] = 0x000Fu; /* count-1 = 15 (invariant) */
                     for (i = 0; i < 16; i++) dstSlot[w + i] = chunk[i];
-                    dstSlot[w] = 0x002Au; /* 0x29 with D0/D1 swapped */
-                    for (timeout = 1024; timeout != 0; timeout--) __asm__ volatile("nop");
+                    dstSlot[w] = w2bConfirm;
+                    for (timeout = 32; timeout != 0; timeout--) __asm__ volatile("nop");
                     for (timeout = 0x40000; timeout != 0; timeout--)
                     {
                         u16 s1 = dstSlot[w + 15], s2 = dstSlot[w + 15];
-                        if (((s1 ^ s2) & 0x0040u) == 0 && s2 == chunk[15]) break;
+                        if (((s1 ^ s2) & 0x0040u) == 0 && s2 == chunk[15])
+                        {
+                            w2bOk = 1;
+                            break;
+                        }
+                        if (((s1 ^ s2) & 0x0040u) != 0 && (s2 & (0x0020u | dq1Mask)))
+                        {
+                            s1 = dstSlot[w + 15]; s2 = dstSlot[w + 15];
+                            if (((s1 ^ s2) & 0x0040u) == 0 && s2 == chunk[15])
+                                w2bOk = 1;
+                            break;
+                        }
+                    }
+                    if (!w2bOk)
+                    {
+                        /* AMD Write-to-Buffer Abort Reset sequence. */
+                        rom[a1] = d1; rom[a2] = d2; rom[a1] = 0x00F0u;
+                    }
+                    rom[0] = 0x00F0;
+                    for (timeout = 16; timeout != 0; timeout--) __asm__ volatile("nop");
+                    if (!w2bOk || dstSlot[w] != chunk[0] || dstSlot[w + 15] != chunk[15])
+                    {
+                        useW2b = 0;
+                        needSingle = 1;
                     }
                 }
-                else
+
+                if (needSingle)
                 {
                     for (i = 0; i < 16; i++)
                     {
                         u16 v = chunk[i];
-                        if (v == 0xFFFFu) continue;
+                        if (v == 0xFFFFu || dstSlot[w + i] == v) continue;
                         rom[a1] = d1; rom[a2] = d2; rom[a1] = 0x00A0; dstSlot[w + i] = v;
-                        for (timeout = 256; timeout != 0; timeout--) __asm__ volatile("nop");
+                        for (timeout = 8; timeout != 0; timeout--) __asm__ volatile("nop");
                         for (timeout = 0x40000; timeout != 0; timeout--)
                         {
                             u16 s1 = dstSlot[w + i], s2 = dstSlot[w + i];
                             if (((s1 ^ s2) & 0x0040u) == 0 && s2 == v) break;
+                            if (((s1 ^ s2) & 0x0040u) != 0 && (s2 & 0x0020u))
+                            {
+                                s1 = dstSlot[w + i]; s2 = dstSlot[w + i];
+                                if (((s1 ^ s2) & 0x0040u) == 0 && s2 == v) break;
+                                rom[0] = 0x00F0;
+                                break;
+                            }
                         }
                     }
+                    rom[0] = 0x00F0;
+                    for (timeout = 16; timeout != 0; timeout--) __asm__ volatile("nop");
                 }
-                rom[0] = 0x00F0;
-                for (timeout = 64; timeout != 0; timeout--) __asm__ volatile("nop");
             }
         }
 
@@ -453,15 +512,22 @@ static u32 ringSave_norPingPongCore(NorArgU proto, NorArgU arg)
         {
             u16 v = chunk[i];
             rom[a1] = d1; rom[a2] = d2; rom[a1] = 0x00A0; dstSlot[0x8000u + i] = v;
-            for (timeout = 256; timeout != 0; timeout--) __asm__ volatile("nop");
+            for (timeout = 8; timeout != 0; timeout--) __asm__ volatile("nop");
             for (timeout = 0x40000; timeout != 0; timeout--)
             {
                 u16 s1 = dstSlot[0x8000u + i], s2 = dstSlot[0x8000u + i];
                 if (((s1 ^ s2) & 0x0040u) == 0 && s2 == v) break;
+                if (((s1 ^ s2) & 0x0040u) != 0 && (s2 & 0x0020u))
+                {
+                    s1 = dstSlot[0x8000u + i]; s2 = dstSlot[0x8000u + i];
+                    if (((s1 ^ s2) & 0x0040u) == 0 && s2 == v) break;
+                    rom[0] = 0x00F0;
+                    break;
+                }
             }
         }
         rom[0] = 0x00F0;
-        for (timeout = 16384; timeout != 0; timeout--) __asm__ volatile("nop");
+        for (timeout = 4096; timeout != 0; timeout--) __asm__ volatile("nop");
     }
 
     return 0;

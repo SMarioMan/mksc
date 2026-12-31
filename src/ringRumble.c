@@ -14,7 +14,8 @@ void main_dummyIrqHandler(void);
 
 /* Authentic Mario Kart: Double Dash!! (sys_main.dol Motor.cpp) 60 Hz PWM waveforms:
  * '*' = motor ON (1 frame), '-' = motor OFF (coast), '/' = motor HARD BRAKE. */
-static const char sWaveBumpLight[]   = "****--**";
+static const char sWaveLanding[]     = "**/-";
+static const char sWaveBumpLight[]   = "***--*";
 static const char sWaveWallBump[]    = "*****---**--*";
 static const char sWaveBoostPad[]    = "*********/--**";
 static const char sWaveMushroom[]    = "*****-*--*---*----*-----*";
@@ -62,11 +63,13 @@ typedef struct
     u8 prevInRace;
     u8 prevWallHit;
     u8 prevDriverState;
+    u8 prevActiveState;
     u8 prevRotState;
     u8 prevAirborne;
+    u8 airFrames;
     u8 prevCollision;
     s16 prevBoost;
-    s16 prevHitTimer;
+    s16 prevStarTimer;
     s16 prevShrink;
     u16 texturePhase;
     u8 gbpMotor;
@@ -247,8 +250,8 @@ static void pollRaceEvents(void)
 {
     RaceState* state = &gSceneState.raceState;
     Driver* d = state->playerDriver;
-    u8 wallHit, dState, rotState, airborne, collision;
-    s16 boost, hitTimer, shrink;
+    u8 wallHit, dState, aState, rotState, airborne, collision;
+    s16 boost, starTimer, shrink;
 
     if (!d || ring_isMapDisplay())
     {
@@ -256,13 +259,14 @@ static void pollRaceEvents(void)
         return;
     }
 
-    wallHit = (d->wallHitTimer > 0) ? 1 : 0;
+    wallHit = (d->wallHitTimer > 0 || (d->statusFlag & DRIVER_STATUS_WALLHIT)) ? 1 : 0;
     dState = d->driverState;
+    aState = d->activeState;
     rotState = d->rotationState;
     airborne = (d->kartFlags & KART_FLAG_AIRBORNE) ? 1 : 0;
     collision = (d->statusFlag & DRIVER_STATUS_COLLISION) ? 1 : 0;
     boost = d->boostTimer;
-    hitTimer = d->driverHitTimer;
+    starTimer = d->field24_0x6a;
     shrink = d->field23_0x68;
 
     if (!sRumble.prevInRace)
@@ -270,40 +274,61 @@ static void pollRaceEvents(void)
         sRumble.prevInRace = 1;
         sRumble.prevWallHit = wallHit;
         sRumble.prevDriverState = dState;
+        sRumble.prevActiveState = aState;
         sRumble.prevRotState = rotState;
         sRumble.prevAirborne = airborne;
+        sRumble.airFrames = 0;
         sRumble.prevCollision = collision;
         sRumble.prevBoost = boost;
-        sRumble.prevHitTimer = hitTimer;
+        sRumble.prevStarTimer = starTimer;
         sRumble.prevShrink = shrink;
         return;
     }
 
+    if (airborne)
+    {
+        if (sRumble.airFrames < 255)
+            sRumble.airFrames++;
+    }
+
     if (shrink > sRumble.prevShrink && shrink > 10)
         playWave(sWaveLightning, RUMBLE_PRI_LIGHTNING);
-    else if ((dState == DRIVER_STATE_FALLOFF || dState == DRIVER_STATE_DROWNING) &&
-             dState != sRumble.prevDriverState)
+    else if (((dState == DRIVER_STATE_FALLOFF || dState == DRIVER_STATE_DROWNING) &&
+              dState != sRumble.prevDriverState) ||
+             ((aState == DRIVER_STATE_FALLOFF || aState == DRIVER_STATE_DROWNING) &&
+              aState != sRumble.prevActiveState) ||
+             (rotState == 13 && rotState != sRumble.prevRotState))
         playWave(sWaveHeavyCrash, RUMBLE_PRI_CRASH);
-    else if (((rotState == ROT_STATE_SPINOUT_R || rotState == ROT_STATE_SPINOUT_L) &&
-              rotState != sRumble.prevRotState) ||
-             (hitTimer > sRumble.prevHitTimer && hitTimer > 8))
+    else if (((rotState >= 5 && rotState <= 8) || rotState == 12) &&
+             rotState != sRumble.prevRotState)
         playWave(sWaveSpinout, RUMBLE_PRI_SPINOUT);
     else if (boost > sRumble.prevBoost && boost > 8)
         playWave(sWaveMushroom, RUMBLE_PRI_BOOST);
-    else if (dState == DRIVER_STATE_MINITURBO && sRumble.prevDriverState != DRIVER_STATE_MINITURBO)
+    else if ((starTimer > sRumble.prevStarTimer && starTimer > 10) ||
+             (aState == DRIVER_STATE_MINITURBO && sRumble.prevActiveState != DRIVER_STATE_MINITURBO) ||
+             (aState == DRIVER_STATE_BOOST && sRumble.prevActiveState != DRIVER_STATE_BOOST))
         playWave(sWaveBoostPad, RUMBLE_PRI_BOOST);
-    else if (wallHit && !sRumble.prevWallHit)
+    else if ((wallHit && !sRumble.prevWallHit) ||
+             (aState == DRIVER_STATE_WALL_BOUNCE && sRumble.prevActiveState != DRIVER_STATE_WALL_BOUNCE) ||
+             (collision && !sRumble.prevCollision && starTimer > 0))
         playWave(sWaveWallBump, RUMBLE_PRI_WALL);
-    else if ((collision && !sRumble.prevCollision) || (!airborne && sRumble.prevAirborne))
+    else if ((collision && !sRumble.prevCollision) ||
+             (aState == DRIVER_STATE_BOUNCE && sRumble.prevActiveState != DRIVER_STATE_BOUNCE))
         playWave(sWaveBumpLight, RUMBLE_PRI_LIGHT);
+    else if (!airborne && sRumble.prevAirborne && sRumble.airFrames >= 18)
+        playWave(sWaveLanding, RUMBLE_PRI_LIGHT);
+
+    if (!airborne)
+        sRumble.airFrames = 0;
 
     sRumble.prevWallHit = wallHit;
     sRumble.prevDriverState = dState;
+    sRumble.prevActiveState = aState;
     sRumble.prevRotState = rotState;
     sRumble.prevAirborne = airborne;
     sRumble.prevCollision = collision;
     sRumble.prevBoost = boost;
-    sRumble.prevHitTimer = hitTimer;
+    sRumble.prevStarTimer = starTimer;
     sRumble.prevShrink = shrink;
 }
 
@@ -361,19 +386,15 @@ void ringRumble_tickFrame(void)
         {
             s32 spd = d->velocity < 0 ? -d->velocity : d->velocity;
             sRumble.texturePhase++;
-            if (d->field24_0x6a > 0)
+            if (spd > 0x00100000)
             {
-                /* Star power rhythmic rumble. */
-                if ((sRumble.texturePhase & 3u) == 0)
+                /* Authentic MKDD/MKWii surface texture: gentle off-road rumble
+                 * and subtle drift skid; Star Power uses activation/ram pulses. */
+                if (d->currentTileBehavior >= 0x10 && d->currentTileBehavior < 0x40 &&
+                    (sRumble.texturePhase & 3u) == 0)
                     motor = 1;
-            }
-            else if (spd > 0x00100000)
-            {
-                /* Subtle continuous texture for skidding or off-road surfaces. */
-                if ((d->kartFlags & KART_FLAG_SKIDDING) && (sRumble.texturePhase % 5u) == 0)
-                    motor = 1;
-                else if (d->currentTileBehavior >= 0x10 && d->currentTileBehavior < 0x20 &&
-                         (sRumble.texturePhase & 3u) == 0)
+                else if ((d->kartFlags & KART_FLAG_SKIDDING) && spd > 0x00180000 &&
+                         (sRumble.texturePhase & 7u) == 0)
                     motor = 1;
             }
         }

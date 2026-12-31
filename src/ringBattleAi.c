@@ -367,8 +367,14 @@ static void computeBattleAction(const RaceState* state, const BattleArenaMap* ma
     }
     if (sStuckTimer[slot] > 0)
     {
+        u16 turn = ((slot ^ (step >> 7)) & 1) ? DPAD_LEFT : DPAD_RIGHT;
         sStuckTimer[slot]--;
-        *heldOut = B_BUTTON | (((slot ^ (step >> 6)) & 1) ? DPAD_LEFT : DPAD_RIGHT);
+        /* MKSC has no reverse gear: A+B+turn performs an in-place AB-spin,
+         * then release B to accelerate out of the corner. */
+        if (sStuckTimer[slot] > 10)
+            *heldOut = A_BUTTON | B_BUTTON | turn;
+        else
+            *heldOut = A_BUTTON | turn;
         *trigOut = 0;
         return;
     }
@@ -519,8 +525,8 @@ static void computeBattleAction(const RaceState* state, const BattleArenaMap* ma
         }
         else
         {
-            /* Boxed into a corner: brake/reverse and spin out. */
-            *heldOut = B_BUTTON | ((i & 1) ? DPAD_LEFT : DPAD_RIGHT);
+            /* Boxed into a corner: AB-spin (A+B+turn) to pivot in place. */
+            *heldOut = A_BUTTON | B_BUTTON | (((slot ^ (step >> 7)) & 1) ? DPAD_LEFT : DPAD_RIGHT);
             *trigOut = 0;
             return;
         }
@@ -531,11 +537,11 @@ static void computeBattleAction(const RaceState* state, const BattleArenaMap* ma
     else if (dYaw < -0x0500)
         held |= DPAD_LEFT;
 
-    /* Brake + hop on very sharp turns so the AI pivots crisply instead of wide arcs. */
+    /* AB-spin or hop on very sharp turns so the AI pivots crisply instead of wide arcs. */
     if (dYaw > 0x2400 || dYaw < -0x2400)
     {
         if (closeBlocked)
-            held = (held & ~A_BUTTON) | B_BUTTON;
+            held |= B_BUTTON;
         else if (((step + i * 5) & 7) == 0)
         {
             held |= R_BUTTON;

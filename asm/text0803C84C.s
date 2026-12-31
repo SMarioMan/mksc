@@ -28226,6 +28226,17 @@ _08049F0A:
 	beq _08049F20
 	b _0804A0B4
 _08049F20:
+	.ifdef MKSC_RING
+	bl ring_gpMarkerMode
+	cmp r0, #1
+	bne 1f
+	b _0804A0C6
+1:
+	cmp r0, #0
+	bne 2f
+	b _0804A21C
+2:
+	.endif
 	ldr r0, _08049FC8 @ =0x00000814
 	add r0, r8
 	ldr r2, [r0]

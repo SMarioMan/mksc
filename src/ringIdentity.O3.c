@@ -485,6 +485,7 @@ void ring_publishIdentityPalette(void)
             void* target = (void*)(OBJ_VRAM0 + ring_identityTiles[index] * 32);
             DmaCopy32(3, target, identityBackupPtr(index), bytes);
             DmaCopy32(3, sIdentityArt[index], target, bytes);
+            ring_pollUartInVblank();
         }
     ring_identityPendingUpload = 0;
     palette = (vu16*)OBJ_PLTT;
