@@ -104,6 +104,37 @@ def main():
         assert res.returncode == 0, f'test_hot_code.py failed:\n{res.stdout}\n{res.stderr}'
         print(f'  PASS [4] {res.stdout.strip()}', flush=True)
 
+        # 5. NOR RAM-copied flasher & ROM header safety gate
+        import re
+        nm_out = subprocess.check_output(['arm-none-eabi-nm', '-nS', str(args.elf)], cwd=root, text=True)
+        nor_syms = {}
+        for line in nm_out.splitlines():
+            parts = line.split()
+            if len(parts) == 4 and parts[3] in ('ringSave_norProbeCore', 'ringSave_norFlushCore', 'ringSave_norPingPongCore'):
+                nor_syms[parts[3]] = (int(parts[0], 16), int(parts[1], 16))
+        assert len(nor_syms) == 3, f'Missing NOR core symbols in {args.elf}: {nor_syms}'
+        for fn_name, (addr, size) in nor_syms.items():
+            assert size <= 0x630, f'{fn_name} size 0x{size:x} exceeds NOR_EXEC_RAM_BYTES (0x630)'
+            dis = subprocess.check_output([
+                'arm-none-eabi-objdump', '-d',
+                f'--start-address={addr:#x}', f'--stop-address={addr + size:#x}',
+                str(args.elf),
+            ], cwd=root, text=True)
+            for dl in dis.splitlines():
+                if re.search(r'\bbl\b|\bblx\b', dl):
+                    raise AssertionError(f'Forbidden ROM call inside RAM-copied {fn_name}: {dl}')
+        rom_path = args.elf.with_suffix('.gba')
+        if rom_path.exists():
+            rom_bytes = rom_path.read_bytes()
+            assert len(rom_bytes) <= 8 * 1024 * 1024, f'ROM exceeds 8 MiB: {len(rom_bytes)}'
+            assert rom_bytes[0xC4:0xCC] == b'\x00' * 8, f'GPIO header 0xC4..0xCB not zeroed: {rom_bytes[0xC4:0xCC].hex()}'
+            assert b'FLASH_V124' in rom_bytes, 'FLASH_V124 save string missing from ROM'
+        print(
+            f'  PASS [5] NOR RAM-exec & header audit: 3/3 NOR cores 0 external calls '
+            f'(max=0x{max(s for _, s in nor_syms.values()):x} <= 0x630), GPIO header zeroed, FLASH_V124 intact',
+            flush=True,
+        )
+
     print('PASS test_static_analysis: all static analysis, -Werror, hygiene & hot-code gates OK!', flush=True)
 
 

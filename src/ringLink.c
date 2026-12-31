@@ -1395,7 +1395,10 @@ void ring_stop(void)
 void ring_initCode(void)
 {
     extern u32 __ring_irq_start[], __ring_irq_end[], __ring_irq_load[];
+    u16 ime = REG_IME;
+    REG_IME = 0;
     CpuCopy32(__ring_irq_load, __ring_irq_start, (u8*)__ring_irq_end - (u8*)__ring_irq_start);
+    REG_IME = ime;
 }
 
 static void start(bool32 owner)

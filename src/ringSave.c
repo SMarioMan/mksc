@@ -564,6 +564,13 @@ static u32 ringSave_runFromStack(const void* startFn, const void* endFn, NorArgU
 
     savedIme = REG_IME;
     REG_IME = 0;
+    /* Stop all 4 DMA channels (especially HBlank DMA0 and Direct Sound DMA1/2)
+     * so no bus transfer can touch ring_pcmBufferLeft or ROM during NOR CFI mode. */
+    REG_DMA0CNT_H = 0;
+    REG_DMA1CNT_H = 0;
+    REG_DMA2CNT_H = 0;
+    REG_DMA3CNT_H = 0;
+    __asm__ volatile("nop; nop; nop; nop");
     savedTm0 = REG_TM0CNT_H;
     savedTm1 = REG_TM1CNT_H;
     REG_TM0CNT_H = (u16)(savedTm0 & ~TIMER_ENABLE);

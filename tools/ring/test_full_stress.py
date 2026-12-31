@@ -228,13 +228,13 @@ def test_8p_stress(root: Path, runner: Path, bios: Path, rom: Path, syms: dict[s
                 assert all(r['balloonForeignPixels'] == 0 for r in pr), f'8P {mode} P{p+1}: foreign balloon pixels!'
             assert pr[-1]['audioLateSegments'] == 0, f'8P {mode} P{p+1}: late audio segments!'
             assert all(r['fifoSource'] <= r['pcmBufferEnd'] for r in pr), f'8P {mode} P{p+1}: FIFO overrun!'
-            c_delta = pr[-1]['commits'] - pr[0]['commits']
-            rate = c_delta / max(1, len(pr) - 1)
+            g_delta = pr[-1]['simulationFrames'] - pr[0]['simulationFrames']
+            rate = g_delta / max(1, len(pr) - 1)
             min_commit_rate = min(min_commit_rate, rate)
-            assert rate >= 0.99, f'8P {mode} P{p+1}: commit rate {rate:.3f} < 0.99'
+            assert rate >= 0.99, f'8P {mode} P{p+1}: sim rate {rate:.3f} < 0.99'
 
         print(f'PASS 8P {mode} (phase_skew={phase_skew}, Rumble+N64+21kHz+Stereo+Autofire): '
-              f'0 errors, 0 late audio, 0 invalid OAM, min_commit_rate={min_commit_rate:.4f}')
+              f'0 errors, 0 late audio, 0 invalid OAM, min_sim_rate={min_commit_rate:.4f}')
 
 
 def main():

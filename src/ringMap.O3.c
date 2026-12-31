@@ -19,6 +19,7 @@ static bool32 sMapCaptureFailed;
 static u16 sMapCoursePalette[16] ALIGNED(4);
 static u16 sMapDotTiles[8][16] ALIGNED(4);
 static bool32 sMapDotsBuilt;
+static bool32 sMapVramLoaded;
 
 /* 9th-console 3D Broadcast / Director Mode state (100% local to Console 9+;
  * never mutates lockstep RaceState beyond the render-only camera swap). */
@@ -94,6 +95,7 @@ void ring_resetMapGraphics(void)
     sSavedSkyTiles = 0;
     sSavedSkyMap = 0;
     sSkyBackedUp = FALSE;
+    sMapVramLoaded = FALSE;
     sDirectorSwapped = 0;
     sDirectorAutoTimer = 0;
     sDirectorPrevKeys = 0;
@@ -109,20 +111,33 @@ bool32 ringDirector_is3D(void)
 
 static void restore3dDisplay(void)
 {
+    extern void ring_pollUartInVblank(void);
+    u32 i;
     REG_IME = 0;
     REG_IF = IRQ_MASK_VCOUNT;
+    sMapVramLoaded = FALSE;
     if (sSkyBackedUp)
     {
         if (sSavedSkyTiles)
-            DmaCopy32(3, sSavedSkyTiles, (void*)0x06004000, 65 * 64);
+        {
+            for (i = 0; i < 65 * 64; i += 256)
+            {
+                u32 chunk = (65 * 64 - i) < 256 ? (65 * 64 - i) : 256;
+                DmaCopy32(3, (const u8*)sSavedSkyTiles + i, (void*)(0x06004000 + i), chunk);
+                ring_pollUartInVblank();
+            }
+        }
         if (sSavedSkyMap)
+        {
             DmaCopy32(3, sSavedSkyMap, (void*)0x0600B000, 256);
+            ring_pollUartInVblank();
+        }
     }
     vcount_reset();
     vcount_register(0x48, vcount_804AF74);
-    irq_updateMask(IRQ_UPDATE_MODE_OR, IRQ_MASK_VCOUNT);
     if (sSaved3dVBlank)
         scene_setVBlankFunc(sSaved3dVBlank);
+    irq_updateMask(IRQ_UPDATE_MODE_OR, IRQ_MASK_VCOUNT);
     REG_IME = 1;
 }
 
@@ -373,36 +388,45 @@ static void mapDisplayVblank(void)
     REG_BLDCNT = 0;
     REG_WININ = REG_WINOUT = 0x3F3F;
     REG_DISPCNT = 0x1441;
-    for (i = 0; i < 65 * 64; i += 512)
+    if (!sMapVramLoaded)
     {
-        u32 chunk = (65 * 64 - i) < 512 ? (65 * 64 - i) : 512;
-        DmaCopy32(3, (const u8*)sMapCourseTiles + i, (void*)(0x06004000 + i), chunk);
+        extern void ring_pollUartInVblank(void);
+        for (i = 0; i < 65 * 64; i += 256)
+        {
+            u32 chunk = (65 * 64 - i) < 256 ? (65 * 64 - i) : 256;
+            DmaCopy32(3, (const u8*)sMapCourseTiles + i, (void*)(0x06004000 + i), chunk);
+            ring_pollUartInVblank();
+        }
+        /* Native result rows reuse this palette as well as the overview tiles. */
+        DmaCopy16(3, sMapCoursePalette, (void*)0x05000160, sizeof(sMapCoursePalette));
+        /* VRAM byte writes duplicate onto both lanes, so construct paired
+         * affine map entries and write halfwords. Tile 64 is transparent. */
+        for (i = 0; i < 256; i += 2)
+        {
+            u32 row = i / 16, column = i & 15;
+            u32 tile = row < 8 && column < 8 ? row * 8 + column : 64;
+            u32 next = row < 8 && column + 1 < 8 ? row * 8 + column + 1 : 64;
+            *(vu16*)(map + i) = tile | (next << 8);
+        }
+        ring_pollUartInVblank();
+        *(vu16*)PLTT = 0;
+        /* Upload clean 8x8 colored player dots (pre-built outside VBlank IRQ). */
+        DmaCopy32(3, sMapDotTiles, (void*)(OBJ_VRAM0 + 0x7C00), sizeof(sMapDotTiles));
+        ring_pollUartInVblank();
+        sMapVramLoaded = TRUE;
     }
-    /* Native result rows reuse this palette as well as the overview tiles. */
-    DmaCopy16(3, sMapCoursePalette, (void*)0x05000160, sizeof(sMapCoursePalette));
-    /* VRAM byte writes duplicate onto both lanes, so construct paired
-     * affine map entries and write halfwords. Tile 64 is transparent. */
-    for (i = 0; i < 256; i += 2)
-    {
-        u32 row = i / 16, column = i & 15;
-        u32 tile = row < 8 && column < 8 ? row * 8 + column : 64;
-        u32 next = row < 8 && column + 1 < 8 ? row * 8 + column + 1 : 64;
-        *(vu16*)(map + i) = tile | (next << 8);
-    }
-    *(vu16*)PLTT = 0;
-    /* Upload clean 8x8 colored player dots (no number labels). */
-    buildMapDotTiles();
-    DmaCopy32(3, sMapDotTiles, (void*)(OBJ_VRAM0 + 0x7C00), sizeof(sMapDotTiles));
 }
 
 bool32 ring_prepareMapGraphics(void)
 {
+    extern void ring_pollUartInVblank(void);
     RaceState* state = &gSceneState.raceState;
     u16* palette = pltt_getBuffer(1);
     u32 i, minimapShift;
     if (!state->trackData || !state->driverCount) return TRUE;
     if (sMapCaptureFailed) return FALSE;
     if (!sMapCourseTiles) return TRUE;
+    buildMapDotTiles();
     if (gSceneState.vBlankFunc && gSceneState.vBlankFunc != mapDisplayVblank)
         sSaved3dVBlank = gSceneState.vBlankFunc;
     if (!sSkyBackedUp)
@@ -410,9 +434,19 @@ bool32 ring_prepareMapGraphics(void)
         sSavedSkyTiles = frmheap_calloc(&state->frameHeap, 65, 64);
         sSavedSkyMap = frmheap_calloc(&state->frameHeap, 1, 256);
         if (sSavedSkyTiles)
-            DmaCopy32(3, (const void*)0x06004000, sSavedSkyTiles, 65 * 64);
+        {
+            for (i = 0; i < 65 * 64; i += 256)
+            {
+                u32 chunk = (65 * 64 - i) < 256 ? (65 * 64 - i) : 256;
+                DmaCopy32(3, (const u8*)0x06004000 + i, (u8*)sSavedSkyTiles + i, chunk);
+                ring_pollUartInVblank();
+            }
+        }
         if (sSavedSkyMap)
+        {
             DmaCopy32(3, (const void*)0x0600B000, sSavedSkyMap, 256);
+            ring_pollUartInVblank();
+        }
         sSkyBackedUp = TRUE;
     }
     /* Retire the perspective callback before resetting its list. Merely
