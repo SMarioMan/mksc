@@ -168,8 +168,23 @@ static void ringSave_initNorSlot(void)
     }
 }
 
-/* Position-independent NOR probe (copied to 4-byte-aligned IWRAM stack). */
-__attribute__((noinline, aligned(4), optimize("Os")))
+#ifdef RING_SAVE_HOST_SIM
+#define NOR_CORE_SEC(name)
+#define NOR_PROBE_END    ((const void*)0)
+#define NOR_FLUSH_END    ((const void*)0)
+#define NOR_PINGPONG_END ((const void*)0)
+#else
+#define NOR_CORE_SEC(name) __attribute__((section(".text." name)))
+extern const u8 __ringSave_norProbe_end[];
+extern const u8 __ringSave_norFlush_end[];
+extern const u8 __ringSave_norPingPong_end[];
+#define NOR_PROBE_END    ((const void*)__ringSave_norProbe_end)
+#define NOR_FLUSH_END    ((const void*)__ringSave_norFlush_end)
+#define NOR_PINGPONG_END ((const void*)__ringSave_norPingPong_end)
+#endif
+
+/* Position-independent NOR probe (copied to 4-byte-aligned RAM). */
+__attribute__((noinline, aligned(4), optimize("Os"))) NOR_CORE_SEC("nor_probe")
 static u32 ringSave_norProbeCore(NorArgU unused0, NorArgU unused1)
 {
     BUS_PTR16 rom = BUS_CAST16(0x08000000u);
@@ -217,10 +232,9 @@ static u32 ringSave_norProbeCore(NorArgU unused0, NorArgU unused1)
 
     return NOR_PROTO_NONE;
 }
-__attribute__((noinline)) static void ringSave_norProbeCoreEnd(void) {}
 
-/* Position-independent SRAM -> NOR Slot B flush (copied to 4-byte-aligned IWRAM stack). */
-__attribute__((noinline, aligned(4), optimize("Os")))
+/* Position-independent SRAM -> NOR Slot B flush (copied to 4-byte-aligned RAM). */
+__attribute__((noinline, aligned(4), optimize("Os"))) NOR_CORE_SEC("nor_flush")
 static u32 ringSave_norFlushCore(NorArgU proto, NorArgU len)
 {
     BUS_PTR16 rom = BUS_CAST16(0x08000000u);
@@ -288,10 +302,9 @@ static u32 ringSave_norFlushCore(NorArgU proto, NorArgU len)
     }
     return 0;
 }
-__attribute__((noinline)) static void ringSave_norFlushCoreEnd(void) {}
 
-/* Position-independent direct-NOR dual-slot ping-pong (copied to 4-byte-aligned IWRAM stack). */
-__attribute__((noinline, aligned(4), optimize("Os")))
+/* Position-independent direct-NOR dual-slot ping-pong (copied to 4-byte-aligned RAM). */
+__attribute__((noinline, aligned(4), optimize("Os"))) NOR_CORE_SEC("nor_pingpong")
 static u32 ringSave_norPingPongCore(NorArgU proto, NorArgU arg)
 {
     BUS_PTR16 rom = BUS_CAST16(0x08000000u);
@@ -453,7 +466,6 @@ static u32 ringSave_norPingPongCore(NorArgU proto, NorArgU arg)
 
     return 0;
 }
-__attribute__((noinline)) static void ringSave_norPingPongCoreEnd(void) {}
 
 /*
  * Run position-independent NOR helpers from EWRAM ring_pcmBufferLeft
@@ -546,7 +558,7 @@ u16 ringSave_detectFallback(void)
     {
         /* No SRAM chip (e.g. MSP128 / S29GL256 bootleg cart): probe NOR flash directly. */
         if (ringSave_norHas16MbSpace())
-            gRingSaveNorProto = (u8)ringSave_runFromStack((const void*)ringSave_norProbeCore, (const void*)ringSave_norProbeCoreEnd, 0, 0);
+            gRingSaveNorProto = (u8)ringSave_runFromStack((const void*)ringSave_norProbeCore, NOR_PROBE_END, 0, 0);
         else
             gRingSaveNorProto = NOR_PROTO_NONE;
         if (gRingSaveNorProto != NOR_PROTO_NONE)
@@ -585,7 +597,7 @@ u16 ringSave_detectFallback(void)
 
     /* Probe cart ROM chip for writable NOR flash (batteryless bootleg cart with SRAM). */
     if (ringSave_norHas16MbSpace())
-        gRingSaveNorProto = (u8)ringSave_runFromStack((const void*)ringSave_norProbeCore, (const void*)ringSave_norProbeCoreEnd, 0, 0);
+        gRingSaveNorProto = (u8)ringSave_runFromStack((const void*)ringSave_norProbeCore, NOR_PROBE_END, 0, 0);
     else
         gRingSaveNorProto = NOR_PROTO_NONE;
     if (gRingSaveNorProto != NOR_PROTO_NONE)
@@ -676,7 +688,7 @@ u16 ringSave_programSector(u16 sectorNum, u8* src)
         args.sectorNum = (u16)(sectorNum & 0xFu);
         args.eraseOnly = 0;
 
-        ringSave_runFromStack((const void*)ringSave_norPingPongCore, (const void*)ringSave_norPingPongCoreEnd, gRingSaveNorProto, (NorArgU)&args);
+        ringSave_runFromStack((const void*)ringSave_norPingPongCore, NOR_PINGPONG_END, gRingSaveNorProto, (NorArgU)&args);
         sNorSlot = nextSlot;
         sNorGen = nextGen;
         return 0;
@@ -694,7 +706,7 @@ u16 ringSave_programSector(u16 sectorNum, u8* src)
             sram[(base + i) & mask] = src[i];
 
         if (gRingSaveBackend == RING_SAVE_BATTERYLESS && gRingSaveNorProto != NOR_PROTO_NONE)
-            ringSave_runFromStack((const void*)ringSave_norFlushCore, (const void*)ringSave_norFlushCoreEnd, gRingSaveNorProto, size);
+            ringSave_runFromStack((const void*)ringSave_norFlushCore, NOR_FLUSH_END, gRingSaveNorProto, size);
     }
 
     return 0;
@@ -734,7 +746,7 @@ u16 ringSave_eraseChip(void)
         args.sectorNum = 0;
         args.eraseOnly = 1;
 
-        ringSave_runFromStack((const void*)ringSave_norPingPongCore, (const void*)ringSave_norPingPongCoreEnd, gRingSaveNorProto, (NorArgU)&args);
+        ringSave_runFromStack((const void*)ringSave_norPingPongCore, NOR_PINGPONG_END, gRingSaveNorProto, (NorArgU)&args);
         sNorSlot = nextSlot;
         sNorGen = nextGen;
         return 0;
@@ -750,7 +762,7 @@ u16 ringSave_eraseChip(void)
             sram[i] = 0xFFu;
 
         if (gRingSaveBackend == RING_SAVE_BATTERYLESS && gRingSaveNorProto != NOR_PROTO_NONE)
-            ringSave_runFromStack((const void*)ringSave_norFlushCore, (const void*)ringSave_norFlushCoreEnd, gRingSaveNorProto, size);
+            ringSave_runFromStack((const void*)ringSave_norFlushCore, NOR_FLUSH_END, gRingSaveNorProto, size);
     }
 
     return 0;

@@ -36,9 +36,9 @@ NOR_EXEC_RAM_BYTES = 0x630
 SETTINGS_ADDR = 0x02032B80 + 0x8D0
 
 CORES = [
-    ('ringSave_norProbeCore', 'ringSave_norProbeCoreEnd'),
-    ('ringSave_norFlushCore', 'ringSave_norFlushCoreEnd'),
-    ('ringSave_norPingPongCore', 'ringSave_norPingPongCoreEnd'),
+    ('ringSave_norProbeCore', '__ringSave_norProbe_end'),
+    ('ringSave_norFlushCore', '__ringSave_norFlush_end'),
+    ('ringSave_norPingPongCore', '__ringSave_norPingPong_end'),
 ]
 
 
