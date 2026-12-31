@@ -279,7 +279,7 @@ static void ring_updateSharedMusic(void)
     extern u16 ring_raceEffectMusic(const RaceState*);
     bool32 isBattle = sRing.enabled ? sBattle : ((state->curRaceStateUnknown & 0x800) != 0);
     bool32 isGp = sRing.enabled ? (sGame == GP_MODE) : ((state->curRaceStateUnknown & 0x100) != 0);
-    u32 i, fast = 0, music, effect, finished = 0, alive = 0;
+    u32 i, fast = 0, music, effect, finished = 0, humanFinished = 0, alive = 0, aliveHumans = 0;
     if (ring_sharedMusicMuted())
     {
         if (!(gMPlayTable[0].info->status & MUSICPLAYER_STATUS_PAUSE))
@@ -303,11 +303,27 @@ static void ring_updateSharedMusic(void)
     {
         Driver* driver = state->drivers[i];
         if (driver->statusFlag & 8) fast = 1;
-        if (driver->field79_0xc6 >= ((u16)((isGp ? (state->field7E6 >> 8) : 0x83) << 8))) finished++;
-        if (driver->field106_0x17d) alive++;
+        if (driver->field79_0xc6 >= ((u16)((isGp ? (state->field7E6 >> 8) : 0x83) << 8)))
+        {
+            finished++;
+            if (i < state->humanCount) humanFinished++;
+        }
+        if (driver->field106_0x17d)
+        {
+            alive++;
+            if (i < state->humanCount) aliveHumans++;
+        }
     }
     /* Preserve the common result jingle during native end-of-race cleanup. */
-    if ((!isBattle && finished >= state->driverCount - 1) || (isBattle && alive <= 1)) return;
+    if (isBattle)
+    {
+        if (alive <= 1u || (state->driverCount > state->humanCount && aliveHumans == 0u)) return;
+    }
+    else if (state->driverCount > state->humanCount)
+    {
+        if (humanFinished >= state->humanCount || finished >= state->driverCount - 1u) return;
+    }
+    else if (finished >= state->driverCount - 1u) return;
     fast = isBattle ? 0 : fast || sSharedFinalLap;
     music = isBattle ? 18 : track_getRaceMusic(state);
     /* Native timers belong to every racer, including CPUs. Star takes
@@ -3681,14 +3697,55 @@ cancelled:
 }
 /* Run after native physics and ranking, before the stock ranking menu can
  * create its four-player rows. Elimination ties use software ID order. */
+static void ring_finalizeBattlePlaces(const RaceState* state, u32 count)
+{
+    u32 i, rank;
+    u8 used[8];
+    if (count > 8u) count = 8u;
+    for (i = 0; i < 8u; i++) { sPlaces[i] = 0xFF; used[i] = 0; }
+    /* 1. Place all eliminated drivers at their recorded elimination rank. */
+    for (i = 0; i < count; i++)
+    {
+        if (sBattlePlaces[i] < count && sPlaces[sBattlePlaces[i]] == 0xFF)
+        {
+            sPlaces[sBattlePlaces[i]] = (u8)i;
+            used[i] = 1;
+        }
+    }
+    /* 2. Rank surviving drivers (single winner, or 2+ surviving CPUs when all
+     *    humans were eliminated) descending by remaining balloon count. */
+    for (rank = 0; rank < count; rank++)
+    {
+        u32 best = 0xFF, bestBalloons = 0;
+        if (sPlaces[rank] != 0xFF) continue;
+        for (i = 0; i < count; i++)
+        {
+            u32 b;
+            if (used[i]) continue;
+            b = state->drivers[i]->field106_0x17d;
+            if (best == 0xFF || b > bestBalloons)
+            {
+                best = i;
+                bestBalloons = b;
+            }
+        }
+        if (best != 0xFF)
+        {
+            sPlaces[rank] = (u8)best;
+            used[best] = 1;
+        }
+    }
+}
+
 bool32 ring_checkRoundEnd(void)
 {
     extern bool32 ringMirror_isDefinitiveMultiPak(void);
     RaceState* state = &gSceneState.raceState;
-    u32 i, finished = 0, alive = 0;
+    u32 i, finished = 0, humanFinished = 0, alive = 0, aliveHumans = 0;
     bool32 mpDef;
     bool32 isBattle;
     bool32 isGp;
+    bool32 roundOver;
     if (ringTimeTrial_tick(state)) return TRUE;
     mpDef = !sRing.enabled && ringMirror_isDefinitiveMultiPak() &&
             !(state->curRaceStateUnknown & RACE_CUR_RACE_STATE_UNKNOWN_GP_MODE);
@@ -3707,15 +3764,29 @@ bool32 ring_checkRoundEnd(void)
         Driver* driver = state->drivers[i];
         if (isBattle)
         {
-            if (driver->field106_0x17d) alive++;
+            if (driver->field106_0x17d)
+            {
+                alive++;
+                if (i < state->humanCount) aliveHumans++;
+            }
             else if (sBattlePlaces[i] == 0xFF)
                 sBattlePlaces[i] = state->driverCount - 1 - sEliminated++;
         }
         /* Native GP uses five laps on Retro tracks, three on Super tracks.
          * Keep its initialized finish-lap byte instead of the Vs. constant. */
-        else if (driver->field79_0xc6 >= ((u16)((isGp ? (state->field7E6 >> 8) : 0x83) << 8))) finished++;
+        else if (driver->field79_0xc6 >= ((u16)((isGp ? (state->field7E6 >> 8) : 0x83) << 8)))
+        {
+            finished++;
+            if (i < state->humanCount) humanFinished++;
+        }
     }
-    if ((isBattle && alive <= 1) || (!isBattle && finished >= state->driverCount - 1))
+    if (isBattle)
+        roundOver = (alive <= 1u) || (state->driverCount > state->humanCount && aliveHumans == 0u);
+    else if (state->driverCount > state->humanCount)
+        roundOver = (humanFinished >= state->humanCount) || (finished >= state->driverCount - 1u);
+    else
+        roundOver = (finished >= state->driverCount - 1u);
+    if (roundOver)
     {
         if (++sRoundEndGrace < 75)
             return FALSE;
@@ -3752,19 +3823,11 @@ bool32 ring_finishRace(void)
         sRetro = isBattle ? sMultiPakBattleRetro : (state->headerTableIdx >= 24u && state->headerTableIdx < 44u ? 1 : 0);
         for (i = 0; i < count; i++)
             sCharacters[i] = (u8)sub_800EDB0(state->drivers[i]->character & 7);
-        for (i = 0; i < count; i++)
-        {
-            if (isBattle)
-            {
-                u32 place = sBattlePlaces[i] == 0xFF ? 0 : sBattlePlaces[i];
-                sPlaces[place] = i;
-            }
-            else
-            {
-                Driver* driver = state->rankedDrivers[i];
-                sPlaces[i] = driver->driverPlayerIdx;
-            }
-        }
+        if (isBattle)
+            ring_finalizeBattlePlaces(state, count);
+        else
+            for (i = 0; i < count; i++)
+                sPlaces[i] = state->rankedDrivers[i]->driverPlayerIdx;
         for (i = 0; i < 8; i++)
             sRoundPrevScores[i] = sRoundScores[i];
         if (ringSettings_activeModernScoring())
@@ -3807,19 +3870,11 @@ bool32 ring_finishRace(void)
     }
     else
     {
-        for (i = 0; i < state->driverCount; i++)
-        {
-            if (sBattle)
-            {
-                u32 place = sBattlePlaces[i] == 0xFF ? 0 : sBattlePlaces[i];
-                sPlaces[place] = i;
-            }
-            else
-            {
-                Driver* driver = state->rankedDrivers[i];
-                sPlaces[i] = driver->driverPlayerIdx;
-            }
-        }
+        if (sBattle)
+            ring_finalizeBattlePlaces(state, state->driverCount);
+        else
+            for (i = 0; i < state->driverCount; i++)
+                sPlaces[i] = state->rankedDrivers[i]->driverPlayerIdx;
         if (sGame == GP_MODE)
         {
             extern const u8 _080DB0A8[];
@@ -4494,6 +4549,10 @@ static bool32 results_main(void)
                 }
                 *(u32*)0x03000008 = (u32)nextCourse;
                 sub_8002B68(state);
+                if (sBattle)
+                    ringBattleAi_setupNativeBattle(state);
+                else
+                    ringBattleAi_setupNativeVs(state);
                 state->curRaceStateUnknown &= 0x7FFF;
                 scene_setMainFunc(race_main);
                 return TRUE;

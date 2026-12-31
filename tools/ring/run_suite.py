@@ -324,6 +324,23 @@ def main():
     step('vs-cpu-fill',
          ['python3', 'tools/ring/test_vs_cpu_fill.py', '--runner', runner, '--bios', bios,
           '--rom', def_rom, '--elf', def_elf, '--stock-rom', root / 'mksc.gba'])
+    step('cpu-fill-lifecycle',
+         ['python3', 'tools/ring/test_cpu_fill_lifecycle.py', '--runner', runner, '--bios', bios,
+          '--rom', def_rom, '--elf', def_elf])
+    step('singlepak-edges',
+         ['python3', 'tools/ring/test_singlepak_edges.py', '--runner', runner, '--bios', bios,
+          '--rom', def_rom, '--sym', def_sym])
+    if 'ring_n64VoiceSamples' in def_sym.read_text():
+        step('audio-pcm-audit',
+             ['python3', 'tools/ring/test_audio_pcm_audit.py', '--runner', runner, '--bios', bios,
+              '--rom', def_rom, '--sym', def_sym])
+    step('release-matrix-stress',
+         ['python3', 'tools/ring/test_release_matrix_stress.py', '--runner', runner, '--bios', bios,
+          '--rom', def_rom, '--elf', def_elf])
+    if not a.quick:
+        step('mirror-all40-sweep',
+             ['python3', 'tools/ring/test_mirror_all40_sweep.py', '--runner', runner, '--bios', bios,
+              '--rom', def_rom, '--elf', def_elf, '--workers', str(max(2, a.jobs))])
 
     # 4. Max-Stress 8P Performance, Rendering, Fault Injection, Map Display & Endurance
     step('menu-perf-max-stress',

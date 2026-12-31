@@ -456,11 +456,11 @@ def main():
         n_sc_pts = run_mp(a.runner, a.bios, a.rom, 2, cf + 7200, ev_t7, scores_addr, 2,
                           rom_p2=a.rom, save_file=sav_all, save_p2=sav_empty, timeout=180)
         for idx, n in enumerate(n_sc_pts):
-            w = n['dump'][0]
-            s0, s1 = w & 0xFFFF, (w >> 16) & 0xFFFF
-            assert sorted((s0, s1)) == [8, 10], (
-                f'T7 P{idx+1} expected Modern Scoring {{10, 8}}, got ({s0}, {s1})')
-        print('PASS T7 Modern Scoring: both nodes awarded {10, 8} points in results_main')
+            w0, w1 = n['dump'][0], n['dump'][1]
+            sc = [w0 & 0xFFFF, (w0 >> 16) & 0xFFFF, w1 & 0xFFFF, (w1 >> 16) & 0xFFFF]
+            assert sorted(sc) == [4, 6, 8, 10], (
+                f'T7 P{idx+1} expected 4-kart Modern Scoring {{10, 8, 6, 4}}, got {sc}')
+        print('PASS T7 Modern Scoring: both nodes awarded {10, 8, 6, 4} points in results_main (2P + 2 CPU fill)')
         # Pressing SELECT toggles Shuffle Mode (gRingShuffleMode=1); with AUTO-DRIVE=ALL
         # and elapsed>=180, both consoles auto-advance into the next shuffled track in lockstep.
         press(ev_t7, cf + 7250, 0, SELECT, 8)
@@ -472,7 +472,7 @@ def main():
         next_track = verify_lockstep_race(
             a.runner, a.bios, a.rom, a.rom, sav_all, sav_empty, 2, ev_t7, cf + 7650,
             def_indices=(0, 1), syms=syms, stock_race_main=None,
-            expected_drivers=2, expected_humans=2, label='T7 2P Def+Def VS Results + Shuffle Next Track')
+            expected_drivers=4, expected_humans=2, label='T7 2P Def+Def VS Results + Shuffle Next Track')
         assert next_track != 4, f'T7 Shuffle should pick a different track than Peach Circuit (4), got {next_track}'
 
         print('ALL MULTI-PAK COMPATIBILITY & PARITY TESTS PASSED!')

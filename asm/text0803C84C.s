@@ -11487,8 +11487,17 @@ _08041F5C:
 	cmp r5, r7
 	blt _08041F42
 _08041F62:
+.ifdef MKSC_RING
+	movs r0, #0xfe
+	lsls r0, r0, #3
+	ldrb r0, [r6, r0]
+	subs r0, #1
+	cmp r7, r0
+	bge _08041F84
+.else
 	cmp r7, #7
 	beq _08041F84
+.endif
 	adds r1, r7, #1
 	lsls r1, r1, #0x18
 	lsrs r1, r1, #0x18
@@ -30285,8 +30294,24 @@ _0804AECE:
 
 	thumb_func_start sub_804AED4
 sub_804AED4: @ 0x0804AED4
+.ifdef MKSC_RING
+	lsls r1, r1, #0x18
+	lsrs r1, r1, #0x18
+	movs r3, #0xfe
+	lsls r3, r3, #3
+	ldrb r3, [r0, r3]
+	cmp r3, #0
+	beq .L_804AED4_shift
+	subs r3, #1
+	cmp r1, r3
+	ble .L_804AED4_shift
+	adds r1, r3, #0
+.L_804AED4_shift:
+	lsls r1, r1, #2
+.else
 	lsls r1, r1, #0x18
 	lsrs r1, r1, #0x16
+.endif
 	ldr r2, _0804AEE4 @ =0x00000C38
 	adds r0, r0, r2
 	adds r0, r0, r1

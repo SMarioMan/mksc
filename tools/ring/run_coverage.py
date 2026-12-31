@@ -75,6 +75,11 @@ def default_suites(root: Path, runner: Path, bios: Path, rom: Path, elf: Path, s
         ('mirror-trophies-persistence', ['python3', 'tools/ring/test_mirror_trophies_persistence.py', '--runner', runner, '--bios', bios, '--rom', rom]),
         ('ghost-spilled-live-e2e', ['python3', 'tools/ring/test_ghost_spilled_live_e2e.py', '--runner', runner, '--bios', bios, '--rom', rom, '--stock-rom', stock]),
         ('shuffle-bag-and-subpixel', ['python3', 'tools/ring/test_shuffle_bag_and_subpixel.py', '--runner', runner, '--bios', bios, '--rom', rom]),
+        ('vs-cpu-fill', ['python3', 'tools/ring/test_vs_cpu_fill.py', '--runner', runner, '--bios', bios, '--rom', rom, '--elf', elf, '--stock-rom', stock]),
+        ('cpu-fill-lifecycle', ['python3', 'tools/ring/test_cpu_fill_lifecycle.py', '--runner', runner, '--bios', bios, '--rom', rom, '--elf', elf]),
+        ('singlepak-edges', ['python3', 'tools/ring/test_singlepak_edges.py', '--runner', runner, '--bios', bios, '--rom', rom, '--sym', sym]),
+        ('audio-pcm-audit', ['python3', 'tools/ring/test_audio_pcm_audit.py', '--runner', runner, '--bios', bios, '--rom', rom, '--sym', sym]),
+        ('release-matrix-stress', ['python3', 'tools/ring/test_release_matrix_stress.py', '--runner', runner, '--bios', bios, '--rom', rom, '--elf', elf]),
     ]
     for name, cmd in optional_new:
         if (root / cmd[1]).exists():
