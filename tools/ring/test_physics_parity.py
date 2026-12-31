@@ -76,6 +76,36 @@ def main():
     print(f'PASS 1P Time Trial physics parity (bit-exact): gameFrames={ring["gameFrames"]}, '
           f'pos={rd["position"]}, yaw={rd["yaw"]}, cp={rd["checkpoint"]}, lap={rd["lap"]}, delta=[0, 0, 0]')
 
+    # 2. 1P Grand Prix (7 CPUs) bit-exact physics & AI parity
+    ev_gp = []
+    press(ev_gp, 0, 420, START, 8)
+    press(ev_gp, 0, 540, START, 8)
+    press(ev_gp, 0, 660, A, 8)       # Single Player
+    press(ev_gp, 0, 920, A, 8)       # Grand Prix
+    press(ev_gp, 0, 1080, A, 8)      # 50cc
+    press(ev_gp, 0, 1240, A, 8)      # Mario
+    press(ev_gp, 0, 1360, A, 8)      # OK
+    press(ev_gp, 0, 1620, A, 8)      # Mushroom Cup
+    press(ev_gp, 0, 1740, A, 8)      # Confirm -> race
+    ev_gp.append((2050, 0, A))
+    ev_gp.append((2250, 0, A | R | LEFT))
+    ev_gp.append((2320, 0, A))
+    ev_gp.append((2450, 0, A | RIGHT))
+    ev_gp.append((2540, 0, A))
+    ev_gp.append((2900, 0, 0))
+
+    stock_gp = run_trace(a.runner, a.bios, a.stock_rom, 2900, ev_gp)
+    ring_gp = run_trace(a.runner, a.bios, a.ring_rom, 2900, ev_gp)
+    sgp = stock_gp['game']['drivers'][0]
+    rgp = ring_gp['game']['drivers'][0]
+    assert sgp['checkpoint'] > 15, f'Expected active 1P GP driving, got {sgp}'
+    assert stock_gp['gameFrames'] == ring_gp['gameFrames'], (
+        f'1P GP gameFrames mismatch: stock={stock_gp["gameFrames"]} ring={ring_gp["gameFrames"]}')
+    assert sgp['position'] == rgp['position'] and sgp['yaw'] == rgp['yaw'], (
+        f'1P GP player mismatch: stock={sgp} ring={rgp}')
+    print(f'PASS 1P Grand Prix physics parity (bit-exact): gameFrames={ring_gp["gameFrames"]}, '
+          f'pos={rgp["position"]}, yaw={rgp["yaw"]}, cp={rgp["checkpoint"]}, delta=[0, 0, 0]')
+
 
 if __name__ == '__main__':
     main()

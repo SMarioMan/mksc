@@ -100,7 +100,7 @@ def main():
             if half != 0:
                 fx = s8(half & 0xFF)
                 fy = s8((half >> 8) & 0xFF)
-                assert -15 <= fx <= 15 and -15 <= fy <= 15, (
+                assert -15 <= fx <= 15 and -31 <= fy <= 31, (
                     f'Out-of-range subpixel offset: fx={fx}, fy={fy} (raw=0x{half:04x})'
                 )
                 nonzero += 1

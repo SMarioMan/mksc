@@ -135,6 +135,10 @@ struct VirtualCart {
     u32 wordProgCount = 0;
     u32 wtbProgCount = 0;
     u32 illegalRomWrites = 0;
+    u32 wtbAbortResetCount = 0;
+    bool injectWtbAbort = false;
+    bool injectDq5Timeout = false;
+    int togglePollCount = 0;
     int powerLossCountdown = -1; /* >=0: decrement on each NOR erase/prog, throw at 0 */
 
     VirtualCart() : rom(ROM_SIZE, 0xFF), sram(0x10000, 0xFF) {
@@ -151,7 +155,9 @@ struct VirtualCart {
             rom[0x00800000u + i] = (u8)((i * 13u + 0xA5u) & 0xFFu);
         state = ST_READ_ARRAY;
         toggleActive = false;
-        eraseCount = wordProgCount = wtbProgCount = illegalRomWrites = 0;
+        eraseCount = wordProgCount = wtbProgCount = illegalRomWrites = wtbAbortResetCount = 0;
+        injectWtbAbort = injectDq5Timeout = false;
+        togglePollCount = 0;
         powerLossCountdown = -1;
     }
 
@@ -251,6 +257,14 @@ struct VirtualCart {
                 return 0x0000u;
             }
             if (toggleActive) {
+                togglePollCount++;
+                if (toggleReadsLeft < 0) {
+                    /* Sticky fault status (DQ6 toggling + DQ1 or DQ5 set until 0xF0 reset) */
+                    u16 faultMask = (toggleReadsLeft == -2)
+                        ? ((proto == SIM_NOR_AMD_STD_SWAP || proto == SIM_NOR_AMD_EXT_SWAP) ? 0x0001u : 0x0002u)
+                        : 0x0020u;
+                    return (u16)(((togglePollCount & 1) ? 0x0040u : 0x0000u) | faultMask);
+                }
                 if (toggleReadsLeft > 0) {
                     toggleReadsLeft--;
                     /* Toggle DQ6 (bit 6) on each successive read while busy */
@@ -304,11 +318,16 @@ struct VirtualCart {
         u16 d2 = (proto == SIM_NOR_AMD_STD_SWAP || proto == SIM_NOR_AMD_EXT_SWAP) ? 0x0056u : 0x0055u;
 
         if (state == ST_AMD_PROGRAM) {
-            programHalfword(byteOff, val);
-            toggleActive = true;
-            toggleReadsLeft = 2; /* 2 busy reads, then settles to programmed value */
-            toggleWordOff = wordOff;
-            toggleTargetVal = (u16)(rom[byteOff] | ((u16)rom[byteOff + 1] << 8));
+            if (injectDq5Timeout) {
+                toggleActive = true;
+                toggleReadsLeft = -1;
+            } else {
+                programHalfword(byteOff, val);
+                toggleActive = true;
+                toggleReadsLeft = 2; /* 2 busy reads, then settles to programmed value */
+                toggleWordOff = wordOff;
+                toggleTargetVal = (u16)(rom[byteOff] | ((u16)rom[byteOff + 1] << 8));
+            }
             state = ST_READ_ARRAY;
             return;
         }
@@ -328,14 +347,19 @@ struct VirtualCart {
         if (state == ST_AMD_WTB_CONFIRM) {
             u16 confirmCmd = (proto == SIM_NOR_AMD_STD_SWAP) ? 0x002Au : 0x0029u;
             if (val == confirmCmd) {
-                for (auto& kv : wtbBuf)
-                    programHalfword(kv.first, kv.second);
-                wtbProgCount++;
-                auto last = wtbBuf.back();
-                toggleActive = true;
-                toggleReadsLeft = 2;
-                toggleWordOff = last.first >> 1;
-                toggleTargetVal = (u16)(rom[last.first] | ((u16)rom[last.first + 1] << 8));
+                if (injectWtbAbort) {
+                    toggleActive = true;
+                    toggleReadsLeft = -2;
+                } else {
+                    for (auto& kv : wtbBuf)
+                        programHalfword(kv.first, kv.second);
+                    wtbProgCount++;
+                    auto last = wtbBuf.back();
+                    toggleActive = true;
+                    toggleReadsLeft = 2;
+                    toggleWordOff = last.first >> 1;
+                    toggleTargetVal = (u16)(rom[last.first] | ((u16)rom[last.first + 1] << 8));
+                }
             }
             wtbBuf.clear();
             state = ST_READ_ARRAY;
@@ -359,10 +383,16 @@ struct VirtualCart {
                 else state = ST_READ_ARRAY;
                 break;
             case ST_AMD_UNLOCK2:
-                if (wordOff == a1 && val == 0x0090u) state = ST_AMD_AUTOSELECT;
+                if (wordOff == a1 && val == 0x00F0u) {
+                    wtbAbortResetCount++;
+                    toggleActive = false;
+                    state = ST_READ_ARRAY;
+                }
+                else if (wordOff == a1 && val == 0x0090u) state = ST_AMD_AUTOSELECT;
                 else if (wordOff == a1 && val == 0x0080u) state = ST_AMD_ERASE_SETUP;
                 else if (wordOff == a1 && val == 0x00A0u) state = ST_AMD_PROGRAM;
-                else if (proto == SIM_NOR_AMD_STD_SWAP && val == 0x0026u) {
+                else if ((proto == SIM_NOR_AMD_STD_SWAP && val == 0x0026u) ||
+                         (proto == SIM_NOR_AMD_STD && val == 0x0025u)) {
                     wtbBaseWord = wordOff;
                     state = ST_AMD_WTB_COUNT;
                 } else state = ST_READ_ARRAY;
@@ -377,11 +407,16 @@ struct VirtualCart {
                 break;
             case ST_AMD_ERASE_U2:
                 if (val == 0x0030u) {
-                    eraseBlock(byteOff);
-                    toggleActive = true;
-                    toggleReadsLeft = 2;
-                    toggleWordOff = wordOff;
-                    toggleTargetVal = 0xFFFFu;
+                    if (injectDq5Timeout) {
+                        toggleActive = true;
+                        toggleReadsLeft = -1;
+                    } else {
+                        eraseBlock(byteOff);
+                        toggleActive = true;
+                        toggleReadsLeft = 2;
+                        toggleWordOff = wordOff;
+                        toggleTargetVal = 0xFFFFu;
+                    }
                 }
                 state = ST_READ_ARRAY;
                 break;
@@ -711,10 +746,57 @@ static int test_power_loss_and_gen_wrap() {
     return 0;
 }
 
+static int test_wtb_abort_fallback(SimNorProto proto, u16 mfr, const char* name) {
+    gCart = VirtualCart();
+    gCart.hasSram = false;
+    gCart.mirror8Mb = false;
+    gCart.proto = proto;
+    gCart.mfrId = mfr;
+    gCart.devId = 0x227Eu;
+    gCart.injectWtbAbort = true;
+    gRingSaveBackend = 0; gRingSaveNorProto = 0; sNorSlot = 0; sNorGen = 0;
+
+    CHECK(ringSave_detectFallback() == 0, "wtb abort detect");
+    u8 sec[0x1000], rd[0x1000];
+    makeMkscSector(sec, 0x0010, 1, 1, 0x91);
+    CHECK(ringSave_programSector(2, sec) == 0, "wtb abort programSector");
+    CHECK(gCart.wtbAbortResetCount >= 1, "expected AMD Write-to-Buffer Abort Reset");
+    CHECK(gCart.wordProgCount > 1000, "expected automatic single-word fallback after W2B abort");
+    CHECK(ringSave_verifySector(2, sec) == 0, "wtb abort verifySector");
+    ringSave_read(2, 0, rd, 0x1000);
+    CHECK(std::memcmp(rd, sec, 0x1000) == 0, "wtb abort readback");
+    printf("  PASS W2B DQ1 abort -> Abort Reset -> single-word fallback [%s] (resets=%u, words=%u)\n",
+           name, gCart.wtbAbortResetCount, gCart.wordProgCount);
+    gTestsPassed++;
+    return 0;
+}
+
+static int test_dq5_timeout_no_hang(void) {
+    gCart = VirtualCart();
+    gCart.hasSram = false;
+    gCart.mirror8Mb = false;
+    gCart.proto = SIM_NOR_AMD_STD;
+    gCart.mfrId = 0x0001u;
+    gCart.devId = 0x227Eu;
+    gCart.injectDq5Timeout = true;
+    gCart.injectWtbAbort = true;
+    gRingSaveBackend = 0; gRingSaveNorProto = 0; sNorSlot = 0; sNorGen = 0;
+
+    CHECK(ringSave_detectFallback() == 0, "dq5 detect");
+    u8 sec[0x1000];
+    makeMkscSector(sec, 0x0010, 1, 1, 0x42);
+    /* Must exit immediately on DQ5 instead of spinning 0x40000 per word! */
+    ringSave_programSector(0, sec);
+    CHECK(gCart.togglePollCount < 20000, "DQ5 polling hung instead of aborting cleanly");
+    printf("  PASS DQ5 timeout clean exit (0 hangs, polls=%d)\n", gCart.togglePollCount);
+    gTestsPassed++;
+    return 0;
+}
+
 int main() {
     printf("=== Host CFI NOR & SRAM Simulator (compiling actual src/ringSave.c) ===\n");
     if (test_protocol_direct_nor(SIM_NOR_INTEL,        0x0089, "Intel StrataFlash")) return 1;
-    if (test_protocol_direct_nor(SIM_NOR_AMD_STD,      0x0001, "AMD Std 555/2AA")) return 1;
+    if (test_protocol_direct_nor(SIM_NOR_AMD_STD,      0x0001, "AMD Std 555/2AA + WTB")) return 1;
     if (test_protocol_direct_nor(SIM_NOR_AMD_EXT,      0x00C2, "AMD Ext 5555/2AAA")) return 1;
     if (test_protocol_direct_nor(SIM_NOR_AMD_STD_SWAP, 0x0001, "AMD Std Swap + WTB")) return 1;
     if (test_protocol_direct_nor(SIM_NOR_AMD_EXT_SWAP, 0x0089, "AMD Ext Swap")) return 1;
@@ -728,6 +810,9 @@ int main() {
     if (test_8mb_mirror_rejection()) return 1;
     if (test_sram32_and_sram64()) return 1;
     if (test_power_loss_and_gen_wrap()) return 1;
+    if (test_wtb_abort_fallback(SIM_NOR_AMD_STD,      0x0001, "AMD Std DQ1=0x02")) return 1;
+    if (test_wtb_abort_fallback(SIM_NOR_AMD_STD_SWAP, 0x0001, "AMD Std Swap DQ1=0x01")) return 1;
+    if (test_dq5_timeout_no_hang()) return 1;
 
     printf("ALL %d NOR/SRAM SIMULATOR TESTS PASSED!\n", gTestsPassed);
     return 0;

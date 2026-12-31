@@ -277,6 +277,7 @@ void ring_preparePaletteHw(const u16* src, u32 bytes, u8 halfMask)
 
 void ring_copyPaletteToHw(const u16* src, u32 bytes, u8 halfMask)
 {
+    extern void ring_pollUartInVblank(void);
     const u8* s;
     u8* d = (u8*)PLTT;
     u32 offset;
@@ -294,11 +295,16 @@ void ring_copyPaletteToHw(const u16* src, u32 bytes, u8 halfMask)
             u32 chunk = end - offset;
             if (chunk > 256u) chunk = 256u;
             DmaCopy32(0, s + offset, d + offset, chunk);
+            ring_pollUartInVblank();
         }
         return;
     }
     if (!sHwPaletteReady)
+    {
+        ring_pollUartInVblank();
         updateHwPalette(src, bytes, halfMask);
+        ring_pollUartInVblank();
+    }
     s = (const u8*)sHwPalette32;
     sHwPaletteReady = FALSE;
     {
@@ -317,6 +323,7 @@ void ring_copyPaletteToHw(const u16* src, u32 bytes, u8 halfMask)
                 u32 chunk = runBanks << 5;
                 if (offset + chunk > bytes) chunk = bytes - offset;
                 DmaCopy32(0, s + offset, d + offset, chunk);
+                ring_pollUartInVblank();
             }
         }
     }

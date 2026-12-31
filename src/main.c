@@ -162,6 +162,14 @@ static bool32 main_ringPublicationFits(u32 line)
     return line >= 160 && line < 215 && cycles < (215 - line) * 1232;
 }
 
+void __wrap_irq_updateMask(int mode, int mask)
+{
+    extern void __real_irq_updateMask(int mode, int mask);
+    /* GBA hardware rule: never mutate REG_IE while REG_IME=1 and CPSR.I=0. */
+    REG_IME = 0;
+    __real_irq_updateMask(mode, mask);
+}
+
 bool32 main_tryPublishRingGraphics(void)
 {
     u16 ime = REG_IME;

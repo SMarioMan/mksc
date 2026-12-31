@@ -716,11 +716,16 @@ u32 ringSinglePak_probeAndBoot(void)
 
     if (payloadSize < 0x100) return 0;
 
-    /* Mask Serial and Timer 2 IRQs so ringLink's UART ISR does not interfere
-     * with Multi-16 while Nintendo's MultiBootMain drives the AGB-005 cable. */
-    savedIe = REG_IE;
-    REG_IE = savedIe & ~(0x0080 | 0x0020);
-    REG_IF = 0x0080 | 0x0020;
+    /* Mask Serial and Timer 2 IRQs with REG_IME=0 so ringLink's UART ISR does
+     * not interfere with Multi-16 while Nintendo's MultiBootMain drives AGB-005. */
+    {
+        u16 ime = REG_IME;
+        REG_IME = 0;
+        savedIe = REG_IE;
+        REG_IE = savedIe & ~(0x0080 | 0x0020);
+        REG_IF = 0x0080 | 0x0020;
+        REG_IME = ime;
+    }
 
     CpuFill32(0, &mb, sizeof(mb));
     mb.masterp = payload;
@@ -766,9 +771,12 @@ u32 ringSinglePak_probeAndBoot(void)
         {
             /* MultiBoot completed cleanly on all slaves! */
             u32 booted = count_bits(detectedMask ? detectedMask : mb.client_bit);
+            u16 ime = REG_IME;
             gRingMbBootedCount = (u8)(gRingMbBootedCount + booted);
             gRingMbDiag[3] = booted;
+            REG_IME = 0;
             REG_IE = savedIe;
+            REG_IME = ime;
             return booted;
         }
 
@@ -786,7 +794,12 @@ u32 ringSinglePak_probeAndBoot(void)
             break;
     }
 
-    REG_IE = savedIe;
+    {
+        u16 ime = REG_IME;
+        REG_IME = 0;
+        REG_IE = savedIe;
+        REG_IME = ime;
+    }
     return 0;
 }
 #endif

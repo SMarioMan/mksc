@@ -82,6 +82,11 @@ def default_suites(root: Path, runner: Path, bios: Path, rom: Path, elf: Path, s
         ('release-matrix-stress', ['python3', 'tools/ring/test_release_matrix_stress.py', '--runner', runner, '--bios', bios, '--rom', rom, '--elf', elf]),
         ('save-corruption-fuzz', ['python3', 'tools/ring/test_save_corruption_fuzz.py', '--runner', runner, '--bios', bios, '--rom', rom, '--elf', elf]),
         ('wave6-coverage-closure', ['python3', 'tools/ring/test_wave6_coverage_closure.py', '--runner', runner, '--bios', bios, '--rom', rom, '--elf', elf]),
+        ('hw-errata-audit', ['python3', 'tools/ring/test_hw_errata_audit.py', '--runner', runner, '--bios', bios, '--rom', rom, '--sym', sym]),
+        ('markers-and-mirror-oam', ['python3', 'tools/ring/test_markers_and_mirror_oam.py', '--runner', runner, '--bios', bios, '--rom', rom, '--sym', sym]),
+        ('rumble-events-full', ['python3', 'tools/ring/test_rumble_events_full.py', '--runner', runner, '--bios', bios, '--rom', rom]),
+        ('battle-autodrive-completion', ['python3', 'tools/ring/test_battle_autodrive_completion.py', '--runner', runner, '--bios', bios, '--rom', rom, '--sym', sym]),
+        ('physics-parity', ['python3', 'tools/ring/test_physics_parity.py', '--runner', runner, '--bios', bios, '--stock-rom', stock, '--ring-rom', rom]),
     ]
     for name, cmd in optional_new:
         if (root / cmd[1]).exists():

@@ -96,6 +96,7 @@ ASFLAGS += --defsym MKSC_RING_SINGLEPAK_BOOT=1
 endif
 LD_SCRIPT := build-ring/ld_script.ld
 SYMBOL_FILE := build-ring/symbols.txt
+RING_WRAP_FLAGS := --wrap=irq_updateMask
 endif
 
 C_SUBDIR = src
@@ -268,7 +269,7 @@ $(DATA_BUILDDIR)/%.o : $(DATA_SUBDIR)/%.bin
 	@$(bin2o)
 
 $(ELF): $(OBJS) $(LD_SCRIPT) $(SYMBOL_FILE)
-	cd $(OBJ_DIR) && $(LD) -Map ../$(MAP) -T ../$(LD_SCRIPT) -o ../$@ $(filter-out --just-symbols=../symbols.txt,$(LDFLAGS)) --just-symbols=../$(SYMBOL_FILE) $(OBJS_REL)
+	cd $(OBJ_DIR) && $(LD) -Map ../$(MAP) -T ../$(LD_SCRIPT) -o ../$@ $(RING_WRAP_FLAGS) $(filter-out --just-symbols=../symbols.txt,$(LDFLAGS)) --just-symbols=../$(SYMBOL_FILE) $(OBJS_REL)
 
 $(MAP): rom
 

@@ -43,7 +43,10 @@ static void restoreTiles(u32 mask, const u16* offsets)
     unsigned index;
     for (index = 0; mask; index++, mask >>= 1)
         if (mask & 1)
+        {
             DmaCopy32(3, identityBackupPtr(index), (void*)(OBJ_VRAM0 + offsets[index] * 32), identityTileCount(index) * 32);
+            ring_pollUartInVblank();
+        }
 }
 
 void ring_restoreIdentityTiles(void)
