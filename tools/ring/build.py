@@ -344,17 +344,26 @@ def main():
         '        asm/ringRestoredAudio.o(.rodata);\n'
         '        asm/ringN64Voices.o(.rodata);'
     )
-    if a.mk64_usa and a.mk64_jpn and not a.compact_8mb:
-        gen_cmd = [
-            'python3', 'tools/ring/generate_n64_voices.py',
-            '--mk64-usa', str(a.mk64_usa),
-            '--mk64-jpn', str(a.mk64_jpn),
-            '--out-bin', str(out / 'n64-voices.bin'),
-            '--out-asm', str(out / 'n64-voices.s'),
-        ]
-        if a.yoshis_story:
-            gen_cmd.extend(['--yoshis-story', str(a.yoshis_story)])
-        subprocess.run(gen_cmd, cwd=root, check=True)
+    if not a.compact_8mb:
+        if a.mk64_usa and a.mk64_jpn:
+            gen_cmd = [
+                'python3', 'tools/ring/generate_n64_voices.py',
+                '--mk64-usa', str(a.mk64_usa),
+                '--mk64-jpn', str(a.mk64_jpn),
+                '--out-bin', str(out / 'n64-voices.bin'),
+                '--out-asm', str(out / 'n64-voices.s'),
+            ]
+            if a.yoshis_story:
+                gen_cmd.extend(['--yoshis-story', str(a.yoshis_story)])
+            subprocess.run(gen_cmd, cwd=root, check=True)
+        elif (root / 'data/n64-voices').is_dir():
+            gen_cmd = [
+                'python3', 'tools/ring/generate_n64_voices.py',
+                '--source-dir', str(root / 'data/n64-voices'),
+                '--out-bin', str(out / 'n64-voices.bin'),
+                '--out-asm', str(out / 'n64-voices.s'),
+            ]
+            subprocess.run(gen_cmd, cwd=root, check=True)
     n64_voices = (not a.compact_8mb) and (out / 'n64-voices.s').exists() and (out / 'n64-voices.bin').exists()
     rom_limit_hex = '0x08800000'
     rom_limit_mb = 8

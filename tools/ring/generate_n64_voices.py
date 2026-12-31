@@ -147,7 +147,7 @@ static double soft_limit(double v, double knee, double ceil_v) {
 }
 
 int main(int argc, char** argv) {
-    /* argv: <rom.z64> <ctl_hex> <tbl_hex> <inst> <src_rate> <dst_rate> <target_rms> <want_loop> <out_pcm8> */
+    /* argv: <rom_or_wav> <ctl_hex|ys|wav> <tbl_hex> <inst> <src_rate> <dst_rate> <target_rms> <want_loop> <out_pcm8> [out_src_pcm16] */
     if (argc < 10) return 2;
     FILE* f = fopen(argv[1], "rb");
     if (!f) return 3;
@@ -161,44 +161,74 @@ int main(int argc, char** argv) {
     double target_rms = atof(argv[7]);
     int want_loop = atoi(argv[8]);
 
-    const uint8_t *tbl_base, *book_ptr;
-    uint32_t addr, tl, lstart = 0, nsamp = 0, lcount = 0;
+    int16_t* pcm = NULL;
+    uint32_t lstart = 0, nsamp = 0, lcount = 0;
 
-    if (strcmp(argv[2], "ys") == 0) {
-        /* Yoshi's Story USA Audio64 v2: SF1 (65 Yoshi voices) in Audiobank @ 0x0B58B0, Audiotable @ 0x0E1AD0 */
-        uint32_t sf1_off = rd32be(rom + 0x0B4F60 + 32);
-        uint32_t sb0_off = rd32be(rom + 0x0B5880 + 16);
-        uint32_t sb0_len = rd32be(rom + 0x0B5880 + 20);
-        const uint8_t* sf = rom + 0x0B58B0 + sf1_off;
-        tbl_base = rom + 0x0E1AD0 + sb0_off;
-        tl = sb0_len;
-        uint32_t ioff = rd32be(sf + 4 + inst * 4);
-        uint32_t s1 = rd32be(sf + ioff + 16);
-        uint32_t w0 = rd32be(sf + s1);
-        uint32_t raw_sz = w0 & 0xFFFFFFu;
-        addr = rd32be(sf + s1 + 4);
-        book_ptr = sf + rd32be(sf + s1 + 12);
-        nsamp = (raw_sz / 9u) * 16u;
+    if (strcmp(argv[2], "wav") == 0) {
+        /* Read lossless 16-bit signed little-endian mono PCM from WAV 'data' chunk */
+        if (sz < 44 || memcmp(rom, "RIFF", 4) != 0 || memcmp(rom + 8, "WAVE", 4) != 0) return 5;
+        size_t pos = 12;
+        while (pos + 8 <= sz) {
+            uint32_t csz = (uint32_t)rom[pos + 4] | ((uint32_t)rom[pos + 5] << 8)
+                         | ((uint32_t)rom[pos + 6] << 16) | ((uint32_t)rom[pos + 7] << 24);
+            if (memcmp(rom + pos, "data", 4) == 0) {
+                if (pos + 8 + csz > sz) csz = (uint32_t)(sz - (pos + 8));
+                nsamp = csz / 2u;
+                pcm = malloc((size_t)nsamp * sizeof(int16_t));
+                if (!pcm) return 4;
+                memcpy(pcm, rom + pos + 8, (size_t)nsamp * sizeof(int16_t));
+                break;
+            }
+            pos += 8 + csz + (csz & 1u);
+        }
+        if (!pcm || nsamp == 0) return 6;
     } else {
-        uint32_t ctl_off = (uint32_t)strtoul(argv[2], NULL, 0);
-        uint32_t tbl_off = (uint32_t)strtoul(argv[3], NULL, 0);
-        uint32_t co = rd32be(rom + ctl_off + 4), to = rd32be(rom + tbl_off + 4);
-        tl = rd32be(rom + tbl_off + 8);
-        const uint8_t* bank = rom + ctl_off + co;
-        const uint8_t* base = bank + 16;
-        tbl_base = rom + tbl_off + to;
-        uint32_t ioff = rd32be(base + 4 + inst * 4);
-        uint32_t s1 = rd32be(base + ioff + 16);
-        addr = rd32be(base + s1 + 4);
-        uint32_t loop_off = rd32be(base + s1 + 8), book_off = rd32be(base + s1 + 12);
-        lstart = rd32be(base + loop_off + 0);
-        nsamp = rd32be(base + loop_off + 4);
-        lcount = rd32be(base + loop_off + 8);
-        book_ptr = base + book_off;
-    }
+        const uint8_t *tbl_base, *book_ptr;
+        uint32_t addr, tl;
 
-    int16_t* pcm = decode_vadpcm(tbl_base + addr, tl - addr, book_ptr, (int)nsamp);
-    if (!pcm) return 4;
+        if (strcmp(argv[2], "ys") == 0) {
+            /* Yoshi's Story USA Audio64 v2: SF1 (65 Yoshi voices) in Audiobank @ 0x0B58B0, Audiotable @ 0x0E1AD0 */
+            uint32_t sf1_off = rd32be(rom + 0x0B4F60 + 32);
+            uint32_t sb0_off = rd32be(rom + 0x0B5880 + 16);
+            uint32_t sb0_len = rd32be(rom + 0x0B5880 + 20);
+            const uint8_t* sf = rom + 0x0B58B0 + sf1_off;
+            tbl_base = rom + 0x0E1AD0 + sb0_off;
+            tl = sb0_len;
+            uint32_t ioff = rd32be(sf + 4 + inst * 4);
+            uint32_t s1 = rd32be(sf + ioff + 16);
+            uint32_t w0 = rd32be(sf + s1);
+            uint32_t raw_sz = w0 & 0xFFFFFFu;
+            addr = rd32be(sf + s1 + 4);
+            book_ptr = sf + rd32be(sf + s1 + 12);
+            nsamp = (raw_sz / 9u) * 16u;
+        } else {
+            uint32_t ctl_off = (uint32_t)strtoul(argv[2], NULL, 0);
+            uint32_t tbl_off = (uint32_t)strtoul(argv[3], NULL, 0);
+            uint32_t co = rd32be(rom + ctl_off + 4), to = rd32be(rom + tbl_off + 4);
+            tl = rd32be(rom + tbl_off + 8);
+            const uint8_t* bank = rom + ctl_off + co;
+            const uint8_t* base = bank + 16;
+            tbl_base = rom + tbl_off + to;
+            uint32_t ioff = rd32be(base + 4 + inst * 4);
+            uint32_t s1 = rd32be(base + ioff + 16);
+            addr = rd32be(base + s1 + 4);
+            uint32_t loop_off = rd32be(base + s1 + 8), book_off = rd32be(base + s1 + 12);
+            lstart = rd32be(base + loop_off + 0);
+            nsamp = rd32be(base + loop_off + 4);
+            lcount = rd32be(base + loop_off + 8);
+            book_ptr = base + book_off;
+        }
+
+        pcm = decode_vadpcm(tbl_base + addr, tl - addr, book_ptr, (int)nsamp);
+        if (!pcm) return 4;
+
+        if (argc >= 11 && argv[10][0] != '\0') {
+            FILE* sf_out = fopen(argv[10], "wb");
+            if (!sf_out) return 7;
+            fwrite(pcm, sizeof(int16_t), (size_t)nsamp, sf_out);
+            fclose(sf_out);
+        }
+    }
 
     int peak = 1;
     for (uint32_t i = 0; i < nsamp; i++) { int a = abs(pcm[i]); if (a > peak) peak = a; }
@@ -346,18 +376,40 @@ def write_wav_s8(path: Path, pcm8: bytes, rate: int):
         wf.writeframes(pcm16)
 
 
+def write_wav_s16(path: Path, pcm16: bytes, rate: int):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(path), 'wb') as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(rate)
+        wf.writeframes(pcm16)
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--mk64-usa', type=Path, required=True)
-    ap.add_argument('--mk64-jpn', type=Path, required=True)
+    ap.add_argument('--source-dir', type=Path, default=Path('data/n64-voices'),
+                    help='Directory of full-quality native-rate 16-bit PCM source WAVs (default: data/n64-voices)')
+    ap.add_argument('--mk64-usa', type=Path, default=None,
+                    help='Optional Mario Kart 64 (USA) ROM (.z64 or .zip) to decode US voices directly')
+    ap.add_argument('--mk64-jpn', type=Path, default=None,
+                    help='Optional Mario Kart 64 (Japan) ROM (.z64 or .zip) to decode JP voices directly')
     ap.add_argument('--yoshis-story', type=Path, default=None,
                     help="Optional Yoshi's Story (USA) ROM (.z64 or .zip) for Yoshi voices V26/V28/V29")
     ap.add_argument('--bank0', type=Path, default=Path('sound/bank/bank_013.s'))
     ap.add_argument('--out-bin', type=Path, required=True)
     ap.add_argument('--out-asm', type=Path, required=True)
     ap.add_argument('--export-wavs', type=Path, default=None,
-                    help='Optional directory to write comparison WAVs for listening audit')
+                    help='Optional directory to write resampled 18,157 Hz comparison WAVs')
+    ap.add_argument('--export-source-wavs', type=Path, default=None,
+                    help='Optional directory to export full-quality native-rate 16-bit source WAVs from N64 ROMs')
     args = ap.parse_args()
+
+    from_roms = (args.mk64_usa is not None and args.mk64_jpn is not None)
+    if not from_roms and not args.source_dir.is_dir():
+        raise SystemExit(
+            f'N64 voice source directory not found: {args.source_dir} '
+            '(pass --mk64-usa and --mk64-jpn or restore data/n64-voices/)'
+        )
 
     with tempfile.TemporaryDirectory() as td:
         td_path = Path(td)
@@ -366,8 +418,8 @@ def main():
         dec_c.write_text(DECODER_C)
         subprocess.run(['gcc', '-O2', str(dec_c), '-lm', '-o', str(dec_bin)], check=True)
 
-        usa_rom = read_rom_or_zip(args.mk64_usa, td_path, 'mk64_usa.z64')
-        jpn_rom = read_rom_or_zip(args.mk64_jpn, td_path, 'mk64_jpn.z64')
+        usa_rom = read_rom_or_zip(args.mk64_usa, td_path, 'mk64_usa.z64') if from_roms else None
+        jpn_rom = read_rom_or_zip(args.mk64_jpn, td_path, 'mk64_jpn.z64') if from_roms else None
         ys_rom = read_rom_or_zip(args.yoshis_story, td_path, 'ys_usa.z64') if args.yoshis_story else None
 
         blob = bytearray()
@@ -388,15 +440,31 @@ def main():
             blob.append(guard)  # 1-byte guard for MP2000 interpolation
             return off
 
-        def decode_clip(rom_path: Path, ctl: str, tbl: str, src_inst: int,
+        def decode_clip(rom_path: Path | None, ctl: str, tbl: str, src_inst: int,
                         src_rate: float, target_rms: float, want_loop: bool, tag: str) -> tuple[bytes, int, int]:
             nonlocal max_rms_err_db
             out_pcm = td_path / f'{tag}.pcm'
-            res = subprocess.run([
-                str(dec_bin), str(rom_path), ctl, tbl,
-                str(src_inst), f'{src_rate:.2f}', str(TARGET_RATE),
-                f'{target_rms:.2f}', '1' if want_loop else '0', str(out_pcm),
-            ], check=True, capture_output=True, text=True)
+            if rom_path is None:
+                wav_in = args.source_dir / f'{tag}.wav'
+                if not wav_in.exists():
+                    raise SystemExit(f'Missing full-quality source WAV: {wav_in}')
+                cmd = [
+                    str(dec_bin), str(wav_in), 'wav', '0',
+                    '0', f'{src_rate:.2f}', str(TARGET_RATE),
+                    f'{target_rms:.2f}', '1' if want_loop else '0', str(out_pcm),
+                ]
+            else:
+                cmd = [
+                    str(dec_bin), str(rom_path), ctl, tbl,
+                    str(src_inst), f'{src_rate:.2f}', str(TARGET_RATE),
+                    f'{target_rms:.2f}', '1' if want_loop else '0', str(out_pcm),
+                ]
+                if args.export_source_wavs:
+                    cmd.append(str(td_path / f'{tag}_src.pcm16'))
+            res = subprocess.run(cmd, check=True, capture_output=True, text=True)
+            if rom_path is not None and args.export_source_wavs:
+                src_pcm16 = (td_path / f'{tag}_src.pcm16').read_bytes()
+                write_wav_s16(args.export_source_wavs / f'{tag}.wav', src_pcm16, int(round(src_rate)))
             looped, loop_start, _n = [int(x) for x in res.stdout.strip().split()]
             pcm8 = out_pcm.read_bytes()
             samples = struct.unpack(f'<{len(pcm8)}b', pcm8)
@@ -433,7 +501,8 @@ def main():
                 voice_offsets[(gba_inst, 'JP')] = off_us
 
         n_ys = 0
-        if ys_rom is not None:
+        has_ys = (ys_rom is not None) or (not from_roms and (args.source_dir / f'ys_{YOSHI_VOICE_MAP[0][4]}.wav').exists())
+        if has_ys:
             for gba_inst, ys_inst, src_rate, target_rms, label in YOSHI_VOICE_MAP:
                 pcm_ys, lp_ys, ls_ys = decode_clip(
                     ys_rom, 'ys', '0', ys_inst, src_rate, target_rms, False, f'ys_{label}'
@@ -465,8 +534,9 @@ def main():
         args.out_asm.write_text('\n'.join(asm_lines) + '\n')
         n_us = len(VOICE_MAP) + n_ys
         n_jp = sum(1 for x in VOICE_MAP if x[4])
+        src_desc = 'N64 ROMs' if from_roms else str(args.source_dir)
         print(
-            f'Generated {args.out_bin}: {len(blob)/1024:.1f} KB '
+            f'Generated {args.out_bin} from {src_desc}: {len(blob)/1024:.1f} KB '
             f'({n_us} US + {n_jp} JP voices [{n_ys} Yoshi Story] @ {TARGET_RATE} Hz, '
             f'max RMS delta {max_rms_err_db:.2f} dB)'
         )

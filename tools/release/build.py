@@ -184,7 +184,7 @@ def main():
             voice_flags += ['--yoshis-story', str(args.yoshis_story.resolve())]
 
         for name, extra_flags, meta in presets:
-            meta = {**meta, 'n64_voices': bool(voice_flags)}
+            meta = {**meta, 'n64_voices': bool(voice_flags) or (work / 'data/n64-voices').is_dir()}
             command = ['python3', 'tools/ring/build.py', '--jobs', str(args.jobs)] + extra_flags + voice_flags
             run(name, command)
             publish(name, work / 'mksc-ring', meta)

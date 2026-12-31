@@ -3,7 +3,7 @@ FROM debian:trixie-slim@sha256:a29215f6a35e51e22adffa17f89e9d2ef06214e64a2bad10d
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential binutils-arm-none-eabi gcc-arm-none-eabi \
-    ca-certificates git libpng-dev python3 \
+    ca-certificates git libpng-dev python3 python3-pil \
     && rm -rf /var/lib/apt/lists/*
 
 # The matching compiler revision used by the clean-ROM hash check.
