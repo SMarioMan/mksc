@@ -183,11 +183,13 @@ ifeq ($(RING),1)
 RING_FAST_MODE := -mthumb
 RING_FAST_OPT := -O3
 RING_REORDER_FLAG :=
+RING_WARN_FLAGS :=
 $(C_BUILDDIR)/ringLink.o: RING_FAST_OPT := -O2
 # Only ringSave.o needs -fno-toplevel-reorder (CoreEnd address ordering for NOR RAM-copy).
 # All other RING=1 C files are fully relocatable, so dropping it lets GCC omit dead
 # out-of-line copies of inlined static helpers and optimize/inline more freely.
 $(C_BUILDDIR)/ringSave.o: RING_REORDER_FLAG := -fno-toplevel-reorder
+$(C_BUILDDIR)/ringLink.o $(C_BUILDDIR)/ringColor.o $(C_BUILDDIR)/ringSave.o $(C_BUILDDIR)/ringSettings.o $(C_BUILDDIR)/ringOptions.o $(C_BUILDDIR)/ringTimeTrial.o $(C_BUILDDIR)/ringBattleAi.o $(C_BUILDDIR)/ringAutoDrive.o $(C_BUILDDIR)/ringGhostArchive.o $(C_BUILDDIR)/ringGhostWorld.o $(C_BUILDDIR)/ringMirror.o $(C_BUILDDIR)/ringRumble.o $(C_BUILDDIR)/ringSinglePak.o $(C_BUILDDIR)/ringTarget.O3.o $(C_BUILDDIR)/ringProjection.O3.o $(C_BUILDDIR)/ringSoundControl.O3.o $(C_BUILDDIR)/ringIdentity.O3.o $(C_BUILDDIR)/ringMap.O3.o $(C_BUILDDIR)/battleBalloons.o : RING_WARN_FLAGS := -Wall -Wextra -Wshadow -Wundef -Wuninitialized -Wno-unused-parameter -Werror
 # Ring renderer/target hot paths use the optimizing toolchain.
 # The clean matching build continues to use agbcc and its native byte layout.
 $(C_BUILDDIR)/mp2000/m4a.o : $(C_SUBDIR)/mp2000/m4a.c Makefile
@@ -195,7 +197,7 @@ $(C_BUILDDIR)/mp2000/m4a.o : $(C_SUBDIR)/mp2000/m4a.c Makefile
 	$(BIN_DIR)/./$(PREFIX)gcc -mcpu=arm7tdmi $(RING_FAST_MODE) -mthumb-interwork $(RING_FAST_OPT) -fwrapv $(RING_REORDER_FLAG) -fno-strict-aliasing -ffreestanding -std=gnu89 -Wa,--defsym,MKSC_RING=1 -x cpp-output -c $(OBJ_DIR)/src/mp2000/m4a.i -o $@
 $(C_BUILDDIR)/ringLink.o $(C_BUILDDIR)/ringColor.o $(C_BUILDDIR)/ringSave.o $(C_BUILDDIR)/ringSettings.o $(C_BUILDDIR)/ringOptions.o $(C_BUILDDIR)/ringTimeTrial.o $(C_BUILDDIR)/ringBattleAi.o $(C_BUILDDIR)/ringAutoDrive.o $(C_BUILDDIR)/ringGhostArchive.o $(C_BUILDDIR)/ringGhostWorld.o $(C_BUILDDIR)/ringMirror.o $(C_BUILDDIR)/ringRumble.o $(C_BUILDDIR)/ringSinglePak.o $(C_BUILDDIR)/ringTarget.O3.o $(C_BUILDDIR)/ringProjection.O3.o $(C_BUILDDIR)/ringSoundControl.O3.o $(C_BUILDDIR)/ringIdentity.O3.o $(C_BUILDDIR)/ringMap.O3.o $(C_BUILDDIR)/soundQueries.o $(C_BUILDDIR)/collision.o $(C_BUILDDIR)/actor.o $(C_BUILDDIR)/ghostInput.o $(C_BUILDDIR)/scriptActor.o $(C_BUILDDIR)/battleBalloons.o $(C_BUILDDIR)/save.o $(C_BUILDDIR)/flashStorage.o $(C_BUILDDIR)/oam.O3.o $(C_BUILDDIR)/dmaQueue.o $(C_BUILDDIR)/actorList.O3.o $(C_BUILDDIR)/list.o $(C_BUILDDIR)/script.o $(C_BUILDDIR)/map.o $(C_BUILDDIR)/palette.o $(C_BUILDDIR)/frameHeap.o $(C_BUILDDIR)/track.o $(C_BUILDDIR)/main.o $(C_BUILDDIR)/camera.o : $(C_BUILDDIR)/%.o : $(C_SUBDIR)/%.c Makefile
 	@$(CPP) -MMD -MT $@ $(CPPFLAGS) $< -o $(C_BUILDDIR)/$*.i
-	$(BIN_DIR)/./$(PREFIX)gcc -mcpu=arm7tdmi $(RING_FAST_MODE) -mthumb-interwork $(RING_FAST_OPT) -fwrapv $(RING_REORDER_FLAG) -fno-strict-aliasing -ffreestanding -std=gnu89 -Wa,--defsym,MKSC_RING=1 -x cpp-output -c $(C_BUILDDIR)/$*.i -o $@
+	$(BIN_DIR)/./$(PREFIX)gcc -mcpu=arm7tdmi $(RING_FAST_MODE) -mthumb-interwork $(RING_FAST_OPT) $(RING_WARN_FLAGS) -fwrapv $(RING_REORDER_FLAG) -fno-strict-aliasing -ffreestanding -std=gnu89 -Wa,--defsym,MKSC_RING=1 -x cpp-output -c $(C_BUILDDIR)/$*.i -o $@
 endif
 
 $(C_BUILDDIR)/%.O3.o : $(C_SUBDIR)/%.O3.c

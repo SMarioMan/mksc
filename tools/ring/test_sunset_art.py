@@ -42,6 +42,9 @@ while len(tiles)<length:
    for _ in range(count):tiles.append(tiles[-distance])
   else:tiles.append(cover[at]);at+=1
   if len(tiles)>=length:break
+from saveopts import build_options_save
+sav_path = a.results / f'sunset-{a.sunset_art}.sav'
+build_options_save(a.runner, a.bios, a.rom, sav_path, jp_sunset=is_jp)
 for count in a.players:
  events=[]
  for line in (Path(__file__).parent/'inputs/ring-vs.csv').read_text().splitlines():
@@ -50,7 +53,7 @@ for count in a.players:
  for f,k in ((3000,128),(3040,128),(3400,1),(3900,128),(3940,128),(3980,128)):
   events.extend(((f,0,k),(f+15,0,0)))
  inputs=a.results/f'preview-{count}.csv';inputs.write_text(''.join(f'{f},{i},{k:x}\n'for f,i,k in sorted(events)))
- proc=subprocess.run([str(a.runner),'--ring','--ring-quantum','2048','--rom',str(a.rom),'--bios',str(a.bios),'--players',str(count),'--frames','4300','--input',str(inputs),'--dump','0x06004000','--dump-words',str(length//4),'--screens',str(a.results/f'preview-{count}')],capture_output=True,text=True,timeout=300)
+ proc=subprocess.run([str(a.runner),'--ring','--ring-quantum','2048','--rom',str(a.rom),'--bios',str(a.bios),'--players',str(count),'--frames','4300','--input',str(inputs),'--save-file',str(sav_path),'--save-p2',str(sav_path),'--dump','0x06004000','--dump-words',str(length//4),'--screens',str(a.results/f'preview-{count}')],capture_output=True,text=True,timeout=300)
  (a.results/f'preview-{count}.json').write_text(proc.stdout);(a.results/f'preview-{count}.stderr').write_text(proc.stderr)
  assert proc.returncode==0 and not proc.stderr,proc.stderr
  result=json.loads(proc.stdout);assert result['bios']=='real' and not result['collisions']

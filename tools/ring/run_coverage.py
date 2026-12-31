@@ -27,7 +27,7 @@ def default_suites(root: Path, runner: Path, bios: Path, rom: Path, elf: Path, s
         ('nor-save', ['python3', 'tools/ring/test_nor_save.py', '--runner', runner, '--bios', bios, '--rom', rom, '--elf', elf]),
         ('ghost-archive', ['python3', 'tools/ring/test_ghost_archive.py', '--runner', runner, '--bios', bios, '--rom', rom, '--sym', sym]),
         ('ghost-lifecycle', ['python3', 'tools/ring/test_ghost_lifecycle.py', '--runner', runner, '--bios', bios, '--rom', rom]),
-        ('ghost-determinism', ['python3', 'tools/ring/test_ghost_determinism.py', '--runner', runner, '--bios', bios, '--rom', rom, '--sym', sym, '--workers', '4']),
+        ('ghost-determinism', ['python3', 'tools/ring/test_ghost_determinism.py', '--runner', runner, '--bios', bios, '--rom', rom, '--sym', sym, '--workers', '1']),
         ('ghost-exchange', ['python3', 'tools/ring/test_ghost_exchange.py', '--runner', runner, '--bios', bios, '--rom', rom, '--stock-rom', stock, '--elf', elf]),
         ('ghost-8traded-migration', ['python3', 'tools/ring/test_ghost_8traded_and_migration.py', '--runner', runner, '--bios', bios, '--rom', rom]),
         ('mirror', ['python3', 'tools/ring/test_mirror.py', '--runner', runner, '--bios', bios, '--rom', rom, '--sym', sym]),
@@ -61,7 +61,7 @@ def default_suites(root: Path, runner: Path, bios: Path, rom: Path, elf: Path, s
         ('ring-audio-and-modes', ['python3', 'tools/ring/test_ring_audio_and_modes.py', '--runner', runner, '--bios', bios, '--rom', rom, '--elf', elf]),
         ('options-rumble-singlepak-edges', ['python3', 'tools/ring/test_options_rumble_and_singlepak_edges.py', '--runner', runner, '--bios', bios, '--rom', rom, '--sym', sym, '--elf', elf]),
         ('ghost-erase-flash-recovery', ['python3', 'tools/ring/test_ghost_erase_and_flash_recovery.py', '--runner', runner, '--bios', bios, '--rom', rom]),
-        ('mirror-gp-and-skies', ['python3', 'tools/ring/test_mirror_gp_and_skies.py', '--runner', runner, '--bios', bios, '--rom', rom, '--elf', elf, '--jobs', '2']),
+        ('mirror-gp-and-skies', ['python3', 'tools/ring/test_mirror_gp_and_skies.py', '--runner', runner, '--bios', bios, '--rom', rom, '--elf', elf, '--jobs', '1']),
         ('director-interactive', ['python3', 'tools/ring/test_director_interactive.py', '--runner', runner, '--bios', bios, '--rom', rom, '--elf', elf]),
         ('shared-audio-stereo-8p-rumble', ['python3', 'tools/ring/test_shared_audio_stereo_and_8p_rumble.py', '--runner', runner, '--bios', bios, '--rom', rom, '--elf', elf]),
         ('ring-8p-finish-fault-recovery', ['python3', 'tools/ring/test_ring_8p_finish_and_fault_recovery.py', '--runner', runner, '--bios', bios, '--rom', rom, '--elf', elf]),
@@ -80,6 +80,8 @@ def default_suites(root: Path, runner: Path, bios: Path, rom: Path, elf: Path, s
         ('singlepak-edges', ['python3', 'tools/ring/test_singlepak_edges.py', '--runner', runner, '--bios', bios, '--rom', rom, '--sym', sym]),
         ('audio-pcm-audit', ['python3', 'tools/ring/test_audio_pcm_audit.py', '--runner', runner, '--bios', bios, '--rom', rom, '--sym', sym]),
         ('release-matrix-stress', ['python3', 'tools/ring/test_release_matrix_stress.py', '--runner', runner, '--bios', bios, '--rom', rom, '--elf', elf]),
+        ('save-corruption-fuzz', ['python3', 'tools/ring/test_save_corruption_fuzz.py', '--runner', runner, '--bios', bios, '--rom', rom, '--elf', elf]),
+        ('wave6-coverage-closure', ['python3', 'tools/ring/test_wave6_coverage_closure.py', '--runner', runner, '--bios', bios, '--rom', rom, '--elf', elf]),
     ]
     for name, cmd in optional_new:
         if (root / cmd[1]).exists():
@@ -124,7 +126,7 @@ def main():
     p.add_argument('--elf', type=Path, default=root / 'mksc-ring.elf')
     p.add_argument('--map', type=Path, default=root / 'mksc-ring.map')
     p.add_argument('--sym', type=Path, default=root / 'mksc-ring.sym')
-    p.add_argument('--jobs', type=int, default=4)
+    p.add_argument('--jobs', type=int, default=min(4, os.cpu_count() or 2))
     p.add_argument('--out-cov', type=Path, default=Path('/tmp/mksc_cov_merged.bin'))
     p.add_argument('--out-json', type=Path, default=Path('/tmp/mksc_cov_merged.json'))
     p.add_argument('--cache-dir', type=Path, default=None, help='Persist per-suite .cov files here and skip fresh ones')

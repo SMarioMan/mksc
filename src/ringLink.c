@@ -207,7 +207,7 @@ int ring_sharedAudioMuted(struct MusicPlayerInfo* player, struct SongHeader* son
         for (i = 0; i < state->driverCount; i++)
             if (state->drivers[i]->field79_0xc6 >= ((u16)((isGp ? (state->field7E6 >> 8) : 0x83) << 8))) finished++;
         /* One console finishing must not replace the other racers' music. */
-        return finished < state->driverCount - 1;
+        return finished < (u32)(state->driverCount - 1);
     }
     if (!inRace)
     {
@@ -268,7 +268,7 @@ int ring_keepSharedRaceMusic(void)
         if (state->drivers[i]->field79_0xc6 >= ((u16)((isGp ? (state->field7E6 >> 8) : 0x83) << 8))) finished++;
     /* Native local-finish cleanup stops the BGM before requesting a result
      * song. Preserve its playback position while other humans are racing. */
-    return finished && finished < state->driverCount - 1;
+    return finished && finished < (u32)(state->driverCount - 1);
 }
 /* Derive BGM from the whole race, including shared power-up themes. Native
  * final-lap flag is bit 3. Latch it: finish/spectator setup may clear it. */
@@ -1759,9 +1759,9 @@ void sub_804DCB0(RaceState* state)
         for (i = 1; i < count; i++)
         {
             u8 id = order[i];
-            u32 balloons = state->drivers[id]->field106_0x17d;
+            u32 balloons = (u8)state->drivers[id]->field106_0x17d;
             j = i;
-            while (j && state->drivers[order[j - 1]]->field106_0x17d < balloons)
+            while (j && (u8)state->drivers[order[j - 1]]->field106_0x17d < balloons)
             { order[j] = order[j - 1]; j--; }
             order[j] = id;
         }
@@ -1862,25 +1862,6 @@ static void text(int x, int y, const char* string, u16 color)
         ring_serviceAudio();
         x += 6;
     }
-}
-
-/* Draw the same sixteen-pixel portraits used by the native multiplayer HUD. */
-static void portrait(int x, int y, int menuCharacter)
-{
-    extern const u8 _08062834[];
-    extern const u16 _08062774[];
-    u32 row, col;
-    u32 character = spm_menuCharIdxToCharId(menuCharacter);
-    u32 firstTile = 0x80 + _080EE6FA[character] * 4;
-    for (row = 0; row < 16; row++)
-        for (col = 0; col < 16; col++)
-        {
-            u32 tile = firstTile + (row / 8) * 2 + col / 8;
-            u32 pixel = _08062834[tile * 32 + (row % 8) * 4 + (col % 8) / 2];
-            pixel = (pixel >> ((col & 1) * 4)) & 15;
-            if (pixel) menuPixel(x + col, y + row, 32 + pixel);
-            if (col == 15) ring_serviceAudio();
-        }
 }
 
 static void screen(const char* heading)
@@ -3453,7 +3434,7 @@ bool32 ring_main(void)
     int mode = sResume ? sGame : VS_MODE, engine = sResume ? sEngine : 0;
     int cup = sResume ? sCourse / 4 : 0, course = sResume ? sCourse : 0;
     int retro = sResume ? sRetro : 0;
-    u8 characters[8], ready = 0, ignoreStart = !sResume;
+    u8 characters[8], ignoreStart = !sResume;
     int drawnPhase = -1;
     u16 previous = 0, keys, trigger;
     bool32 discoveryMusicStopped = FALSE;
@@ -3604,7 +3585,7 @@ connected:
                 phase = GAME;
             }
             else if (phase == COURSE) phase = CUP;
-            else { phase = CHARACTERS; ready = 0; }
+            else phase = CHARACTERS;
             /* Consume Back once. CUP -> CHARACTERS must not process the same
              * B edge a second time in the character handler below. */
             continue;

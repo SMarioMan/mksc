@@ -108,30 +108,22 @@ def main():
     py_files = sorted(str(p) for p in list((root / 'tools/release').glob('*.py')) + list((root / 'tools/ring').glob('*.py')))
     step('py-compile', ['python3', '-m', 'py_compile'] + py_files)
 
-    # Build all explicit ROM variants (ringSettings.o-only fast rebuilds after first!)
+    # Build ONLY the single shipping Definitive Edition ROM; individual tests configure
+    # their own runtime Options via save files instead of special compile-time variants.
     def get_variant(name: str, flags: list[str]):
         if a.reuse_builds and all((builds / f'{name}.{ext}').exists() for ext in ('gba', 'elf', 'sym')):
             return builds / f'{name}.gba', builds / f'{name}.elf', builds / f'{name}.sym'
         return build_variant(root, builds, name, flags + voice_flags, a.jobs)
 
     def_rom, def_elf, def_sym = get_variant('definitive', ['--profile', 'definitive'])
-    ms_rom, ms_elf, ms_sym = get_variant('max-stress', ['--profile', 'max-stress'])
-    orig_rom, orig_elf, orig_sym = get_variant(
-        'original-vis',
-        ['--profile', 'definitive', '--balloon-colors', 'original',
-         '--player-markers', 'off', '--minimap-markers', 'original', '--link-scoring', 'original'],
-    )
-    us_rom, us_elf, _ = get_variant('sunset-us', ['--profile', 'definitive', '--sunset-art', 'us'])
-    sb_rom, sb_elf, sb_sym = get_variant(
-        'shared-boot',
-        ['--profile', 'definitive', '--music', 'shared', '--boot-ring'],
-    )
+    ms_rom, ms_elf, ms_sym = def_rom, def_elf, def_sym
     # Restore working mksc-ring.{gba,elf,sym} to the default definitive build
     if not a.reuse_builds:
         for ext in ('gba', 'elf', 'sym'):
             shutil.copyfile(builds / f'definitive.{ext}', root / f'mksc-ring.{ext}')
 
     # 1. Static / Kernel / Unit tests
+    step('static-analysis', ['python3', 'tools/ring/test_static_analysis.py', '--elf', def_elf])
     step('hot-code', ['python3', 'tools/ring/test_hot_code.py', '--elf', def_elf])
     step('restored-audio',
          ['python3', 'tools/ring/test_restored_audio.py', '--rom', def_rom, '--elf', def_elf])
@@ -150,8 +142,7 @@ def main():
     step('options-v2', opt_cmd)
 
     ft_cmd = ['python3', 'tools/ring/test_feature_toggles.py', '--runner', runner, '--bios', bios,
-              '--rom-enhanced', def_rom, '--elf-enhanced', def_elf,
-              '--rom-original', orig_rom, '--elf-original', orig_elf]
+              '--rom', def_rom, '--elf', def_elf]
     if a.preview_dir:
         ft_cmd += ['--out-dir', a.preview_dir]
     step('feature-toggles', ft_cmd)
@@ -276,19 +267,19 @@ def main():
          ['python3', 'tools/ring/test_ring_8p_finish_and_fault_recovery.py', '--runner', runner, '--bios', bios,
           '--rom', def_rom, '--elf', def_elf])
 
-    # 3. Sunset Wilds (both explicit JP and explicit US!), Course Menu, Start Music, Mixed Settings
+    # 3. Sunset Wilds (both JP and US via runtime options!), Course Menu, Start Music, Mixed Settings
     step('sunset-jp',
          ['python3', 'tools/ring/test_sunset_art.py', '--runner', runner, '--bios', bios,
           '--rom', def_rom, '--elf', def_elf, '--sunset-art', 'jp', '--players', '2', '--results', results / 'sunset-jp'])
     step('sunset-us',
          ['python3', 'tools/ring/test_sunset_art.py', '--runner', runner, '--bios', bios,
-          '--rom', us_rom, '--elf', us_elf, '--sunset-art', 'us', '--players', '2', '--results', results / 'sunset-us'])
+          '--rom', def_rom, '--elf', def_elf, '--sunset-art', 'us', '--players', '2', '--results', results / 'sunset-us'])
     step('course-menu',
          ['python3', 'tools/ring/test_course_menu.py', '--runner', runner, '--bios', bios,
           '--rom', def_rom, '--players', '4', '--results', results / 'course-menu'])
     step('start-music-shared',
          ['python3', 'tools/ring/test_start_music.py', '--runner', runner, '--bios', bios,
-          '--rom', sb_rom, '--elf', sb_elf, '--boot-ring', '--players', '4',
+          '--rom', def_rom, '--elf', def_elf, '--shared-audio', '--players', '4',
           '--reference-rom', def_rom, '--reference-elf', def_elf, '--results', results / 'start-music'])
     step('mixed-settings',
          ['python3', 'tools/ring/test_mixed_settings.py', '--runner', runner, '--bios', bios,
@@ -336,6 +327,12 @@ def main():
               '--rom', def_rom, '--sym', def_sym])
     step('release-matrix-stress',
          ['python3', 'tools/ring/test_release_matrix_stress.py', '--runner', runner, '--bios', bios,
+          '--rom', def_rom, '--elf', def_elf])
+    step('save-corruption-fuzz',
+         ['python3', 'tools/ring/test_save_corruption_fuzz.py', '--runner', runner, '--bios', bios,
+          '--rom', def_rom, '--elf', def_elf])
+    step('wave6-coverage-closure',
+         ['python3', 'tools/ring/test_wave6_coverage_closure.py', '--runner', runner, '--bios', bios,
           '--rom', def_rom, '--elf', def_elf])
     if not a.quick:
         step('mirror-all40-sweep',

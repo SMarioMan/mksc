@@ -165,7 +165,7 @@ static u16 computeRaceKeys(RaceState* state, Driver* driver, u32 slot)
     const u16* points;
     u32 cp, cp1, cp2, cp3, cp4, target;
     s32 x, y, p1x, p1y, p2x, p2y, p3x, p3y, p4x, p4y;
-    s32 tx, ty, dx, dy;
+    s32 tx = 0, ty = 0, dx = 0, dy = 0;
     s32 d1, d2, d3;
     u16 desired, ang1, ang12, ang23, ang34;
     s32 turn12, turn13, turn14;

@@ -23,7 +23,7 @@ def load_syms(elf: Path):
 
 
 def run_link(runner, bios, rom, players, frames, events, dump_ranges, screens=None,
-             until_scene=None, barrier_state=None, settle=30):
+             until_scene=None, barrier_state=None, settle=30, save_file=None):
     with tempfile.TemporaryDirectory() as td:
         csv_path = Path(td) / 'in.csv'
         csv_path.write_text(''.join(f'{f},{p},{k:x}\n' for f, p, k in sorted(events)))
@@ -37,6 +37,10 @@ def run_link(runner, bios, rom, players, frames, events, dump_ranges, screens=No
             '--input', str(csv_path),
             '--dump', hex(lo), '--dump-words', str(words),
         ]
+        if save_file is not None:
+            cmd += ['--save-file', str(save_file)]
+            if players >= 2:
+                cmd += ['--save-p2', str(save_file)]
         if screens is not None:
             cmd += ['--screens', str(screens)]
         if until_scene is not None:
@@ -89,32 +93,52 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--runner', type=Path, default=Path('/home/antigravity/mgba/build/mgba-link'))
     p.add_argument('--bios', type=Path, required=True)
-    p.add_argument('--rom-enhanced', type=Path, required=True)
-    p.add_argument('--elf-enhanced', type=Path, required=True)
-    p.add_argument('--rom-original', type=Path, required=True)
-    p.add_argument('--elf-original', type=Path, required=True)
+    p.add_argument('--rom', type=Path, default=None, help='Single shipping Definitive ROM (configures toggles at runtime via save file)')
+    p.add_argument('--elf', type=Path, default=None)
+    p.add_argument('--rom-enhanced', type=Path, default=None)
+    p.add_argument('--elf-enhanced', type=Path, default=None)
+    p.add_argument('--rom-original', type=Path, default=None)
+    p.add_argument('--elf-original', type=Path, default=None)
     p.add_argument('--out-dir', type=Path, default=None)
     a = p.parse_args()
 
-    syms_e = load_syms(a.elf_enhanced)
-    syms_o = load_syms(a.elf_original)
+    rom_e = a.rom_enhanced or a.rom or Path('mksc-ring.gba')
+    elf_e = a.elf_enhanced or a.elf or Path('mksc-ring.elf')
+    rom_o = a.rom_original or rom_e
+    elf_o = a.elf_original or elf_e
+
+    syms_e = load_syms(elf_e)
+    syms_o = load_syms(elf_o)
 
     with tempfile.TemporaryDirectory() as td:
         td = Path(td)
         if a.out_dir:
             a.out_dir.mkdir(parents=True, exist_ok=True)
 
+        sav_enh = None
+        sav_orig = None
+        if rom_o == rom_e:
+            from saveopts import build_options_save
+            sav_enh = build_options_save(
+                a.runner, a.bios, rom_e, td / 'enhanced.sav',
+                balloon_colors=True, player_markers=True, minimap_colors=True, modern_scoring=True,
+            )
+            sav_orig = build_options_save(
+                a.runner, a.bios, rom_e, td / 'original.sav', base_sav=sav_enh,
+                balloon_colors=False, player_markers=False, minimap_colors=False, modern_scoring=False,
+            )
+
         # 1. 2P Battle: COLORED vs ORIGINAL balloons (plus markers & minimap)
         ev_b = build_events('battle', players=2)
         d_be, base_be = run_link(
-            a.runner, a.bios, a.rom_enhanced, 2, 4150, ev_b,
+            a.runner, a.bios, rom_e, 2, 4150, ev_b,
             [(syms_e['ring_identityAllocated'], 1), (syms_e['ring_identityPalettePatched'], 1)],
-            screens=td / 'battle_enh',
+            screens=td / 'battle_enh', save_file=sav_enh,
         )
         d_bo, base_bo = run_link(
-            a.runner, a.bios, a.rom_original, 2, 4150, ev_b,
+            a.runner, a.bios, rom_o, 2, 4150, ev_b,
             [(syms_o['ring_identityAllocated'], 1), (syms_o['ring_identityPalettePatched'], 1)],
-            screens=td / 'battle_org',
+            screens=td / 'battle_org', save_file=sav_orig,
         )
         alloc_be = read_u32(d_be['nodes'][1]['dump'], base_be, syms_e['ring_identityAllocated'])
         alloc_bo = read_u32(d_bo['nodes'][1]['dump'], base_bo, syms_o['ring_identityAllocated'])
@@ -159,9 +183,9 @@ def main():
         # and P2..P5/P7..P8 world balloons must not fall back to P1's stock red color.
         ev_b8 = build_events('battle', players=8)
         d_b8, _ = run_link(
-            a.runner, a.bios, a.rom_enhanced, 8, 4150, ev_b8,
+            a.runner, a.bios, rom_e, 8, 4150, ev_b8,
             [(0x07000000, 256)],
-            screens=td / 'battle8_enh',
+            screens=td / 'battle8_enh', save_file=sav_enh,
         )
         own_balloon_tiles = []
         for slot in range(8):
@@ -202,14 +226,14 @@ def main():
         # 2. 2P VS: PLAYER MARKERS ON + MINIMAP COLORED vs PLAYER MARKERS OFF + MINIMAP ORIGINAL
         ev_v = build_events('vs', players=2)
         d_ve, base_ve = run_link(
-            a.runner, a.bios, a.rom_enhanced, 2, 4150, ev_v,
+            a.runner, a.bios, rom_e, 2, 4150, ev_v,
             [(syms_e['ring_identityAllocated'], 1), (syms_e['ring_identityPalettePatched'], 1)],
-            screens=td / 'vs_enh',
+            screens=td / 'vs_enh', save_file=sav_enh,
         )
         d_vo, base_vo = run_link(
-            a.runner, a.bios, a.rom_original, 2, 4150, ev_v,
+            a.runner, a.bios, rom_o, 2, 4150, ev_v,
             [(syms_o['ring_identityAllocated'], 1), (syms_o['ring_identityPalettePatched'], 1)],
-            screens=td / 'vs_org',
+            screens=td / 'vs_org', save_file=sav_orig,
         )
         alloc_ve = read_u32(d_ve['nodes'][1]['dump'], base_ve, syms_e['ring_identityAllocated'])
         alloc_vo = read_u32(d_vo['nodes'][1]['dump'], base_vo, syms_o['ring_identityAllocated'])
@@ -229,14 +253,15 @@ def main():
 
         # 3. 2P Battle finish: LINK SCORING MODERN (10/8) vs ORIGINAL (1/0)
         ev_fin = build_events('battle', players=2, finish_battle=True)
-        for label, rom, syms, want_scores in (
-            ('MODERN', a.rom_enhanced, syms_e, [10, 8]),
-            ('ORIGINAL', a.rom_original, syms_o, [1, 0]),
+        for label, rom, syms, sav, want_scores in (
+            ('MODERN', rom_e, syms_e, sav_enh, [10, 8]),
+            ('ORIGINAL', rom_o, syms_o, sav_orig, [1, 0]),
         ):
             d_fin, base_fin = run_link(
                 a.runner, a.bios, rom, 2, 30000, ev_fin,
                 [(syms['sPlaces'], 2), (syms['sRoundScores'], 4)],
                 until_scene=syms['results_main'] | 1, barrier_state=syms['sRing'], settle=30,
+                save_file=sav,
             )
             for node in d_fin['nodes']:
                 assert node['game']['sceneMain'] == (syms['results_main'] | 1)

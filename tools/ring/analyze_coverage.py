@@ -119,7 +119,7 @@ def analyze(elf_path: Path, map_path: Path, cov_path: Path, out_json: Path | Non
             addr = int(m.group(1), 16)
             name = m.group(2)
             obj = find_obj(ranges, addr)
-            if obj:
+            if obj and not name.startswith('CSWTCH.'):
                 cur_fn = name
                 cur_obj = obj
                 fn_stats[(obj, name)] = {'addr': addr, 'total': 0, 'hit': 0}

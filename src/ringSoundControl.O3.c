@@ -212,7 +212,7 @@ void m4aMPlayVolumeControl(struct MusicPlayerInfo* player, u16 selected, u16 vol
     if (isBgm || isLocalEngine)
         return;
 
-    count = NUM_MUSIC_PLAYERS;
+    count = (u32)gNumMusicPlayers;
     for (i = 0; i < count; i++)
     {
         if (gMPlayTable[i].info == player)

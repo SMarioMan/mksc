@@ -13,6 +13,7 @@ for key in ('runner', 'rom', 'elf', 'bios', 'results'):
 p.add_argument('--players', type=int, choices=range(2, 9), default=8)
 p.add_argument('--host', type=int, default=0)
 p.add_argument('--boot-ring', action='store_true')
+p.add_argument('--shared-audio', action='store_true')
 p.add_argument('--reference-rom', type=Path, help='Normal-audio build used as the native countdown timing oracle')
 p.add_argument('--reference-elf', type=Path)
 p.add_argument('--reference-boot-ring', action='store_true')
@@ -22,6 +23,11 @@ if bool(a.reference_rom) != bool(a.reference_elf):
 if not 0 <= a.host < a.players:
     p.error('The host must exist in the session')
 a.results.mkdir(parents=True, exist_ok=True)
+sav_path = None
+if a.shared_audio or a.boot_ring:
+    from saveopts import build_options_save
+    sav_path = a.results / 'start-music-opts.sav'
+    build_options_save(a.runner, a.bios, a.rom, sav_path, shared_audio=a.shared_audio, boot_ring=a.boot_ring)
 symbols = {}
 for line in subprocess.check_output(['arm-none-eabi-nm', '-n', str(a.elf)], text=True).splitlines():
     fields = line.split()
@@ -54,6 +60,8 @@ for mode in ('vs', 'battle', 'gp'):
                            '--players', str(a.players), '--frames', '4600', '--input', str(inputs),
                            '--video-from', '2000', '--video-log', str(video), '--barrier-before-input',
                            '--barrier-state', hex(symbols['sRing'])]
+    if sav_path is not None:
+        command += ['--save-file', str(sav_path)]
     proc = subprocess.run(command, capture_output=True, text=True, timeout=300)
     (a.results / (mode + '.json')).write_text(proc.stdout)
     (a.results / (mode + '.stderr')).write_text(proc.stderr)

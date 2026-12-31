@@ -71,7 +71,7 @@ void race_updateNearbyTargets(Driver* driver)
     bool32 currentResponded = (driver->character & 8) || (driver->field26_0x6e & 15) || driver->actor.drawScale > 511;
     unsigned nrCheckpoints = state->nrCheckpoints;
     unsigned cp = driver->checkpos32 & 127;
-    unsigned prev = (cp ? cp - 1 : (u8)nrCheckpoints - 1) & 255;
+    unsigned prev = (cp ? cp - 1u : (unsigned)((u8)nrCheckpoints - 1u)) & 255u;
     unsigned next = cp == nrCheckpoints - 1 ? 0 : cp + 1;
     int depth = driver->actor.drawPos.y;
     Driver* const* drivers = state->drivers;

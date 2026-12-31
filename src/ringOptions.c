@@ -7,7 +7,7 @@
 #include "title.h"
 #include "oam.h"
 #include "vcount.h"
-#include "sound.h"
+#include "mp2000/m4a.h"
 #include "songs.h"
 #include "ringLink.h"
 #include "ringSettings.h"
@@ -144,11 +144,6 @@ static void optVblank(void)
         REG_DISPCNT ^= 0x10;
         sOptPageReady = 0;
     }
-}
-
-static u16* optBackBuf(void)
-{
-    return (u16*)((REG_DISPCNT & 0x10) ? VRAM : VRAM + 0xA000);
 }
 
 /* EWRAM shadow buffer covering active UI scanlines y = 6..153 (148 * 240 = 35,520 B).
@@ -623,8 +618,8 @@ static void optToggleRow(int row, int dir, int playingId, bool32 fastTempo)
     case OPT_ROW_COLOR:
         {
             int cur = (int)ringSettings_getColorProfile() + dir;
-            if (cur < 0) cur = RING_COLOR_OPT_GBP;
-            if (cur > RING_COLOR_OPT_GBP) cur = RING_COLOR_OPT_AUTO;
+            if (cur < 0) cur = (int)RING_COLOR_OPT_GBP;
+            if (cur > (int)RING_COLOR_OPT_GBP) cur = (int)RING_COLOR_OPT_AUTO;
             ringSettings_setColorProfile((u8)cur);
             ring_transformPalette(sOptPalette, (u16*)PLTT, 16);
         }
@@ -854,15 +849,15 @@ static void optDrawFrame(int tab, int cursor, int optScroll, int bgmIdx, int sfx
 
 static void optStopSfxPlayers(void)
 {
-    u32 i;
-    for (i = 1; i < NUM_MUSIC_PLAYERS; i++)
+    u32 i, count = (u32)gNumMusicPlayers;
+    for (i = 1; i < count; i++)
         m4aMPlayStop(gMPlayTable[i].info);
 }
 
 static bool32 optAnyAudioPlaying(void)
 {
-    u32 i;
-    for (i = 0; i < NUM_MUSIC_PLAYERS; i++)
+    u32 i, count = (u32)gNumMusicPlayers;
+    for (i = 0; i < count; i++)
     {
         struct MusicPlayerInfo* info = gMPlayTable[i].info;
         if ((info->status & MUSICPLAYER_STATUS_TRACK) &&

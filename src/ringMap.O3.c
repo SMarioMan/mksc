@@ -165,9 +165,9 @@ static u8 pickAutoDirectorTarget(RaceState* state)
         for (i = 0; i < count; i++)
         {
             Driver* d = state->drivers[i];
-            if (d && d->field106_0x17d > bestBalloons)
+            if (d && (u8)d->field106_0x17d > bestBalloons)
             {
-                bestBalloons = d->field106_0x17d;
+                bestBalloons = (u8)d->field106_0x17d;
                 best = (u8)i;
             }
         }
@@ -196,7 +196,7 @@ void ringDirector_pollLocalControls(void)
 {
     RaceState* state = &gSceneState.raceState;
     u16 held, trig;
-    if (!ring_isMapDisplay() || gSceneState.sceneMainFunc != race_main)
+    if (!ring_isMapDisplay() || (void*)gSceneState.sceneMainFunc != (void*)race_main)
         return;
     held = (u16)(~REG_KEYINPUT & 0x3FF);
     trig = (u16)(held & ~sDirectorPrevKeys);
