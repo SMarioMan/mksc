@@ -262,6 +262,14 @@ $(OBJ_DIR)/data/mbChild.o: $(OBJ_DIR)/mbChild.bin
 
 $(OBJ_DIR)/asm/ringBattleData.o: $(OBJ_DIR)/retro-battle.stamp
 $(C_BUILDDIR)/ringSettings.o: $(OBJ_DIR)/retro-battle.stamp
+
+.PHONY: FORCE
+$(OBJ_DIR)/ring-flags.stamp: FORCE
+	@mkdir -p $(OBJ_DIR)
+	@printf '%s\n' '$(CPPFLAGS)|$(ASFLAGS)' > $@.tmp
+	@if cmp -s $@.tmp $@ 2>/dev/null; then rm -f $@.tmp; else mv $@.tmp $@; fi
+
+$(C_OBJS) $(ASM_OBJS): $(OBJ_DIR)/ring-flags.stamp
 endif
 
 $(DATA_BUILDDIR)/%.o : $(DATA_SUBDIR)/%.bin

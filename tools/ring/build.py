@@ -453,6 +453,13 @@ def main():
 
     rom_path = root / 'mksc-ring.gba'
     rom_bytes = rom_path.read_bytes()
+    if n64_voices:
+        for marker in (b'N64 US', b'N64 JP'):
+            if marker not in rom_bytes:
+                raise RuntimeError(
+                    f'N64 voices were enabled but {marker!r} is missing from {rom_path.name} '
+                    '(stale ringOptions.o?)'
+                )
     used = len(rom_bytes.rstrip(b'\xff'))
     print(f'Built {rom_path.name}: {len(rom_bytes)} B ({len(rom_bytes)/1048576:.3f} MiB), '
           f'used {used} B ({used/1048576:.3f} MiB), '
