@@ -144,14 +144,17 @@ static void uploadSplitHudSprite(s32 deltaFrames)
         }
     }
 
-    CpuCopy16(tiles, (void*)(OBJ_VRAM0 + 0x7E00), 256 * sizeof(u16));
+    /* Use unused driver slot 6 (tiles 0x380..0x38F, OBJ_VRAM0 + 0x7000) so we
+     * never collide with Player 1 (0x200..0x23F), Ghost (0x240..0x27F), or the
+     * 64x64 affine speedometer needle (0x3C0..0x3FF). */
+    CpuCopy16(tiles, (void*)(OBJ_VRAM0 + 0x7000), 256 * sizeof(u16));
 
-    /* Use OBJ palette 8 (unused in 1P Time Trial) for green/red/white split colors */
+    /* Use OBJ palette 15 (Player 8 slot, unused in 1P Time Trial; palette 8 is Player 1's kart). */
     objPltt = pltt_getBuffer(PLTT_BUFFER_OBJ);
-    objPltt[8 * 16 + 1] = 0x0000; /* black outline */
-    objPltt[8 * 16 + 2] = 0x1FE0; /* bright green (- faster) */
-    objPltt[8 * 16 + 3] = 0x10BF; /* bright red (+ slower) */
-    objPltt[8 * 16 + 4] = 0x7FFF; /* white (0.00 even) */
+    objPltt[15 * 16 + 1] = 0x0000; /* black outline */
+    objPltt[15 * 16 + 2] = 0x1FE0; /* bright green (- faster) */
+    objPltt[15 * 16 + 3] = 0x10BF; /* bright red (+ slower) */
+    objPltt[15 * 16 + 4] = 0x7FFF; /* white (0.00 even) */
     pltt_setDirtyFlag(TRUE);
 }
 
@@ -276,8 +279,8 @@ void ringTimeTrial_renderHud(void)
 {
     static const u16 splitCells[] = {
         2,
-        0x40F8, 0x81E0, 0x83F0, /* left 32x16, palette 8, tile 0x3F0 */
-        0x40F8, 0x8000, 0x83F8  /* right 32x16, palette 8, tile 0x3F8 */
+        0x40F8, 0x81E0, 0xF380, /* left 32x16, palette 15, tile 0x380 */
+        0x40F8, 0x8000, 0xF388  /* right 32x16, palette 15, tile 0x388 */
     };
     Vec2s16 pos;
     if (!gRingTtDeltaTimer || !ringSettings_ttLapDeltas())

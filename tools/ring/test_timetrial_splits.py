@@ -84,32 +84,39 @@ def main():
     # 1. Auto-drive Peach Circuit Time Trial across Lap 1 -> Lap 2 -> Lap 3.
     #    Crossing Lap 1 and Lap 2 triggers uploadSplitHudSprite() and increments gRingTtHudRenderedCount.
     ev = enter_tt_peach_events(420)
+    _, needle_lap1 = run_emu(a.runner, a.bios, a.rom, 2600, ev, 0x06017800, dump_words=512, autodrive_frame=2300)
+    _, pal15_lap1 = run_emu(a.runner, a.bios, a.rom, 2600, ev, 0x050003E0, dump_words=8, autodrive_frame=2300)
     _, dump_on = run_emu(a.runner, a.bios, a.rom, 5800, ev, tt_base, dump_words=tt_words, autodrive_frame=2300)
+    _, needle_lap2 = run_emu(a.runner, a.bios, a.rom, 5800, ev, 0x06017800, dump_words=512, autodrive_frame=2300)
+    _, pal8_lap2 = run_emu(a.runner, a.bios, a.rom, 5800, ev, 0x05000300, dump_words=8, autodrive_frame=2300)
+    _, pal15_lap2 = run_emu(a.runner, a.bios, a.rom, 5800, ev, 0x050003E0, dump_words=8, autodrive_frame=2300)
     last_delta = dump_on[delta_idx] if dump_on[delta_idx] < 0x80000000 else dump_on[delta_idx] - 0x100000000
     hud_rendered = dump_on[hud_idx]
     assert hud_rendered >= 60, (
         f'Expected gRingTtHudRenderedCount >= 60 after crossing laps in Time Trial, got {hud_rendered}'
     )
-    print(f'PASS Time Trial Lap Split HUD: hud_rendered={hud_rendered}, last_delta={last_delta}')
+    assert needle_lap2 == needle_lap1, (
+        'Time Trial Lap Split HUD corrupted speedometer needle OBJ VRAM (0x06017800..0x06017FFF)!'
+    )
+    assert (pal8_lap2[0] >> 16) != 0, (
+        'Time Trial Lap Split HUD corrupted Player 1 kart OBJ palette 8 entry 1!'
+    )
+    assert all(w == 0 for w in pal15_lap1) and pal15_lap2[1] != 0, (
+        f'Expected split HUD to populate unused OBJ palette 15 (before={pal15_lap1[:3]}, after={pal15_lap2[:3]})'
+    )
+    print(f'PASS Time Trial Lap Split HUD: hud_rendered={hud_rendered}, last_delta={last_delta}, '
+          f'speedometer VRAM intact & split HUD isolated in OBJ pal 15')
 
     # 2. Verify TT LAP DELTAS: OFF suppresses HUD rendering even when crossing laps.
-    ev_off = []
-    press(ev_off, 0, 420, START, 8)
-    press(ev_off, 0, 500, START, 8)
-    press(ev_off, 0, 570, DOWN, 6)
-    press(ev_off, 0, 590, DOWN, 6)
-    press(ev_off, 0, 610, DOWN, 6)
-    press(ev_off, 0, 640, A, 6)  # Enter Options
-    f = 720
-    for _ in range(tt_deltas_row):
-        press(ev_off, 0, f, DOWN, 6)
-        f += 14
-    press(ev_off, 0, f + 10, RIGHT, 6)  # TT LAP DELTAS: ON -> OFF
-    press(ev_off, 0, f + 35, B, 6)      # Exit & save
-    t0 = f + 200
-    ev_off += enter_tt_peach_events(t0)
-    _, dump_off = run_emu(a.runner, a.bios, a.rom, t0 + 4400, ev_off, tt_base, dump_words=tt_words,
-                          autodrive_frame=t0 + 1880)
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import saveopts
+    with tempfile.TemporaryDirectory() as td:
+        off_sav = Path(td) / 'tt_off.sav'
+        saveopts.build_options_save(a.runner, a.bios, a.rom, off_sav, tt_splits=False)
+        ev_off = enter_tt_peach_events(420)
+        _, dump_off = run_emu(a.runner, a.bios, a.rom, 5800, ev_off, tt_base, dump_words=tt_words,
+                              autodrive_frame=2300, save_file=off_sav)
     hud_off = dump_off[hud_idx]
     assert hud_off == 0, f'Expected gRingTtHudRenderedCount==0 with TT LAP DELTAS OFF, got {hud_off}'
     print('PASS Time Trial Lap Split HUD OFF option: 0 split sprites rendered')
