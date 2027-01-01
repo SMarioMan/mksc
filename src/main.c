@@ -144,9 +144,6 @@ static bool32 main_ringPublicationFits(u32 line)
 {
     DmaQueueEntry* entry = (DmaQueueEntry*)dmaq_getVBlankDmaQueue()->list.head;
     u32 cycles = 6000 + ring_identityPublicationCost();
-    /* The display client replaces streamed perspective tiles with its
-     * complete overview and marker atlas after the native DMA queue. */
-    if (ring_isMapDisplay()) cycles += 20480;
     /* Conservative DMA3 cost (~2 cycles/byte) plus chunk setup, leaving seven
      * scanlines for the native callback/IRQ tail (221..227) so gfxOverruns==0. */
     while (entry)
@@ -168,6 +165,103 @@ void __wrap_irq_updateMask(int mode, int mask)
     /* GBA hardware rule: never mutate REG_IE while REG_IME=1 and CPSR.I=0. */
     REG_IME = 0;
     __real_irq_updateMask(mode, mask);
+}
+
+/* GBA hardware rule: never invoke BIOS SWI (CpuSet/CpuFastSet) inside an IRQ
+ * handler, because preempting a main-thread SWI clobbers LR_svc/SPSR_svc.
+ * Stock animated course VBlank callbacks (e.g. Battle Course 2) call
+ * CpuFastSet/CpuSet directly inside VBlank IRQ, so replace both with pure
+ * CPU loops in RING=1 builds. Poll UART every 256 bytes when called during
+ * VBlank so large animated-tile copies never cause UART RX overruns. */
+void __wrap_CpuFastSet(const void *src, void *dest, u32 control)
+{
+    u32 count = control & 0x1FFFFFu;
+    u32 blocks = (count + 7u) >> 3;
+    u32 *d = (u32 *)((u32)dest & ~3u);
+    const u32 *s = (const u32 *)((u32)src & ~3u);
+    if (!blocks)
+        return;
+    if (control & (1u << 24))
+    {
+        u32 val = *s;
+        do
+        {
+            d[0] = val; d[1] = val; d[2] = val; d[3] = val;
+            d[4] = val; d[5] = val; d[6] = val; d[7] = val;
+            d += 8;
+            if ((blocks & 7u) == 0)
+                ring_pollUartInVblank();
+        } while (--blocks);
+    }
+    else
+    {
+        do
+        {
+            u32 w0 = s[0], w1 = s[1], w2 = s[2], w3 = s[3];
+            u32 w4 = s[4], w5 = s[5], w6 = s[6], w7 = s[7];
+            d[0] = w0; d[1] = w1; d[2] = w2; d[3] = w3;
+            d[4] = w4; d[5] = w5; d[6] = w6; d[7] = w7;
+            s += 8;
+            d += 8;
+            if ((blocks & 7u) == 0)
+                ring_pollUartInVblank();
+        } while (--blocks);
+    }
+}
+
+void __wrap_CpuSet(const void *src, void *dest, u32 control)
+{
+    u32 count = control & 0x1FFFFFu;
+    if (!count)
+        return;
+    if (control & (1u << 26))
+    {
+        const u32 *s = (const u32 *)((u32)src & ~3u);
+        u32 *d = (u32 *)((u32)dest & ~3u);
+        if (control & (1u << 24))
+        {
+            u32 val = *s;
+            do
+            {
+                *d++ = val;
+                if ((count & 63u) == 0)
+                    ring_pollUartInVblank();
+            } while (--count);
+        }
+        else
+        {
+            do
+            {
+                *d++ = *s++;
+                if ((count & 63u) == 0)
+                    ring_pollUartInVblank();
+            } while (--count);
+        }
+    }
+    else
+    {
+        const u16 *s = (const u16 *)((u32)src & ~1u);
+        u16 *d = (u16 *)((u32)dest & ~1u);
+        if (control & (1u << 24))
+        {
+            u16 val = *s;
+            do
+            {
+                *d++ = val;
+                if ((count & 127u) == 0)
+                    ring_pollUartInVblank();
+            } while (--count);
+        }
+        else
+        {
+            do
+            {
+                *d++ = *s++;
+                if ((count & 127u) == 0)
+                    ring_pollUartInVblank();
+            } while (--count);
+        }
+    }
 }
 
 bool32 main_tryPublishRingGraphics(void)

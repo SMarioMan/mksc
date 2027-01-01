@@ -25,6 +25,7 @@ u8 gRingSubpixelWasActive;
  * menus, race collision, OAM, and ghost paths stay well off sp_usr. */
 u32 ring_ewramScratch[128];
 u32 ring_balloonOffsetCache[16];
+u8 ring_affineHash[64] __attribute__((aligned(4)));
 
 void ring_resetSubpixel(void)
 {

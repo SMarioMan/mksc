@@ -96,7 +96,7 @@ ASFLAGS += --defsym MKSC_RING_SINGLEPAK_BOOT=1
 endif
 LD_SCRIPT := build-ring/ld_script.ld
 SYMBOL_FILE := build-ring/symbols.txt
-RING_WRAP_FLAGS := --wrap=irq_updateMask
+RING_WRAP_FLAGS := --wrap=irq_updateMask --wrap=CpuFastSet --wrap=CpuSet
 endif
 
 C_SUBDIR = src

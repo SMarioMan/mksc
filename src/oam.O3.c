@@ -221,6 +221,7 @@ static bool32 ring_renderSingleScaledCell(OamCell* cell, BalloonOffsetCache* cac
         }
     }
     {
+        extern u8 ring_affineHash[64];
         int reused = 0;
         s16 pa = cell->affinePa, pb = cell->affinePb, pc = cell->affinePc, pd = cell->affinePd;
         if (attr1 & 0x1000) { pa = -pa; pb = -pb; cell->affinePa = pa; cell->affinePb = pb; }
@@ -246,38 +247,41 @@ static bool32 ring_renderSingleScaledCell(OamCell* cell, BalloonOffsetCache* cac
         }
         if (!reused)
         {
-            int k;
-            for (k = affine - 1; k >= 0; k--)
+            u32 h = ((u32)(u16)pa ^ ((u32)(u16)pa >> 6) ^ ((u32)(u16)pd >> 2) ^ ((u32)(u16)pb << 2) ^ ((u32)(u16)pc << 4)) & 63u;
+            u32 slot;
+            while ((slot = ring_affineHash[h]) != 0xFFu)
             {
-                const u16* prevAff = &sBuffer[3 + (k << 4)];
+                const u16* prevAff = &sBuffer[3 + (slot << 4)];
                 if (prevAff[0] == (u16)pa &&
                     prevAff[4] == (u16)pb &&
                     prevAff[8] == (u16)pc &&
                     prevAff[12] == (u16)pd)
                 {
-                    affine = k;
+                    affine = (int)slot;
                     reused = 1;
                     if (id >= 0) ring_balloonAffineIndex[id] = affine;
                     break;
                 }
+                h = (h + 1u) & 63u;
             }
-        }
-        if (!reused)
-        {
-            if (affine > 31)
+            if (!reused)
             {
-                if (!cache) return -1;
-                affine = ring_findClosestAffineMtx(pa, pb, pc, pd);
-            }
-            else
-            {
-                u16* aff = &sBuffer[3 + (affine << 4)];
-                aff[0] = pa;
-                aff[4] = pb;
-                aff[8] = pc;
-                aff[12] = pd;
-                sNextAffineId = affine + 1;
-                if (id >= 0) ring_balloonAffineIndex[id] = affine;
+                if (affine > 31)
+                {
+                    if (!cache) return -1;
+                    affine = ring_findClosestAffineMtx(pa, pb, pc, pd);
+                }
+                else
+                {
+                    u16* aff = &sBuffer[3 + (affine << 4)];
+                    aff[0] = pa;
+                    aff[4] = pb;
+                    aff[8] = pc;
+                    aff[12] = pd;
+                    ring_affineHash[h] = (u8)affine;
+                    sNextAffineId = affine + 1;
+                    if (id >= 0) ring_balloonAffineIndex[id] = affine;
+                }
             }
         }
     }
@@ -1316,6 +1320,12 @@ void oam_init(void)
         if (ring_needsLargeSpriteQueue()) ring_allocateSpriteQueue();
     }
     for (i = 0; i < 8; i++) ring_balloonAffineIndex[i] = 255;
+    {
+        extern u8 ring_affineHash[64];
+        u32* ah = (u32*)ring_affineHash;
+        int k;
+        for (k = 0; k < 16; k++) ah[k] = 0xFFFFFFFFu;
+    }
 #endif
     sNextAffineId = 0;
     i = 0;
@@ -1368,6 +1378,12 @@ void oam_reset(void)
         ring_resetSubpixel();
     ((u32*)ring_balloonAffineIndex)[0] = 0xFFFFFFFFu;
     ((u32*)ring_balloonAffineIndex)[1] = 0xFFFFFFFFu;
+    {
+        extern u8 ring_affineHash[64];
+        u32* ah = (u32*)ring_affineHash;
+        int k;
+        for (k = 0; k < 16; k++) ah[k] = 0xFFFFFFFFu;
+    }
 #endif
     sNextAffineId = 0;
     sCellListHead = 0;

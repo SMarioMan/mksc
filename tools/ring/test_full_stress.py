@@ -36,49 +36,17 @@ def press(events, player, frame, keys, dur=6):
 
 
 def create_max_stress_save(runner: Path, bios: Path, rom: Path, has_n64: bool, sav_path: Path):
-    """Configure Options: Battle CPU Fill=8P (2), Voices=N64 US (1 if present),
-    Rumble=CART (2), Unlock All=ON, then save to sav_path."""
-    v = 1 if has_n64 else 0
-    ev = []
-    press(ev, 0, 420, START)
-    press(ev, 0, 500, START)
-    press(ev, 0, 570, DOWN)   # Multi
-    press(ev, 0, 590, DOWN)   # Ring
-    press(ev, 0, 610, DOWN)   # Options
-    press(ev, 0, 640, A)
-    f = 720
-    cur_row = 0
-
-    def goto_and_right(target_row: int, taps: int):
-        nonlocal cur_row, f
-        while cur_row < target_row:
-            press(ev, 0, f, DOWN, dur=4)
-            f += 12
-            cur_row += 1
-        for _ in range(taps):
-            press(ev, 0, f, RIGHT, dur=4)
-            f += 12
-
-    goto_and_right(1, 2)         # Battle CPU Fill: OFF -> 4P -> 8P
-    if has_n64:
-        goto_and_right(7, 1)     # Voices: Original/default -> cycle to ensure active
-    goto_and_right(16 + v, 2)    # Rumble: AUTO -> GBP -> CART
-    goto_and_right(18 + v, 1)    # Unlock All: OFF -> ON (so Special Cup / Retro Battle unlocked)
-    f += 16
-    press(ev, 0, f, B, dur=6)
-    end_f = f + 90
-
-    with tempfile.TemporaryDirectory() as td:
-        inp = Path(td) / 'opt.csv'
-        inp.write_text('\n'.join(f'{fr},{pl},{k:x}' for fr, pl, k in sorted(ev)) + '\n')
-        res = subprocess.run([
-            str(runner), '--players', '1',
-            '--rom', str(rom), '--bios', str(bios),
-            '--input', str(inp), '--frames', str(end_f),
-            '--save-file', str(sav_path),
-        ], capture_output=True, text=True, timeout=90)
-        if res.returncode != 0:
-            raise RuntimeError(f'create_max_stress_save failed: {res.stderr}')
+    """Build a 64 KiB Flash64 save with max-stress features enabled via saveopts."""
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import saveopts
+    saveopts.build_options_save(
+        runner, bios, rom, sav_path,
+        cpu_fill=8,
+        rumble_mode=3,   # CART rumble
+        voice_mode=1 if has_n64 else 0,
+        unlock_all=True,
+    )
 
 
 def test_1p_battle_8karts(runner: Path, bios: Path, rom: Path, syms: dict[str, int], sav_path: Path):
@@ -174,12 +142,12 @@ def test_8p_stress(root: Path, runner: Path, bios: Path, rom: Path, syms: dict[s
             # 8P VS Special Cup -> Rainbow Road (cup 4, course 3)
             # In VS track select: DOWN x4 -> Special Cup, A, DOWN x3 -> Rainbow Road, A, A
             for f, k in (
-                (2750, DOWN), (2800, DOWN), (2850, DOWN), (2900, DOWN), (2980, A),
-                (3120, DOWN), (3170, DOWN), (3220, DOWN), (3300, A), (3420, A),
+                (3000, DOWN), (3040, DOWN), (3080, DOWN), (3120, DOWN), (3400, A),
+                (3900, DOWN), (3940, DOWN), (3980, DOWN), (4300, A), (4600, A),
             ):
-                rows.extend([(f, 0, k), (f + 12, 0, 0)])
-            autodrive_args = ['--autodrive-frame', '4200']
-            vid_from = 4400
+                rows.extend([(f, 0, k), (f + 15, 0, 0)])
+            autodrive_args = ['--autodrive-frame', '5000']
+            vid_from = 5200
 
         inp = td_path / f'{mode}.csv'
         inp.write_text(''.join(f'{f},{s},{k:x}\n' for f, s, k in sorted(rows)))
@@ -254,7 +222,7 @@ def main():
         create_max_stress_save(a.runner, a.bios, a.rom, has_n64, sav)
         test_1p_battle_8karts(a.runner, a.bios, a.rom, syms, sav)
         test_8p_stress(root, a.runner, a.bios, a.rom, syms, sav, 'battle_retro', 23408, 5200)
-        test_8p_stress(root, a.runner, a.bios, a.rom, syms, sav, 'vs_rainbow', 35112, 5800)
+        test_8p_stress(root, a.runner, a.bios, a.rom, syms, sav, 'vs_rainbow', 35112, 6000)
 
 
 if __name__ == '__main__':

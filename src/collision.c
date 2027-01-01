@@ -13,45 +13,62 @@ extern u8 col_sCpoiStartIndicesPassive[128];
 /* No callbacks run during sorting. Cache the immutable checkpoint bytes on
  * the fast system stack instead of chasing two EWRAM pointers per comparison.
  *
- * This produces exactly the native selection sort's permutation. At step i the
- * native loop keeps i unless some later key is strictly lower, and otherwise
- * selects the first occurrence of the suffix minimum. A suffix-minimum table
- * answers both questions without rescanning the suffix; after a swap only the
- * table entries up to the swapped position change. Lists are nearly sorted
- * from the previous frame, so this is close to linear instead of quadratic. */
-static void ring_sortCheckpointSelection(u8* keys, Actor** actorList, int count)
+ * This produces the exact same permutation as the native selection sort:
+ * - bucketCount[] tracks remaining occurrences of each key in keys[i..count-1],
+ *   so advancing curKey yields the exact suffix minimum without scanning.
+ * - firstPos[k] is a lower bound on the first index >= i+1 holding key k.
+ *   When keys[i] > curKey we scan from max(firstPos[curKey], i+1) to find the
+ *   exact first occurrence of curKey, swap, advance firstPos[curKey] = selected+1,
+ *   and pull down firstPos[oldKey] if selected < firstPos[oldKey].
+ * This eliminates the O(N^2) suffixMin recomputation on actor-heavy courses
+ * like Snow Land while preserving 100% bit-exact stock collision order. */
+static void ring_sortCheckpointSelection(u8* keys, Actor** actorList, int count, int maxKey)
 {
-    u8 suffixMin[65];
-    int i, j, m = 255;
-    suffixMin[count] = 255;
-    for (j = count - 1; j >= 0; j--)
+    extern u32 ring_ewramScratch[128];
+    u8* bucketCount = (u8*)&ring_ewramScratch[0];
+    u8* firstPos = (u8*)&ring_ewramScratch[32];
+    u32* bc32 = &ring_ewramScratch[0];
+    u32* fp32 = &ring_ewramScratch[32];
+    int words = (maxKey + 4) >> 2;
+    int i, curKey;
+
+    for (i = 0; i < words; i++)
     {
-        int k = keys[j];
-        if (k < m) m = k;
-        suffixMin[j] = m;
+        bc32[i] = 0;
+        fp32[i] = 0xFFFFFFFFu;
     }
+    for (i = 0; i < count; i++)
+    {
+        u8 k = keys[i];
+        bucketCount[k]++;
+        if (firstPos[k] == 0xFFu)
+            firstPos[k] = (u8)i;
+    }
+    curKey = 0;
     for (i = 0; i < count - 1; i++)
     {
-        int lowest = suffixMin[i + 1];
+        u8 oldKey;
         int selected;
         Actor* tempActor;
-        if (keys[i] <= lowest)
+        while (bucketCount[curKey] == 0)
+            curKey++;
+        bucketCount[curKey]--;
+        oldKey = keys[i];
+        if (oldKey == curKey)
             continue;
-        selected = i + 1;
-        while (keys[selected] != lowest)
+        selected = firstPos[curKey];
+        if (selected <= i)
+            selected = i + 1;
+        while (keys[selected] != curKey)
             selected++;
         tempActor = actorList[selected];
-        keys[selected] = keys[i];
-        keys[i] = (u8)lowest;
+        keys[selected] = oldKey;
+        keys[i] = (u8)curKey;
         actorList[selected] = actorList[i];
         actorList[i] = tempActor;
-        m = suffixMin[selected + 1];
-        for (j = selected; j > i; j--)
-        {
-            int k = keys[j];
-            if (k < m) m = k;
-            suffixMin[j] = m;
-        }
+        firstPos[curKey] = (u8)(selected + 1);
+        if ((u8)selected < firstPos[oldKey])
+            firstPos[oldKey] = (u8)selected;
     }
 }
 #endif
@@ -64,16 +81,19 @@ static void sortByCheckpoint(Actor** actorList, int actorCount, u8* cpoiStartInd
     u8 checkpointKeys[64];
     bool32 sorted = TRUE;
     u8 prevKey = 0;
+    int maxKey = 0;
     for (i = 0; i < actorCount; i++)
     {
         u8 key = actorList[i]->checkpointId;
         checkpointKeys[i] = key;
         if (key < prevKey)
             sorted = FALSE;
+        if (key > maxKey)
+            maxKey = key;
         prevKey = key;
     }
     if (!sorted)
-        ring_sortCheckpointSelection(checkpointKeys, actorList, actorCount);
+        ring_sortCheckpointSelection(checkpointKeys, actorList, actorCount, maxKey);
 #else
     for (i = 0; i < actorCount - 1; i++)
     {
@@ -110,6 +130,54 @@ static void sortByCheckpoint(Actor** actorList, int actorCount, u8* cpoiStartInd
     while (i < nrCheckpoints)
         cpoiStartIndices[i++] = idx;
 }
+
+#ifdef MKSC_RING
+/* Static passive obstacles (snowmen, trees, coins, item boxes) never collide
+ * with one another, so a single O(N) counting sort + simultaneous prefix sum
+ * for cpoiStartIndices is both much faster and preserves identical collision
+ * semantics on actor-heavy courses such as Snow Land and Yoshi Desert.
+ * Uses ring_ewramScratch (512 B = 128B counts + 128B writePos + 256B tmp)
+ * so sp_usr stack usage stays minimal (< 100 B). */
+static void sortByCheckpointPassive(Actor** actorList, int actorCount, u8* cpoiStartIndices, int nrCheckpoints)
+{
+    extern u32 ring_ewramScratch[128];
+    u8 checkpointKeys[64];
+    u8* bucketCount = (u8*)&ring_ewramScratch[0];
+    u8* writePos = (u8*)&ring_ewramScratch[32];
+    Actor** tmp = (Actor**)&ring_ewramScratch[64];
+    u32* bc32 = &ring_ewramScratch[0];
+    int words = (nrCheckpoints + 3) >> 2;
+    bool32 sorted = TRUE;
+    u8 prevKey = 0;
+    int i, pos;
+
+    for (i = 0; i < words; i++)
+        bc32[i] = 0;
+    for (i = 0; i < actorCount; i++)
+    {
+        u8 key = actorList[i]->checkpointId;
+        checkpointKeys[i] = key;
+        bucketCount[key]++;
+        if (key < prevKey)
+            sorted = FALSE;
+        prevKey = key;
+    }
+    pos = 0;
+    for (i = 0; i < nrCheckpoints; i++)
+    {
+        cpoiStartIndices[i] = (u8)pos;
+        writePos[i] = (u8)pos;
+        pos += bucketCount[i];
+    }
+    if (!sorted)
+    {
+        for (i = 0; i < actorCount; i++)
+            tmp[writePos[checkpointKeys[i]]++] = actorList[i];
+        for (i = 0; i < actorCount; i++)
+            actorList[i] = tmp[i];
+    }
+}
+#endif
 
 static inline bool32 somethingField38(Actor* actorA, Actor* actorB)
 {
@@ -571,7 +639,11 @@ void col_collide(CollisionList* colList)
     if (!(gSceneState.raceState.curRaceStateUnknown & RACE_CUR_RACE_STATE_UNKNOWN_MG_MODE))
     {
         sortByCheckpoint(colList->activeList, colList->activeCount, col_sCpoiStartIndicesActive, nrCheckpoints);
+#ifdef MKSC_RING
+        sortByCheckpointPassive(colList->passiveList, colList->passiveCount, col_sCpoiStartIndicesPassive, nrCheckpoints);
+#else
         sortByCheckpoint(colList->passiveList, colList->passiveCount, col_sCpoiStartIndicesPassive, nrCheckpoints);
+#endif
 #ifdef MKSC_RING
         ring_collideFastIwram(colList, nrCheckpoints);
         if (sGhostWorld)

@@ -110,7 +110,11 @@ void battle_updateBalloon(BalloonEffect* balloon)
     angle &= 0xFFFF;
 
     offsetX = math_sin(angle) * 24;
+#ifdef MKSC_RING
+    offsetY = gSinTable[((u32)balloon->bobPhase << 2) & 0x3FFu] * 6;
+#else
     offsetY = math_sin((s16)(balloon->bobPhase * 256)) * 6;
+#endif
     balloon->bobPhase += 2;
     if (balloon->balloonIndex == 1)
         offsetY -= 0x60000;
@@ -217,6 +221,16 @@ void battle_updateBalloon(BalloonEffect* balloon)
         balloon->depth = baseDepth + depthOffset;
     }
 
+#ifdef MKSC_RING
+    if (balloon->screenX >= -16 && balloon->screenX <= 256
+        && balloon->screenY <= 176)
+        balloon->flags |= 1;
+    else
+        balloon->flags &= ~1;
+
+    if (remaining < balloon->balloonIndex)
+        sub_805B520(&gSceneState.raceState.effectPool, balloon);
+#else
     if ((driver->field116_0x192 & 0x10)
         && balloon->screenX >= -16 && balloon->screenX <= 256
         && balloon->screenY <= 176)
@@ -226,4 +240,5 @@ void battle_updateBalloon(BalloonEffect* balloon)
 
     if (remaining < balloon->balloonIndex)
         sub_805B520(&scene_getState()->raceState.effectPool, balloon);
+#endif
 }

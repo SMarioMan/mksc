@@ -792,7 +792,7 @@ static bool32 receiveMapReady(u32 word, u32 node, u32 seq, u32 id)
     if (sRing.owner) sRing.mapReady |= 1 << (id - 8);
     else enqueue(word);
     if (sRing.owner && sRing.requested && !sRing.frameStarted && sRing.ownReturned &&
-        sRing.readySeen == (1 << sRing.count) - 1 && sRing.mapReady == sRing.mapMask)
+        sRing.readySeen == (1 << sRing.count) - 1 && (sPipe.active || sRing.mapReady == sRing.mapMask))
         beginCommit();
     return TRUE;
 }
@@ -809,6 +809,8 @@ static void __attribute__((noinline)) ring_pipeVectorDone(void)
     }
 }
 
+static void __attribute__((noinline)) ring_startNetRound(u16 localPayload);
+
 static void __attribute__((noinline)) ring_pipeCommitDone(u32 word)
 {
     u32 i;
@@ -823,6 +825,13 @@ static void __attribute__((noinline)) ring_pipeCommitDone(u32 word)
     sRing.requested = sRing.frameStarted = FALSE;
     if (!sRing.owner)
         enqueue(word);
+    else if (sPipe.active && sRing.consoleCount > 8 && sPipe.netRounds == sRing.rounds &&
+             gSceneState.sceneMainFunc == race_main && (*(vu16*)0x03004F50 & 0x1C00u) == 0u)
+    {
+        u16 localKeys = (u16)(~REG_KEYINPUT & 1023u);
+        if (!localKeys) localKeys = sPipe.autoKeys;
+        ring_startNetRound(localKeys);
+    }
 }
 
 /* Caller must hold REG_IME = 0 (or be inside IRQ handler). */
@@ -843,7 +852,14 @@ static void __attribute__((noinline)) ring_startNetRound(u16 localPayload)
     if (sRing.count)
     {
         if (sRing.monitor)
-            enqueue(packet(MAP_READY, 0, sRing.sequence, sRing.id));
+        {
+            /* During active pipelined racing, spectators have no game inputs;
+             * omitting 8 MAP_READY packets saves 32B (~46.6k cycles/frame) on 16P.
+             * Leave ownReturned = FALSE so if the master has not entered sPipe.active
+             * yet due to VBlank phase skew, ring_serviceRetries() delivers MAP_READY. */
+            if (!sPipe.active)
+                enqueue(packet(MAP_READY, 0, sRing.sequence, sRing.id));
+        }
         else
             enqueue(packet(READY, sRing.id, sRing.sequence, localPayload));
         if (sRing.seen == (u8)((1u << sRing.count) - 1u))
@@ -867,6 +883,7 @@ static void ring_tryPrefetchMaster(void)
 {
     u16 ime;
     u32 vcount;
+    u32 minLine;
     u16 localKeys;
     if (!sRing.enabled || sRing.failed || !sRing.owner || !sPipe.active || sRing.count < 2)
         return;
@@ -877,7 +894,8 @@ static void ring_tryPrefetchMaster(void)
         sPipe.netRounds != sRing.rounds)
         return;
     vcount = REG_VCOUNT;
-    if (!((vcount >= 72u && vcount < 160u) || gSceneState.field14 != sPipe.lastPrefetchFrame))
+    minLine = sRing.consoleCount > 8 ? 0u : 72u;
+    if (!((vcount >= minLine && vcount < 160u) || gSceneState.field14 != sPipe.lastPrefetchFrame))
         return;
     localKeys = ringAutoDrive_sampleKeys((u16)(~REG_KEYINPUT & 1023u), TRUE, 0);
     ime = REG_IME;
@@ -924,7 +942,7 @@ static void __attribute__((noinline)) receiveCold(u32 word, u32 kind)
         if (sRing.seen == mask)
             ring_pipeVectorDone();
         if (sRing.owner && sRing.requested && !sRing.frameStarted && sRing.ownReturned &&
-            sRing.readySeen == mask && sRing.mapReady == sRing.mapMask)
+            sRing.readySeen == mask && (sPipe.active || sRing.mapReady == sRing.mapMask))
             beginCommit();
         if (!sRing.owner && sRing.commitPending && sRing.seen == mask)
             ring_pipeCommitDone(packet(COMMIT, 0, sRing.sequence, 0));
@@ -1102,8 +1120,10 @@ static void ring_serviceRetries(void)
     if (sRing.count && sRing.requested && !sRing.frameStarted && !sRing.ownReturned &&
         sRing.queued <= 56)
     {
-        if (sRing.monitor) enqueue(packet(MAP_READY, 0, sRing.sequence, sRing.id));
-        else enqueue(packet(READY, sRing.id, sRing.sequence, sRing.staged[sRing.id]));
+        if (sRing.monitor)
+            enqueue(packet(MAP_READY, 0, sRing.sequence, sRing.id));
+        else
+            enqueue(packet(READY, sRing.id, sRing.sequence, sRing.staged[sRing.id]));
     }
     if (sRing.owner && sRing.frameStarted && !sRing.complete &&
         sRing.queued + (sRing.count + 1) * 4 <= 60)
@@ -1193,8 +1213,9 @@ static void poll(void)
         if (line != sLastPollVCount)
         {
             u32 now = ring_cycles();
+            u32 retryCycles = sRing.consoleCount > 8 ? (RING_RETRY_CYCLES * 2u) : RING_RETRY_CYCLES;
             sLastPollVCount = line;
-            if (now - sRing.commitPacket >= RING_RETRY_CYCLES)
+            if (now - sRing.commitPacket >= retryCycles)
             {
                 sRing.commitPacket = now;
                 ring_serviceRetries();
@@ -1531,6 +1552,8 @@ bool32 ring_exchange(void)
     sRenderStart = ring_cycles();
     ring_frameTiming[0] = sRenderStart - started;
     ring_frameTiming[2] = gSceneState.field14;
+    if (!sRing.failed && sRing.owner && sPipe.active && sRing.consoleCount > 8)
+        ring_tryPrefetchMaster();
     return sRing.failed;
 }
 
