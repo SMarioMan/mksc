@@ -26,7 +26,7 @@ sub_803C84C: @ 0x0803C84C
 	lsrs r1, r0, #0x10
 	b _0803C91E
 	.align 2, 0
-_0803C874: .4byte 0x03002E20
+_0803C874: .4byte gSceneState
 _0803C878:
 	adds r0, r4, #0
 	adds r0, #0x68
@@ -381,7 +381,7 @@ _0803CB00:
 	adds r0, r3, r0
 	b _0803CB30
 	.align 2, 0
-_0803CB14: .4byte 0x03002E20
+_0803CB14: .4byte gSceneState
 _0803CB18: .4byte 0x00000848
 _0803CB1C: .4byte 0x00000838
 _0803CB20: .4byte _080EC846
@@ -524,7 +524,7 @@ sub_803CBE4: @ 0x0803CBE4
 	b _0803CC1E
 	.align 2, 0
 _0803CC14: .4byte 0x009FFFFF
-_0803CC18: .4byte 0x03002E20
+_0803CC18: .4byte gSceneState
 _0803CC1C:
 	movs r3, #0
 _0803CC1E:
@@ -796,7 +796,7 @@ _0803CDD6:
 	movs r1, #0
 	b _0803CE1A
 	.align 2, 0
-_0803CDF4: .4byte 0x03002E20
+_0803CDF4: .4byte gSceneState
 _0803CDF8: .4byte 0x00000838
 _0803CDFC: .4byte 0x000007FE
 _0803CE00: .4byte _080EC2C0
@@ -1157,7 +1157,7 @@ _0803D088:
 	adds r0, r7, #0
 	b _0803D0E2
 	.align 2, 0
-_0803D0C0: .4byte 0x03002E20
+_0803D0C0: .4byte gSceneState
 _0803D0C4: .4byte 0x00000815
 _0803D0C8: .4byte 0x03002E44
 _0803D0CC: .4byte 0x000007F4
@@ -1314,7 +1314,7 @@ _0803D1E0:
 	bl sub_803D214
 	b _0803D208
 	.align 2, 0
-_0803D1FC: .4byte 0x03002E20
+_0803D1FC: .4byte gSceneState
 _0803D200:
 	adds r0, r5, #0
 	movs r1, #8
@@ -1693,7 +1693,7 @@ _0803D506:
 	beq _0803D58A
 	b _0803D590
 	.align 2, 0
-_0803D52C: .4byte 0x03002E20
+_0803D52C: .4byte gSceneState
 _0803D530: .4byte 0x00000CAC
 _0803D534:
 	ldr r0, _0803D554 @ =0x000007FE
@@ -2032,7 +2032,7 @@ sub_0803D784: @ 0x0803D784
 	lsrs r0, r0, #0x10
 	bx lr
 	.align 2, 0
-_0803D7B0: .4byte 0x03002E20
+_0803D7B0: .4byte gSceneState
 _0803D7B4: .4byte 0x0000080A
 
 	thumb_func_start sub_803D7B8
@@ -2080,7 +2080,7 @@ _0803D802:
 	pop {r1}
 	bx r1
 	.align 2, 0
-_0803D80C: .4byte 0x03002E20
+_0803D80C: .4byte gSceneState
 _0803D810: .4byte 0x0000080A
 _0803D814: .4byte 0x0000EA5F
 
@@ -2211,7 +2211,7 @@ _0803D8F6:
 	movs r0, #1
 	b _0803D902
 	.align 2, 0
-_0803D8FC: .4byte 0x03002E20
+_0803D8FC: .4byte gSceneState
 _0803D900:
 	movs r0, #0
 _0803D902:
@@ -2373,7 +2373,7 @@ sub_803D9D4: @ 0x0803D9D4
 	pop {r0}
 	bx r0
 	.align 2, 0
-_0803DA10: .4byte 0x03002E20
+_0803DA10: .4byte gSceneState
 _0803DA14: .4byte 0x00000CA8
 
 	thumb_func_start sub_803DA18
@@ -2439,7 +2439,7 @@ sub_803DA54: @ 0x0803DA54
 	bl sub_8042FFC
 	b _0803DAA4
 	.align 2, 0
-_0803DA8C: .4byte 0x03002E20
+_0803DA8C: .4byte gSceneState
 _0803DA90: .4byte 0x000007F1
 _0803DA94:
 	movs r0, #0x80
@@ -2898,7 +2898,7 @@ _0803DDBC:
 	pop {r0}
 	bx r0
 	.align 2, 0
-_0803DDC4: .4byte 0x03002E20
+_0803DDC4: .4byte gSceneState
 _0803DDC8: .4byte 0x000007FE
 
 	thumb_func_start sub_0803DDCC
@@ -3593,7 +3593,7 @@ _0803E2E4:
 	movs r0, #1
 	b _0803E2F6
 	.align 2, 0
-_0803E2E8: .4byte 0x03002E20
+_0803E2E8: .4byte gSceneState
 _0803E2EC: .4byte 0x00000838
 _0803E2F0:
 	movs r2, #0x80
@@ -3687,7 +3687,7 @@ _0803E39C:
 	movs r0, #1
 	b _0803E3AE
 	.align 2, 0
-_0803E3A0: .4byte 0x03002E20
+_0803E3A0: .4byte gSceneState
 _0803E3A4: .4byte 0x00000838
 _0803E3A8:
 	movs r2, #0x80
@@ -3833,7 +3833,7 @@ sub_803E490: @ 0x0803E490
 	lsls r3, r3, #2
 	b _0803E4BE
 	.align 2, 0
-_0803E4B0: .4byte 0x03002E20
+_0803E4B0: .4byte gSceneState
 _0803E4B4:
 	adds r2, r4, #0
 	adds r2, #0xb4
@@ -4022,7 +4022,7 @@ _0803E5FC:
 	b _0803E620
 	.align 2, 0
 _0803E614: .4byte 0x000003FF
-_0803E618: .4byte 0x03002E20
+_0803E618: .4byte gSceneState
 _0803E61C:
 	ldr r1, _0803E67C @ =0xFFFFC000
 	adds r2, r2, r1
@@ -4423,7 +4423,7 @@ _0803E914: .4byte gMPlayTable
 _0803E918: .4byte gSongTable
 _0803E91C: .4byte 0x0000FFFE
 _0803E920: .4byte 0x0000FFFD
-_0803E924: .4byte 0x03002E20
+_0803E924: .4byte gSceneState
 _0803E928: .4byte 0x0000FFFF
 
 	thumb_func_start sub_803E92C
@@ -4455,7 +4455,7 @@ sub_803E92C: @ 0x0803E92C
 	ands r1, r0
 	b _0803E9AC
 	.align 2, 0
-_0803E960: .4byte 0x03002E20
+_0803E960: .4byte gSceneState
 _0803E964: .4byte 0x00000CAC
 _0803E968:
 	ldr r1, _0803E988 @ =0x000007FE
@@ -6111,7 +6111,7 @@ _0803F622:
 	bx r0
 	.align 2, 0
 _0803F634: .4byte 0x0004FFFF
-_0803F638: .4byte 0x03002E20
+_0803F638: .4byte gSceneState
 _0803F63C: .4byte 0x00000838
 _0803F640: .4byte 0xFFFFFE00
 _0803F644: .4byte gMPlayTable
@@ -6218,7 +6218,7 @@ _0803F6BC:
 	bl m4aMPlayPitchControl
 	b _0803F7DA
 	.align 2, 0
-_0803F714: .4byte 0x03002E20
+_0803F714: .4byte gSceneState
 _0803F718: .4byte 0x00000838
 _0803F71C: .4byte 0xFFFFFE00
 _0803F720: .4byte gMPlayTable
@@ -6347,7 +6347,7 @@ sub_803F7EC: @ 0x0803F7EC
 	adds r3, r0, #0
 	b _0803F822
 	.align 2, 0
-_0803F818: .4byte 0x03002E20
+_0803F818: .4byte gSceneState
 _0803F81C: .4byte 0x00008403
 _0803F820:
 	adds r3, r1, #0
@@ -6525,7 +6525,7 @@ _0803F91A:
 	bl m4aMPlayVolumeControl
 	b _0803FA24
 	.align 2, 0
-_0803F97C: .4byte 0x03002E20
+_0803F97C: .4byte gSceneState
 _0803F980: .4byte 0x00041FFF
 _0803F984: .4byte 0x00008003
 _0803F988: .4byte 0x00000838
@@ -6984,7 +6984,7 @@ _0803FCF4:
 	movs r0, #1
 	b _0803FD06
 	.align 2, 0
-_0803FCF8: .4byte 0x03002E20
+_0803FCF8: .4byte gSceneState
 _0803FCFC: .4byte 0x00000838
 _0803FD00:
 	movs r2, #0x80
@@ -7140,7 +7140,7 @@ _0803FE2A:
 	b _0803FE42
 	.align 2, 0
 _0803FE30: .4byte 0x0000FFD3
-_0803FE34: .4byte 0x03002E20
+_0803FE34: .4byte gSceneState
 _0803FE38: .4byte 0x00000838
 _0803FE3C:
 	movs r2, #0x80
@@ -7240,7 +7240,7 @@ _0803FEF8:
 	movs r0, #1
 	b _0803FF0A
 	.align 2, 0
-_0803FEFC: .4byte 0x03002E20
+_0803FEFC: .4byte gSceneState
 _0803FF00: .4byte 0x00000838
 _0803FF04:
 	movs r2, #0x80
@@ -7328,7 +7328,7 @@ sub_803FF80: @ 0x0803FF80
 	strh r0, [r2]
 	b _08040052
 	.align 2, 0
-_0803FFA8: .4byte 0x03002E20
+_0803FFA8: .4byte gSceneState
 _0803FFAC:
 	adds r0, r4, #0
 	adds r1, r6, #0
@@ -7455,7 +7455,7 @@ _080400A0:
 	movs r0, #1
 	b _080400B2
 	.align 2, 0
-_080400A4: .4byte 0x03002E20
+_080400A4: .4byte gSceneState
 _080400A8: .4byte 0x00000838
 _080400AC:
 	movs r2, #0x80
@@ -7593,7 +7593,7 @@ _080401A0:
 	bl m4aSongNumStart
 	b _08040564
 	.align 2, 0
-_080401A8: .4byte 0x03002E20
+_080401A8: .4byte gSceneState
 _080401AC: .4byte 0x00000838
 _080401B0: .4byte 0x00001007
 _080401B4:
@@ -7650,7 +7650,7 @@ _08040206:
 _08040210: .4byte 0x00001007
 _08040214: .4byte gMPlayTable
 _08040218: .4byte gSongTable
-_0804021C: .4byte 0x03002E20
+_0804021C: .4byte gSceneState
 _08040220: .4byte 0x00000838
 _08040224:
 	ldr r0, _080402BC @ =0x0000100C
@@ -7731,7 +7731,7 @@ _08040266:
 	b _08040564
 	.align 2, 0
 _080402BC: .4byte 0x0000100C
-_080402C0: .4byte 0x03002E20
+_080402C0: .4byte gSceneState
 _080402C4: .4byte 0x00000838
 _080402C8: .4byte 0xFFFFFE00
 _080402CC: .4byte 0x00000181
@@ -7927,7 +7927,7 @@ _08040450:
 	mov pc, r0
 	.align 2, 0
 _0804047C: .4byte 0x00000173
-_08040480: .4byte 0x03002E20
+_08040480: .4byte gSceneState
 _08040484: .4byte 0x00000838
 _08040488: .4byte 0xFFFFFE00
 _0804048C: .4byte gMPlayTable
@@ -8475,7 +8475,7 @@ _080408CC:
 	bl _call_via_r2
 	b _08040A32
 	.align 2, 0
-_080408D8: .4byte 0x03002E20
+_080408D8: .4byte gSceneState
 _080408DC: .4byte 0x0007FFFF
 _080408E0: .4byte 0x00000838
 _080408E4:
@@ -8628,7 +8628,7 @@ _080409E8:
 	bl sub_804073C
 	b _08040A32
 	.align 2, 0
-_080409FC: .4byte 0x03002E20
+_080409FC: .4byte gSceneState
 _08040A00: .4byte 0x0007FFFF
 _08040A04: .4byte 0x000A0004
 _08040A08: .4byte 0x00000838
@@ -8740,7 +8740,7 @@ _08040AC2:
 	bgt _08040B0A
 	b _08040AE2
 	.align 2, 0
-_08040AD0: .4byte 0x03002E20
+_08040AD0: .4byte gSceneState
 _08040AD4: .4byte 0x0000FFFF
 _08040AD8: .4byte 0x0007FFFF
 _08040ADC:
@@ -8970,7 +8970,7 @@ sub_8040C3C: @ 0x08040C3C
 	adds r5, r2, #0
 	b _08040CAC
 	.align 2, 0
-_08040C84: .4byte 0x03002E20
+_08040C84: .4byte gSceneState
 _08040C88:
 	adds r5, r4, #0
 	adds r5, #0xb4
@@ -9141,7 +9141,7 @@ _08040DC6:
 	pop {r0}
 	bx r0
 	.align 2, 0
-_08040DCC: .4byte 0x03002E20
+_08040DCC: .4byte gSceneState
 _08040DD0: .4byte 0x00000838
 _08040DD4: .4byte _080ECC88
 
@@ -9505,7 +9505,7 @@ _0804105C:
 	strh r0, [r1]
 	b _0804113C
 	.align 2, 0
-_08041078: .4byte 0x03002E20
+_08041078: .4byte gSceneState
 _0804107C: .4byte _080EC94C
 _08041080:
 	adds r0, r3, #0
@@ -10208,7 +10208,7 @@ _0804159E:
 _080415A4: .4byte _080EC970
 _080415A8: .4byte 0x00000155
 _080415AC: .4byte 0x00007FFF
-_080415B0: .4byte 0x03002E20
+_080415B0: .4byte gSceneState
 _080415B4: .4byte _080ECBA8
 _080415B8: .4byte gMPlayTable
 _080415BC: .4byte gSongTable
@@ -10929,7 +10929,7 @@ _08041B2E:
 	b _08041B66
 	.align 2, 0
 _08041B34: .4byte 0x000007F1
-_08041B38: .4byte 0x03002E20
+_08041B38: .4byte gSceneState
 _08041B3C: .4byte _080ECCCC
 _08041B40: .4byte 0x000007DC
 _08041B44: .4byte _080ECCA8
@@ -11074,7 +11074,7 @@ _08041BF4:
 	movs r0, #4
 	b _08041CE4
 	.align 2, 0
-_08041C50: .4byte 0x03002E20
+_08041C50: .4byte gSceneState
 _08041C54: .4byte _080ECCE4
 _08041C58: .4byte 0x000007DC
 _08041C5C:
@@ -11140,7 +11140,7 @@ _08041C72:
 	movs r0, #3
 	b _08041CE4
 	.align 2, 0
-_08041CD4: .4byte 0x03002E20
+_08041CD4: .4byte gSceneState
 _08041CD8:
 	mov r1, sl
 	cmp r1, #1
@@ -11298,7 +11298,7 @@ _08041D9E:
 	movs r0, #3
 	b _08041E10
 	.align 2, 0
-_08041E00: .4byte 0x03002E20
+_08041E00: .4byte gSceneState
 _08041E04:
 	mov r1, sl
 	cmp r1, #1
@@ -11426,7 +11426,7 @@ _08041EF0:
 	movs r0, #1
 	b _08041F08
 	.align 2, 0
-_08041EF4: .4byte 0x03002E20
+_08041EF4: .4byte gSceneState
 _08041EF8: .4byte _080ECCD8
 _08041EFC:
 	lsrs r0, r0, #1
@@ -11626,7 +11626,7 @@ _0804202E:
 	mov pc, r0
 	.align 2, 0
 _08042060: .4byte 0x00000C62
-_08042064: .4byte 0x03002E20
+_08042064: .4byte gSceneState
 _08042068: .4byte 0xFFFFF000
 _0804206C: .4byte _08042070
 _08042070: @ jump table
@@ -11912,7 +11912,7 @@ _0804228E:
 	beq _080422B6
 	b _08042448
 	.align 2, 0
-_080422A4: .4byte 0x03002E20
+_080422A4: .4byte gSceneState
 _080422A8: .4byte _080ECCE7
 _080422AC:
 	cmp r0, #2
@@ -11999,7 +11999,7 @@ _08042330:
 	beq _08042356
 	b _08042448
 	.align 2, 0
-_08042344: .4byte 0x03002E20
+_08042344: .4byte gSceneState
 _08042348: .4byte _080ECCEB
 _0804234C:
 	cmp r0, #2
@@ -12246,7 +12246,7 @@ _080424FA:
 	beq _08042516
 	b _080426A0
 	.align 2, 0
-_08042504: .4byte 0x03002E20
+_08042504: .4byte gSceneState
 _08042508: .4byte _080ECCEF
 _0804250C:
 	cmp r0, #2
@@ -12328,7 +12328,7 @@ _08042588:
 	beq _080425AE
 	b _080426A0
 	.align 2, 0
-_0804259C: .4byte 0x03002E20
+_0804259C: .4byte gSceneState
 _080425A0: .4byte _080ECCF3
 _080425A4:
 	cmp r0, #2
@@ -12700,7 +12700,7 @@ _08042836:
 	beq _08042860
 	b _08042A1E
 	.align 2, 0
-_0804284C: .4byte 0x03002E20
+_0804284C: .4byte gSceneState
 _08042850: .4byte _080ECCF7
 _08042854:
 	cmp r0, #2
@@ -12791,7 +12791,7 @@ _080428E0:
 	beq _08042906
 	b _08042A1E
 	.align 2, 0
-_080428F4: .4byte 0x03002E20
+_080428F4: .4byte gSceneState
 _080428F8: .4byte _080ECCFB
 _080428FC:
 	cmp r0, #2
@@ -13110,7 +13110,7 @@ _08042B20:
 	beq _08042B5C
 	b _08042B7A
 	.align 2, 0
-_08042B3C: .4byte 0x03002E20
+_08042B3C: .4byte gSceneState
 _08042B40: .4byte 0x000007FE
 _08042B44: .4byte 0x00001002
 _08042B48:
@@ -13470,7 +13470,7 @@ sub_8042DE0: @ 0x08042DE0
 	beq _08042E24
 	b _08042E2A
 	.align 2, 0
-_08042E0C: .4byte 0x03002E20
+_08042E0C: .4byte gSceneState
 _08042E10:
 	cmp r0, #2
 	beq _08042E1E
@@ -13777,7 +13777,7 @@ _08043014:
 	pop {r0}
 	bx r0
 	.align 2, 0
-_08043028: .4byte 0x03002E20
+_08043028: .4byte gSceneState
 _0804302C: .4byte 0x00000C86
 
 	thumb_func_start sub_8043030
@@ -14988,7 +14988,7 @@ _080438DC:
 	lsls r0, r5, #1
 	b _08043914
 	.align 2, 0
-_080438FC: .4byte 0x03002E20
+_080438FC: .4byte gSceneState
 _08043900: .4byte 0x03002348
 _08043904: .4byte _080ED9AC
 _08043908: .4byte 0x06012C00
@@ -15176,7 +15176,7 @@ _08043A1A:
 	b _08043A86
 	.align 2, 0
 _08043A70: .4byte _080ED9CC
-_08043A74: .4byte 0x03002E20
+_08043A74: .4byte gSceneState
 _08043A78: .4byte 0x0000FFFE
 _08043A7C: .4byte _0807AC64
 _08043A80: .4byte 0x000007FE
@@ -15281,7 +15281,7 @@ _08043B0E:
 	bl m4aSongNumStart
 	b _08043B96
 	.align 2, 0
-_08043B44: .4byte 0x03002E20
+_08043B44: .4byte gSceneState
 _08043B48: .4byte 0x00000838
 _08043B4C: .4byte 0x0000070C
 _08043B50: .4byte 0x00000814
@@ -15353,7 +15353,7 @@ _08043BCC:
 	ldr r0, _08043BD8 @ =_080ED080
 	b _08043DDE
 	.align 2, 0
-_08043BD0: .4byte 0x03002E20
+_08043BD0: .4byte gSceneState
 _08043BD4: .4byte 0x00000CAC
 _08043BD8: .4byte _080ED080
 _08043BDC:
@@ -15606,7 +15606,7 @@ sub_8043DE8: @ 0x08043DE8
 	beq _08043E30
 	b _08043FE8
 	.align 2, 0
-_08043E20: .4byte 0x03002E20
+_08043E20: .4byte gSceneState
 _08043E24: .4byte 0x00000801
 _08043E28:
 	cmp r0, #2
@@ -15948,7 +15948,7 @@ _080440FC:
 	ldrsh r4, [r0, r1]
 	b _08044120
 	.align 2, 0
-_08044110: .4byte 0x03002E20
+_08044110: .4byte gSceneState
 _08044114: .4byte 0x00000838
 _08044118: .4byte _080ECDF0
 _0804411C:
@@ -16104,7 +16104,7 @@ sub_8044248: @ 0x08044248
 	str r0, [r7, #0x70]
 	b _08044356
 	.align 2, 0
-_08044260: .4byte 0x03002E20
+_08044260: .4byte gSceneState
 _08044264:
 	ldr r3, _08044280 @ =0x00000CAC
 	adds r0, r1, r3
@@ -16212,7 +16212,7 @@ _08044356:
 	pop {r0}
 	bx r0
 	.align 2, 0
-_0804435C: .4byte 0x03002E20
+_0804435C: .4byte gSceneState
 
 	thumb_func_start sub_8044360
 sub_8044360: @ 0x08044360
@@ -16605,7 +16605,7 @@ _08044634:
 	str r0, [r4, #0x7c]
 	b _080446DC
 	.align 2, 0
-_08044644: .4byte 0x03002E20
+_08044644: .4byte gSceneState
 _08044648: .4byte 0x00041FFF
 _0804464C: .4byte 0x00008401
 _08044650: .4byte 0x00008402
@@ -16809,7 +16809,7 @@ _080447EA:
 	pop {r0}
 	bx r0
 	.align 2, 0
-_080447F4: .4byte 0x03002E20
+_080447F4: .4byte gSceneState
 _080447F8: .4byte 0x00041FFF
 _080447FC: .4byte 0xFFFEFFFF
 _08044800: .4byte 0x0000FFFD
@@ -16866,7 +16866,7 @@ sub_8044814: @ 0x08044814
 	str r0, [r5, #0x7c]
 	b _08044906
 	.align 2, 0
-_08044870: .4byte 0x03002E20
+_08044870: .4byte gSceneState
 _08044874: .4byte 0x00041FFF
 _08044878: .4byte sub_8044D4C
 _0804487C:
@@ -17189,7 +17189,7 @@ sub_8044AAC: @ 0x08044AAC
 	ldr r3, _08044AF8 @ =0xFFFF8000
 	b _08044B02
 	.align 2, 0
-_08044AF0: .4byte 0x03002E20
+_08044AF0: .4byte gSceneState
 _08044AF4: .4byte 0x0000FFF8
 _08044AF8: .4byte 0xFFFF8000
 _08044AFC:
@@ -17361,7 +17361,7 @@ _08044C2E:
 	bl sub_804F808
 	b _08044CF6
 	.align 2, 0
-_08044C44: .4byte 0x03002E20
+_08044C44: .4byte gSceneState
 _08044C48: .4byte 0x0000FFFF
 _08044C4C: .4byte 0xFFFEFFFF
 _08044C50: .4byte 0x0000070C
@@ -18045,7 +18045,7 @@ _08045106:
 	b _08045146
 	.align 2, 0
 _08045130: .4byte 0x03002E44
-_08045134: .4byte 0x03002E20
+_08045134: .4byte gSceneState
 _08045138: .4byte 0x0000FFFF
 _0804513C: .4byte 0x000007DC
 _08045140:
@@ -19161,7 +19161,7 @@ sub_8045910: @ 0x08045910
 	beq _08045964
 	b _08045984
 	.align 2, 0
-_0804594C: .4byte 0x03002E20
+_0804594C: .4byte gSceneState
 _08045950: .4byte 0x00008402
 _08045954: .4byte 0x00008401
 _08045958:
@@ -19330,7 +19330,7 @@ sub_8045A3C: @ 0x08045A3C
 	beq _08045A94
 	b _08045AB4
 	.align 2, 0
-_08045A7C: .4byte 0x03002E20
+_08045A7C: .4byte gSceneState
 _08045A80: .4byte 0x00008402
 _08045A84: .4byte 0x00008401
 _08045A88:
@@ -19583,7 +19583,7 @@ _08045C3A:
 	beq _08045C80
 	b _08045CA0
 	.align 2, 0
-_08045C68: .4byte 0x03002E20
+_08045C68: .4byte gSceneState
 _08045C6C: .4byte 0x00008402
 _08045C70: .4byte 0x00008401
 _08045C74:
@@ -20043,7 +20043,7 @@ _08045FA6:
 	beq _08045FE4
 	b _08045FE6
 	.align 2, 0
-_08045FD0: .4byte 0x03002E20
+_08045FD0: .4byte gSceneState
 _08045FD4: .4byte 0x0000FFFF
 _08045FD8: .4byte 0x03002E44
 _08045FDC: .4byte 0x000007DC
@@ -20429,7 +20429,7 @@ _08046296:
 	bx r0
 	.align 2, 0
 _080462A8: .4byte 0xFFFEFFFF
-_080462AC: .4byte 0x03002E20
+_080462AC: .4byte gSceneState
 _080462B0: .4byte 0x00000838
 _080462B4: .4byte 0x03002E44
 _080462B8: .4byte gMPlayTable
@@ -20533,7 +20533,7 @@ _0804635C:
 	bl sub_804F808
 	b _08046564
 	.align 2, 0
-_08046370: .4byte 0x03002E20
+_08046370: .4byte gSceneState
 _08046374: .4byte 0x0000FFFF
 _08046378: .4byte 0xFFFEFFFF
 _0804637C: .4byte 0x0000070C
@@ -20840,7 +20840,7 @@ _080465AA:
 	beq _080465F0
 	b _08046610
 	.align 2, 0
-_080465D8: .4byte 0x03002E20
+_080465D8: .4byte gSceneState
 _080465DC: .4byte 0x00008402
 _080465E0: .4byte 0x00008401
 _080465E4:
@@ -21412,7 +21412,7 @@ _08046A28: .4byte gSinTable
 _08046A2C: .4byte 0x000003FF
 _08046A30: .4byte sub_8045C18
 _08046A34: .4byte sub_80445CC
-_08046A38: .4byte 0x03002E20
+_08046A38: .4byte gSceneState
 _08046A3C: .4byte 0x00000838
 _08046A40: .4byte 0x03002E44
 _08046A44: .4byte gMPlayTable
@@ -21430,7 +21430,7 @@ _08046A4C:
 	mov r0, r8
 	b _08046A8A
 	.align 2, 0
-_08046A64: .4byte 0x03002E20
+_08046A64: .4byte gSceneState
 _08046A68: .4byte 0x000007FE
 _08046A6C:
 	adds r0, r6, #0
@@ -22135,7 +22135,7 @@ _08046FD8:
 	pop {r0}
 	bx r0
 	.align 2, 0
-_08046FE0: .4byte 0x03002E20
+_08046FE0: .4byte gSceneState
 _08046FE4: .4byte gSinTable
 _08046FE8: .4byte sub_80446FC
 _08046FEC: .4byte sub_8046DE4
@@ -23273,7 +23273,7 @@ _08047874:
 	pop {r0}
 	bx r0
 	.align 2, 0
-_0804787C: .4byte 0x03002E20
+_0804787C: .4byte gSceneState
 _08047880: .4byte 0xFFFFE600
 
 	thumb_func_start sub_8047884
@@ -23354,7 +23354,7 @@ sub_80478E8: @ 0x080478E8
 	pop {r0}
 	bx r0
 	.align 2, 0
-_08047914: .4byte 0x03002E20
+_08047914: .4byte gSceneState
 _08047918: .4byte 0xFFFEFFFF
 
 	thumb_func_start sub_804791C
@@ -23444,7 +23444,7 @@ _080479C4:
 	pop {r0}
 	bx r0
 	.align 2, 0
-_080479CC: .4byte 0x03002E20
+_080479CC: .4byte gSceneState
 _080479D0: .4byte 0xFFFEFFFF
 _080479D4: .4byte 0x00000838
 _080479D8: .4byte gMPlayTable
@@ -23542,7 +23542,7 @@ _08047A92:
 	pop {r0}
 	bx r0
 	.align 2, 0
-_08047A98: .4byte 0x03002E20
+_08047A98: .4byte gSceneState
 _08047A9C: .4byte 0xFFFEFFFF
 _08047AA0: .4byte 0x00000838
 _08047AA4: .4byte gMPlayTable
@@ -23676,7 +23676,7 @@ _08047B9E:
 	bl sub_8047790
 	b _08047C18
 	.align 2, 0
-_08047BAC: .4byte 0x03002E20
+_08047BAC: .4byte gSceneState
 _08047BB0: .4byte 0xFFFFE600
 _08047BB4: .4byte 0x00000838
 _08047BB8: .4byte gMPlayTable
@@ -23812,7 +23812,7 @@ _08047C84:
 	bl sub_80476C4
 	b _08047D40
 	.align 2, 0
-_08047CC0: .4byte 0x03002E20
+_08047CC0: .4byte gSceneState
 _08047CC4: .4byte gSinTable
 _08047CC8: .4byte 0x000003FF
 _08047CCC:
@@ -23997,7 +23997,7 @@ _08047E22:
 	bl sub_8047790
 	b _08047F00
 	.align 2, 0
-_08047E3C: .4byte 0x03002E20
+_08047E3C: .4byte gSceneState
 _08047E40: .4byte 0xFFFEFFFF
 _08047E44:
 	movs r3, #0
@@ -24454,7 +24454,7 @@ _0804817C:
 	pop {r0}
 	bx r0
 	.align 2, 0
-_080481C0: .4byte 0x03002E20
+_080481C0: .4byte gSceneState
 _080481C4: .4byte gSinTable
 _080481C8: .4byte 0x000003FF
 
@@ -24623,7 +24623,7 @@ sub_80482E0: @ 0x080482E0
 	pop {r0}
 	bx r0
 	.align 2, 0
-_0804830C: .4byte 0x03002E20
+_0804830C: .4byte gSceneState
 
 	thumb_func_start sub_8048310
 sub_8048310: @ 0x08048310
@@ -24649,7 +24649,7 @@ _08048336:
 	pop {r0}
 	bx r0
 	.align 2, 0
-_0804833C: .4byte 0x03002E20
+_0804833C: .4byte gSceneState
 
 	thumb_func_start sub_8048340
 sub_8048340: @ 0x08048340
@@ -24674,7 +24674,7 @@ sub_8048340: @ 0x08048340
 	pop {r0}
 	bx r0
 	.align 2, 0
-_0804836C: .4byte 0x03002E20
+_0804836C: .4byte gSceneState
 
 	thumb_func_start sub_8048370
 sub_8048370: @ 0x08048370
@@ -24699,7 +24699,7 @@ sub_8048370: @ 0x08048370
 	pop {r0}
 	bx r0
 	.align 2, 0
-_0804839C: .4byte 0x03002E20
+_0804839C: .4byte gSceneState
 
 	thumb_func_start sub_80483A0
 sub_80483A0: @ 0x080483A0
@@ -24841,7 +24841,7 @@ _08048494:
 	pop {r0}
 	bx r0
 	.align 2, 0
-_080484B0: .4byte 0x03002E20
+_080484B0: .4byte gSceneState
 _080484B4: .4byte 0x00000838
 _080484B8: .4byte 0x0000FFBF
 _080484BC: .4byte 0x00000C82
@@ -24875,7 +24875,7 @@ _080484FC:
 	pop {r0}
 	bx r0
 	.align 2, 0
-_08048504: .4byte 0x03002E20
+_08048504: .4byte gSceneState
 _08048508: .4byte 0x00000C82
 
 	thumb_func_start sub_0804850C
@@ -25069,7 +25069,7 @@ _08048672:
 	pop {r0}
 	bx r0
 	.align 2, 0
-_08048688: .4byte 0x03002E20
+_08048688: .4byte gSceneState
 _0804868C: .4byte 0x00000838
 _08048690: .4byte 0x0000070C
 
@@ -25132,7 +25132,7 @@ _080486E0:
 	beq _0804871C
 	b _0804871E
 	.align 2, 0
-_08048708: .4byte 0x03002E20
+_08048708: .4byte gSceneState
 _0804870C: .4byte 0x00000838
 _08048710: .4byte 0x00000815
 _08048714: .4byte 0x0000100E
@@ -25333,7 +25333,7 @@ _08048892:
 	ldr r0, [r0]
 	mov pc, r0
 	.align 2, 0
-_0804889C: .4byte 0x03002E20
+_0804889C: .4byte gSceneState
 _080488A0: .4byte _080488A4
 _080488A4: @ jump table
 	.4byte _080488C4 @ case 0
@@ -25802,7 +25802,7 @@ sub_8048C2C: @ 0x08048C2C
 	pop {r1}
 	bx r1
 	.align 2, 0
-_08048C64: .4byte 0x03002E20
+_08048C64: .4byte gSceneState
 _08048C68: .4byte 0x0000FFFD
 _08048C6C: .4byte 0x0000FFFE
 _08048C70: .4byte sub_804886C
@@ -28080,7 +28080,7 @@ _08049DA4:
 	.align 2, 0
 _08049DF8: .4byte 0x000007F4
 _08049DFC: .4byte 0x00000814
-_08049E00: .4byte 0x03002E20
+_08049E00: .4byte gSceneState
 _08049E04:
 	cmp r1, #0x20
 	ble _08049E0E
@@ -28160,7 +28160,7 @@ _08049E64:
 	.align 2, 0
 _08049E9C: .4byte 0x000007DA
 _08049EA0: .4byte 0x00000814
-_08049EA4: .4byte 0x03002E20
+_08049EA4: .4byte gSceneState
 _08049EA8:
 	movs r0, #0x20
 	adds r0, r0, r6
@@ -28993,7 +28993,7 @@ _0804A4AC:
 	pop {r0}
 	bx r0
 	.align 2, 0
-_0804A4C8: .4byte 0x03002E20
+_0804A4C8: .4byte gSceneState
 _0804A4CC: .4byte 0xFFFF0000
 _0804A4D0: .4byte 0x0000FFFF
 _0804A4D4: .4byte _0807AF14
@@ -29132,7 +29132,7 @@ _0804A5B6:
 	bne _0804A648
 	b _0804A64E
 	.align 2, 0
-_0804A5D8: .4byte 0x03002E20
+_0804A5D8: .4byte gSceneState
 _0804A5DC: .4byte 0x00000CAC
 _0804A5E0:
 	ldr r1, _0804A600 @ =0x000007FE
@@ -29808,7 +29808,7 @@ _0804AAE6:
 	b _0804ACB6
 	.align 2, 0
 _0804AB0C: .4byte _0807B9A0
-_0804AB10: .4byte 0x03002E20
+_0804AB10: .4byte gSceneState
 _0804AB14: .4byte sub_804B1A8
 _0804AB18:
 	movs r5, #1
@@ -30086,7 +30086,7 @@ sub_804AD00: @ 0x0804AD00
 	strb r0, [r1]
 	b _0804ADAE
 	.align 2, 0
-_0804AD34: .4byte 0x03002E20
+_0804AD34: .4byte gSceneState
 _0804AD38: .4byte 0x0000080D
 _0804AD3C: .4byte 0x00000C5E
 _0804AD40: .4byte 0x000007E9
@@ -30292,7 +30292,7 @@ _0804AEAA:
 	movs r0, #1
 	b _0804AECE
 	.align 2, 0
-_0804AEBC: .4byte 0x03002E20
+_0804AEBC: .4byte gSceneState
 _0804AEC0: .4byte 0x00000D78
 _0804AEC4: .4byte 0x000007F4
 _0804AEC8: .4byte 0x00000814
@@ -30450,7 +30450,7 @@ _0804AFAC:
 	pop {r0}
 	bx r0
 	.align 2, 0
-_0804AFC0: .4byte 0x03002E20
+_0804AFC0: .4byte gSceneState
 _0804AFC4: .4byte 0x00000848
 _0804AFC8: .4byte 0x04000020
 _0804AFCC: .4byte 0x040000B0
@@ -30534,7 +30534,7 @@ _0804B034:
 	pop {r0}
 	bx r0
 	.align 2, 0
-_0804B074: .4byte 0x03002E20
+_0804B074: .4byte gSceneState
 _0804B078: .4byte 0x0000080D
 _0804B07C: .4byte 0x0000FFF8
 _0804B080: .4byte 0x00000401
@@ -30655,7 +30655,7 @@ _0804B158:
 	pop {r0}
 	bx r0
 	.align 2, 0
-_0804B188: .4byte 0x03002E20
+_0804B188: .4byte gSceneState
 _0804B18C: .4byte 0x0000080D
 _0804B190: .4byte 0x0000FFF8
 _0804B194: .4byte 0x0400000C
@@ -30810,7 +30810,7 @@ _0804B286:
 _0804B2A8: .4byte gSinTable
 _0804B2AC: .4byte 0x00001FFF
 _0804B2B0: .4byte 0x0000FFFF
-_0804B2B4: .4byte 0x03002E20
+_0804B2B4: .4byte gSceneState
 
 	thumb_func_start sub_804B2B8
 sub_804B2B8: @ 0x0804B2B8
@@ -35002,7 +35002,7 @@ _0804D3A2:
 	pop {r0}
 	bx r0
 	.align 2, 0
-_0804D3BC: .4byte 0x03002E20
+_0804D3BC: .4byte gSceneState
 _0804D3C0: .4byte 0x00000C92
 _0804D3C4: .4byte 0x00000C8E
 _0804D3C8: .4byte 0x0000FFFF
@@ -35037,7 +35037,7 @@ sub_804D3E0: @ 0x0804D3E0
 	bl sub_804CD98
 	b _0804D450
 	.align 2, 0
-_0804D410: .4byte 0x03002E20
+_0804D410: .4byte gSceneState
 _0804D414: .4byte 0x00000C8E
 _0804D418: .4byte 0x00001008
 _0804D41C: .4byte 0x0000100F
@@ -35107,7 +35107,7 @@ _0804D498:
 	bx r0
 	.align 2, 0
 _0804D4A0: .4byte 0x00000814
-_0804D4A4: .4byte 0x03002E20
+_0804D4A4: .4byte gSceneState
 _0804D4A8: .4byte 0x00000C8E
 _0804D4AC: .4byte 0x00000C92
 _0804D4B0: .4byte 0x00000C6E
@@ -35210,7 +35210,7 @@ _0804D54A:
 	ble _0804D53A
 	b _0804D5CC
 	.align 2, 0
-_0804D564: .4byte 0x03002E20
+_0804D564: .4byte gSceneState
 _0804D568: .4byte 0x00000814
 _0804D56C: .4byte 0x00000C92
 _0804D570: .4byte 0x00001008
@@ -35976,7 +35976,7 @@ _0804DB60:
 	bl m4aSongNumStart
 	b _0804DB9E
 	.align 2, 0
-_0804DB88: .4byte 0x03002E20
+_0804DB88: .4byte gSceneState
 _0804DB8C: .4byte 0x000007D4
 _0804DB90:
 	movs r0, #0x3f
@@ -36468,7 +36468,7 @@ sub_804DF08: @ 0x0804DF08
 	.endif
 	b _0804DF44
 	.align 2, 0
-_0804DF30: .4byte 0x03002E20
+_0804DF30: .4byte gSceneState
 _0804DF34: .4byte 0x00000838
 _0804DF38: .4byte 0x000007FE
 _0804DF3C:
@@ -36757,7 +36757,7 @@ _0804E12C:
 	bx r0
 	.align 2, 0
 _0804E134: .4byte _080EEB64
-_0804E138: .4byte 0x03002E20
+_0804E138: .4byte gSceneState
 _0804E13C: .4byte _08064C90
 _0804E140: .4byte _08064C8C
 
@@ -37122,7 +37122,7 @@ _0804E400:
 	ble _0804E400
 	b _0804E470
 	.align 2, 0
-_0804E41C: .4byte 0x03002E20
+_0804E41C: .4byte gSceneState
 _0804E420: .4byte 0x00000838
 _0804E424: .4byte 0x0203EC4E
 _0804E428: .4byte 0x030023C2
@@ -37559,7 +37559,7 @@ _0804E784:
 	b _0804E7BE
 	.align 2, 0
 _0804E7A8: .4byte 0x0203EC58
-_0804E7AC: .4byte 0x03002E20
+_0804E7AC: .4byte gSceneState
 _0804E7B0: .4byte 0x0203EC54
 _0804E7B4:
 	mov r2, sl
@@ -37705,7 +37705,7 @@ _0804E89C:
 	pop {r0}
 	bx r0
 	.align 2, 0
-_0804E8A4: .4byte 0x03002E20
+_0804E8A4: .4byte gSceneState
 _0804E8A8: .4byte _080EE744
 _0804E8AC: .4byte _080EE754
 _0804E8B0: .4byte _080EE75C
@@ -38038,7 +38038,7 @@ _0804EB26:
 	bne _0804EBC4
 	b _0804EBD8
 	.align 2, 0
-_0804EB44: .4byte 0x03002E20
+_0804EB44: .4byte gSceneState
 _0804EB48: .4byte 0x000007FE
 _0804EB4C: .4byte _080EE7A8
 _0804EB50: .4byte _080EEF84
@@ -38378,7 +38378,7 @@ _0804EE2E:
 	adds r6, r5, #1
 	b _0804EE6C
 	.align 2, 0
-_0804EE34: .4byte 0x03002E20
+_0804EE34: .4byte gSceneState
 _0804EE38: .4byte 0x03005C80
 _0804EE3C: .4byte 0x06002000
 _0804EE40: .4byte 0x00000838
@@ -38523,7 +38523,7 @@ _0804EF56:
 	pop {r0}
 	bx r0
 	.align 2, 0
-_0804EF64: .4byte 0x03002E20
+_0804EF64: .4byte gSceneState
 _0804EF68: .4byte gTrackDefTable
 _0804EF6C: .4byte 0x00000801
 _0804EF70: .4byte 0x030023C8
@@ -38768,7 +38768,7 @@ sub_804F128: @ 0x0804F128
 	pop {r0}
 	bx r0
 	.align 2, 0
-_0804F150: .4byte 0x03002E20
+_0804F150: .4byte gSceneState
 _0804F154: .4byte 0x00000C8E
 _0804F158: .4byte 0x00000C92
 
@@ -38793,7 +38793,7 @@ sub_804F15C: @ 0x0804F15C
 	pop {r0}
 	bx r0
 	.align 2, 0
-_0804F184: .4byte 0x03002E20
+_0804F184: .4byte gSceneState
 _0804F188: .4byte 0x00000C8E
 
 	thumb_func_start sub_804F18C
@@ -39323,7 +39323,7 @@ sub_804F534: @ 0x0804F534
 	bx r0
 	.align 2, 0
 _0804F564: .4byte 0x03005C80
-_0804F568: .4byte 0x03002E20
+_0804F568: .4byte gSceneState
 _0804F56C: .4byte 0x00000838
 
 	thumb_func_start sub_804F570
@@ -39826,7 +39826,7 @@ sub_804F8BC: @ 0x0804F8BC
 	.align 2, 0
 _0804F900: .4byte 0x0000FF7F
 _0804F904: .4byte 0x0000FEFF
-_0804F908: .4byte 0x03002E20
+_0804F908: .4byte gSceneState
 _0804F90C: .4byte 0x00000838
 _0804F910: .4byte _080EF480
 _0804F914:
@@ -39872,7 +39872,7 @@ sub_804F924: @ 0x0804F924
 	.align 2, 0
 _0804F95C: .4byte 0x0000FFEF
 _0804F960: .4byte 0x00000105
-_0804F964: .4byte 0x03002E20
+_0804F964: .4byte gSceneState
 _0804F968: .4byte 0x00000838
 _0804F96C: .4byte _080EF900
 _0804F970:
@@ -39921,7 +39921,7 @@ sub_804F980: @ 0x0804F980
 _0804F9BC: .4byte 0x0000FFDF
 _0804F9C0: .4byte 0x0000FBFF
 _0804F9C4: .4byte 0x00000105
-_0804F9C8: .4byte 0x03002E20
+_0804F9C8: .4byte gSceneState
 _0804F9CC: .4byte 0x00000838
 _0804F9D0: .4byte _080EF950
 _0804F9D4:
@@ -39974,7 +39974,7 @@ sub_0804F9E4: @ 0x0804F9E4
 	beq _0804FA46
 	b _0804FA54
 	.align 2, 0
-_0804FA30: .4byte 0x03002E20
+_0804FA30: .4byte gSceneState
 _0804FA34: .4byte 0x00000838
 _0804FA38: .4byte _080EF810
 _0804FA3C:
@@ -40045,7 +40045,7 @@ _0804FAB4: .4byte 0x0000FFBF
 _0804FAB8: .4byte 0x0000EFFF
 _0804FABC: .4byte 0x00000105
 _0804FAC0: .4byte sub_8050D4C
-_0804FAC4: .4byte 0x03002E20
+_0804FAC4: .4byte gSceneState
 _0804FAC8: .4byte 0x00000838
 _0804FACC: .4byte _080EF9A0
 _0804FAD0:
@@ -40112,7 +40112,7 @@ _0804FB48: .4byte _080EFAC0
 _0804FB4C: .4byte _0806CF0C
 _0804FB50: .4byte 0x06013600
 _0804FB54: .4byte 0x80000080
-_0804FB58: .4byte 0x03002E20
+_0804FB58: .4byte gSceneState
 _0804FB5C: .4byte 0x00000838
 _0804FB60: .4byte _080EFA40
 _0804FB64:
@@ -40377,7 +40377,7 @@ _0804FD40:
 	pop {r0}
 	bx r0
 	.align 2, 0
-_0804FD58: .4byte 0x03002E20
+_0804FD58: .4byte gSceneState
 _0804FD5C: .4byte 0x00000848
 _0804FD60: .4byte 0x00007FFF
 _0804FD64: .4byte 0x0000FFFE
@@ -41085,7 +41085,7 @@ _08050402:
 	.align 2, 0
 _08050438: .4byte _080EF050
 _0805043C: .4byte 0x0000EFFF
-_08050440: .4byte 0x03002E20
+_08050440: .4byte gSceneState
 _08050444: .4byte 0x00000838
 _08050448: .4byte _080EF1C8
 _0805044C:
@@ -41628,7 +41628,7 @@ _08050818:
 	pop {r0}
 	bx r0
 	.align 2, 0
-_08050838: .4byte 0x03002E20
+_08050838: .4byte gSceneState
 _0805083C: .4byte 0x00000838
 _08050840: .4byte _080ECB98
 _08050844: .4byte 0x00000C84
@@ -41668,7 +41668,7 @@ sub_8050860: @ 0x08050860
 	ldr r0, _0805088C @ =_080EF1F8
 	b _08050892
 	.align 2, 0
-_08050884: .4byte 0x03002E20
+_08050884: .4byte gSceneState
 _08050888: .4byte 0x00000838
 _0805088C: .4byte _080EF1F8
 _08050890:
@@ -41697,7 +41697,7 @@ sub_805089C: @ 0x0805089C
 	ldr r0, _080508C4 @ =_080EF0D0
 	b _080508CA
 	.align 2, 0
-_080508BC: .4byte 0x03002E20
+_080508BC: .4byte gSceneState
 _080508C0: .4byte 0x00000838
 _080508C4: .4byte _080EF0D0
 _080508C8:
@@ -41743,7 +41743,7 @@ sub_80508D4: @ 0x080508D4
 	b _08050926
 	.align 2, 0
 _08050914: .4byte 0x0000FEFF
-_08050918: .4byte 0x03002E20
+_08050918: .4byte gSceneState
 _0805091C: .4byte 0x00000838
 _08050920: .4byte _080EF388
 _08050924:
@@ -41791,7 +41791,7 @@ sub_8050934: @ 0x08050934
 	b _08050986
 	.align 2, 0
 _08050974: .4byte 0x0000FEFF
-_08050978: .4byte 0x03002E20
+_08050978: .4byte gSceneState
 _0805097C: .4byte 0x00000838
 _08050980: .4byte _080EF388
 _08050984:
@@ -41839,7 +41839,7 @@ sub_8050994: @ 0x08050994
 	b _080509E6
 	.align 2, 0
 _080509D4: .4byte 0x0000FEFF
-_080509D8: .4byte 0x03002E20
+_080509D8: .4byte gSceneState
 _080509DC: .4byte 0x00000838
 _080509E0: .4byte _080EF388
 _080509E4:
@@ -41881,7 +41881,7 @@ sub_80509F4: @ 0x080509F4
 	.align 2, 0
 _08050A24: .4byte 0x0000BFFF
 _08050A28: .4byte 0x0000FEFF
-_08050A2C: .4byte 0x03002E20
+_08050A2C: .4byte gSceneState
 _08050A30: .4byte 0x00000838
 _08050A34: .4byte _080EF578
 _08050A38:
@@ -41920,7 +41920,7 @@ sub_8050A48: @ 0x08050A48
 	b _08050A86
 	.align 2, 0
 _08050A74: .4byte 0x0000FBFF
-_08050A78: .4byte 0x03002E20
+_08050A78: .4byte gSceneState
 _08050A7C: .4byte 0x00000838
 _08050A80: .4byte _080EF8B0
 _08050A84:
@@ -41959,7 +41959,7 @@ sub_8050A94: @ 0x08050A94
 	b _08050AD2
 	.align 2, 0
 _08050AC0: .4byte 0x0000FFEF
-_08050AC4: .4byte 0x03002E20
+_08050AC4: .4byte gSceneState
 _08050AC8: .4byte 0x00000838
 _08050ACC: .4byte _080EF900
 _08050AD0:
@@ -42048,7 +42048,7 @@ _08050B56:
 	pop {r0}
 	bx r0
 	.align 2, 0
-_08050B5C: .4byte 0x03002E20
+_08050B5C: .4byte gSceneState
 _08050B60: .4byte 0x000007FE
 
 	thumb_func_start sub_08050B64
@@ -42175,7 +42175,7 @@ sub_08050C18: @ 0x08050C18
 _08050C3A:
 	bx lr
 	.align 2, 0
-_08050C3C: .4byte 0x03002E20
+_08050C3C: .4byte gSceneState
 _08050C40: .4byte 0x00000838
 
 	thumb_func_start sub_08050C44
@@ -42195,7 +42195,7 @@ sub_08050C44: @ 0x08050C44
 _08050C5C:
 	bx lr
 	.align 2, 0
-_08050C60: .4byte 0x03002E20
+_08050C60: .4byte gSceneState
 _08050C64: .4byte 0x00000838
 
 	thumb_func_start sub_08050C68
@@ -42365,7 +42365,7 @@ _08050D62:
 	b _08050D9E
 	.align 2, 0
 _08050D8C: .4byte 0x0000E003
-_08050D90: .4byte 0x03002E20
+_08050D90: .4byte gSceneState
 _08050D94: .4byte 0x00000838
 _08050D98: .4byte _080EF9E0
 _08050D9C:
@@ -42479,7 +42479,7 @@ sub_08050E48: @ 0x08050E48
 	strb r0, [r2]
 	bx lr
 	.align 2, 0
-_08050E60: .4byte 0x03002E20
+_08050E60: .4byte gSceneState
 
 	thumb_func_start sub_08050E64
 sub_08050E64: @ 0x08050E64
@@ -42504,7 +42504,7 @@ sub_08050E78: @ 0x08050E78
 	adds r0, r0, r1
 	b _08050EB0
 	.align 2, 0
-_08050E88: .4byte 0x03002E20
+_08050E88: .4byte gSceneState
 _08050E8C: .4byte 0x00000814
 _08050E90:
 	lsls r1, r4, #0x18
@@ -42546,7 +42546,7 @@ _08050ED2:
 	pop {r0}
 	bx r0
 	.align 2, 0
-_08050ED8: .4byte 0x03002E20
+_08050ED8: .4byte gSceneState
 _08050EDC: .4byte 0x00000838
 
 	thumb_func_start sub_08050EE0
@@ -42565,7 +42565,7 @@ _08050EF6:
 	pop {r0}
 	bx r0
 	.align 2, 0
-_08050EFC: .4byte 0x03002E20
+_08050EFC: .4byte gSceneState
 _08050F00: .4byte 0x00000838
 
 	thumb_func_start sub_08050F04
@@ -42584,7 +42584,7 @@ _08050F1A:
 	pop {r0}
 	bx r0
 	.align 2, 0
-_08050F20: .4byte 0x03002E20
+_08050F20: .4byte gSceneState
 _08050F24: .4byte 0x00000838
 
 	thumb_func_start sub_08050F28
@@ -42613,7 +42613,7 @@ sub_08050F28: @ 0x08050F28
 	b _08050F66
 	.align 2, 0
 _08050F54: .4byte 0x0000EFFF
-_08050F58: .4byte 0x03002E20
+_08050F58: .4byte gSceneState
 _08050F5C: .4byte 0x00000838
 _08050F60: .4byte _080EF1C8
 _08050F64:
@@ -42681,7 +42681,7 @@ _08050F8A:
 	str r6, [r0]
 	b _08050FFC
 	.align 2, 0
-_08050FDC: .4byte 0x03002E20
+_08050FDC: .4byte gSceneState
 _08050FE0: .4byte 0x00000815
 _08050FE4: .4byte 0x000007F4
 _08050FE8: .4byte _080EF898
@@ -42769,7 +42769,7 @@ _0805105E:
 	bl sub_804FAE0
 	b _0805147E
 	.align 2, 0
-_0805108C: .4byte 0x03002E20
+_0805108C: .4byte gSceneState
 _08051090: .4byte 0x00000815
 _08051094: .4byte 0x03002E44
 _08051098: .4byte 0x000007F4
@@ -42943,7 +42943,7 @@ _080511B4:
 	mov pc, r0
 	.align 2, 0
 _080511D4: .4byte 0x0000E001
-_080511D8: .4byte 0x03002E20
+_080511D8: .4byte gSceneState
 _080511DC: .4byte _080511E0
 _080511E0: @ jump table
 	.4byte _0805121C @ case 0

@@ -3,6 +3,7 @@
 #include "mp2000/m4a.h"
 #include "gba/m4a_internal.h"
 
+extern s32 sub_802EBC0(s16 dx, s16 dy);
 extern s16 sub_802EC38(s16 dx, s16 dy);
 extern void script_spawnActor(s32, const void *, s32);
 extern void sub_8032798(RaceState *raceState, s32 x, s32 y, s32 arg3);
@@ -14,6 +15,8 @@ extern s32 sub_8032AD0(RaceState *raceState, u8 checkpos, s32 arg2);
 extern s32 sub_8032B10(RaceState *raceState, u8 checkpos, s32 arg2);
 extern s32 sub_8032B50(RaceState *raceState, u8 checkpos);
 extern s32 sub_8032BC8(u8 headerTableIdx);
+
+
 extern s32 sub_8032C50(RaceState *raceState, s32 x, s32 y, s32 arg3);
 extern void sub_80378FC(Driver *driver);
 extern void sub_8037A2C(Driver *driver);
@@ -22,6 +25,7 @@ extern void sub_8037FD8(Driver *driver, u16 inputs);
 extern void sub_8038200(Driver *driver);
 extern void sub_8038298(Driver *driver);
 extern void sub_8038A08(Driver *driver);
+extern void sub_8039AA4(Driver *driver);
 extern void sub_8039B38(Driver *driver);
 extern void sub_803AE70(Driver *driver);
 extern void sub_803AF10(Driver *driver, RaceState *raceState);
@@ -29,6 +33,7 @@ extern s32 sub_803B2B4(Driver *driver, RaceState *raceState);
 extern void sub_803B550(Driver *driver, RaceState *raceState);
 extern void sub_803B7B8(Driver *driver, RaceState *raceState);
 extern void race_updateNearbyTargets(Driver *driver);
+extern void sub_803D00C(Driver *driver);
 extern void sub_803D214(Driver *driver, s32);
 extern void sub_803D480(Driver *driver);
 extern void sub_803D4E4(Driver *driver, s32);
@@ -39,10 +44,12 @@ extern void sub_8040810(Driver *driver, s32 x, s32 y);
 extern void sub_8040FEC(Driver *driver);
 extern void sub_8042AE4(Driver *driver);
 extern void sub_80430EC(Driver *driver, RaceState *raceState);
+extern void sub_804349C(Driver *driver, RaceState *raceState);
 extern void sub_804AF3C(RaceState *raceState, Driver *driver);
 extern void sub_804F098(void);
 extern void sub_80523DC(s32);
 extern void battle_spawnDriverBalloons(Driver *driver);
+extern void sub_805BD34(s16 x, s16 y, s16 scale);
 
 extern s32 sub_8032CD0(RaceState *raceState);
 extern s32 sub_803DC64(Driver *driver, RaceState *raceState, s32 arg2);
@@ -65,6 +72,7 @@ extern const s16 _080EC788[4];
 extern const u8  _080EC790[];
 extern const s16 _080EC7B0[8];
 extern const s16 _080EC7C0[];
+extern const u16 _080ECC48[8][2];
 
 extern u16 unk_03002C60[];
 
@@ -74,6 +82,46 @@ struct UnkFieldD8
     u16 unk2:11;
     u16 unk13:3;
 };
+
+void sub_803AD6C(Driver *driver)
+{
+    driver->statusFlag &= ~DRIVER_STATUS_PLAYER;
+
+    if (driver->velocityX == 0 && driver->velocityY == 0)
+    {
+        driver->movementHeading = driver->yaw;
+        driver->driftAngle = 0;
+    }
+    else
+    {
+        s16 *velX = &driver->velocityX;
+        s16 *velY = &driver->velocityY;
+        u16 angle = sub_802EC38(*velX, *velY);
+        s32 vel = driver->velocity;
+        s16 *yaw = &driver->yaw;
+
+        if (vel < 0)
+            return;
+
+        driver->driftAngle = angle - *yaw;
+        driver->activeState = 0xB;
+        driver->rotationState = ROT_STATE_WALL_BOUNCE;
+    }
+
+    // TODO: fakematch
+    {
+        s32 debug = 0;
+        do { } while (0);
+        if (debug)
+            driver->yaw = 0;
+    }
+
+    driver->traction = (s16)driver->traction >> 1;
+    if ((s16)driver->traction <= 0xFF)
+        driver->traction = 0x100;
+
+    driver->velocity = sub_802EBC0(driver->velocityX, driver->velocityY) << 16;
+}
 
 void sub_803AE18(Driver *driver)
 {
