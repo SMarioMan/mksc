@@ -45,6 +45,44 @@ function readU32LE(buf, off) {
   ) >>> 0;
 }
 
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function formatSize(bytes) {
+  if (bytes >= 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MiB`;
+  }
+  return `${Math.max(1, Math.round(bytes / 1024))} KiB`;
+}
+
+/**
+ * Pick the best default patch asset index from a GitHub release's .bps/.ips list.
+ * Prefers the unified Definitive Edition BPS patch, falling back gracefully for
+ * legacy multi-patch releases (like v0.1.0).
+ */
+function selectDefaultReleaseAsset(assets) {
+  if (!assets || assets.length === 0) return -1;
+  if (assets.length === 1) return 0;
+
+  const patterns = [
+    /^mksc-definitive\.bps$/i,
+    /^mksc-definitive(?!.*(-eu|unlock)).*\.bps$/i,
+    /^mksc-ring\.bps$/i,
+    /^mksc-ring\.ips$/i,
+    /\.bps$/i,
+  ];
+  for (const re of patterns) {
+    const idx = assets.findIndex((a) => re.test(a.name || ''));
+    if (idx !== -1) return idx;
+  }
+  return 0;
+}
+
 /**
  * Retail EU (AMKP) is byte-identical to US (AMKE) except byte 0xAF ('P' vs 'E')
  * and the 1-byte GBA header complement at 0xBD. Convert between them in memory
@@ -301,6 +339,39 @@ function applyPatch(sourceBytes, patchBytes) {
   throw new Error('Unsupported patch format. Please provide a .bps (BPS1) or .ips patch file.');
 }
 
+async function computeSha1Hex(bytes) {
+  if (typeof crypto === 'undefined' || !crypto.subtle) {
+    return null;
+  }
+  const digest = await crypto.subtle.digest('SHA-1', bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('')
+    .toUpperCase();
+}
+
+async function downloadReleaseAsset(asset) {
+  // Prefer GitHub API asset endpoint with octet-stream Accept header (CORS-safe redirect
+  // to objects.githubusercontent.com), falling back to browser_download_url.
+  if (asset.url) {
+    try {
+      const apiRes = await fetch(asset.url, {
+        headers: { Accept: 'application/octet-stream' },
+      });
+      if (apiRes.ok) {
+        return new Uint8Array(await apiRes.arrayBuffer());
+      }
+    } catch (_) {
+      // Fall through to browser_download_url
+    }
+  }
+  const res = await fetch(asset.browser_download_url);
+  if (!res.ok) {
+    throw new Error(`Failed to download patch (HTTP ${res.status}).`);
+  }
+  return new Uint8Array(await res.arrayBuffer());
+}
+
 // Export for Node.js unit tests
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
@@ -308,6 +379,7 @@ if (typeof module !== 'undefined' && module.exports) {
     hex32,
     convertMkscRegion,
     detectMkscRom,
+    selectDefaultReleaseAsset,
     applyBps,
     applyIps,
     applyPatch,
@@ -319,22 +391,30 @@ if (typeof module !== 'undefined' && module.exports) {
 // Browser UI controller
 if (typeof document !== 'undefined') {
   document.addEventListener('DOMContentLoaded', () => {
+    const cabinet = document.getElementById('patcher-cabinet');
+    const releaseBadge = document.getElementById('release-badge');
+
     const romDrop = document.getElementById('rom-drop');
     const romInput = document.getElementById('rom-input');
-    const romStatus = document.getElementById('rom-status');
+    const romFilename = document.getElementById('rom-filename');
+    const romCrcEl = document.getElementById('rom-crc');
+    const romSha1El = document.getElementById('rom-sha1');
+    const romVerifyEl = document.getElementById('rom-verify');
 
-    const tabRelease = document.getElementById('tab-release');
-    const tabLocal = document.getElementById('tab-local');
-    const panelRelease = document.getElementById('panel-release');
-    const panelLocal = document.getElementById('panel-local');
-
+    const patchRowLabel = document.getElementById('patch-row-label');
+    const releaseSingle = document.getElementById('release-single');
+    const releaseSingleName = document.getElementById('release-single-name');
+    const releaseSingleSize = document.getElementById('release-single-size');
+    const releaseMulti = document.getElementById('release-multi');
     const releaseSelect = document.getElementById('release-select');
     const refreshBtn = document.getElementById('refresh-releases');
-    const releaseStatus = document.getElementById('release-status');
 
     const patchDrop = document.getElementById('patch-drop');
     const patchInput = document.getElementById('patch-input');
-    const patchStatus = document.getElementById('patch-status');
+    const patchFilename = document.getElementById('patch-filename');
+    const patchHint = document.getElementById('patch-hint');
+    const toggleSourceBtn = document.getElementById('toggle-patch-source');
+    const releaseInfo = document.getElementById('release-info');
 
     const patchBtn = document.getElementById('patch-btn');
     const resultStatus = document.getElementById('result-status');
@@ -343,17 +423,20 @@ if (typeof document !== 'undefined') {
     let romInfo = null;
     let localPatchBytes = null;
     let localPatchName = '';
-    let patchMode = 'release';
+    let patchMode = 'release'; // 'release' | 'local'
     let releaseAssets = [];
+    let latestRelease = null;
+    let selectedReleaseIdx = -1;
+    let releaseHintText = 'Fetching latest patch from GitHub Releases\u2026';
 
-    function setBox(el, kind, html) {
-      el.className = `status-box visible ${kind}`;
-      el.innerHTML = html;
+    function setBanner(kind, html) {
+      resultStatus.className = `status-banner visible ${kind}`;
+      resultStatus.innerHTML = html;
     }
 
-    function clearBox(el) {
-      el.className = 'status-box';
-      el.innerHTML = '';
+    function clearBanner() {
+      resultStatus.className = 'status-banner';
+      resultStatus.innerHTML = '';
     }
 
     function updatePatchButton() {
@@ -361,11 +444,175 @@ if (typeof document !== 'undefined') {
       const hasPatch =
         patchMode === 'local'
           ? Boolean(localPatchBytes)
-          : Boolean(releaseSelect.value);
+          : selectedReleaseIdx >= 0 && Boolean(releaseAssets[selectedReleaseIdx]);
       patchBtn.disabled = !(hasRom && hasPatch);
     }
 
-    function wireDropzone(zone, input, onFile) {
+    function renderPatchControls() {
+      if (patchMode === 'local') {
+        releaseSingle.classList.add('hidden');
+        releaseMulti.classList.add('hidden');
+        patchDrop.classList.remove('hidden');
+        patchRowLabel.setAttribute('for', 'patch-input');
+        toggleSourceBtn.textContent = 'Use latest release';
+        if (localPatchBytes) {
+          const isBps =
+            localPatchBytes.length >= 4 &&
+            localPatchBytes[0] === 0x42 &&
+            localPatchBytes[1] === 0x50 &&
+            localPatchBytes[2] === 0x53 &&
+            localPatchBytes[3] === 0x31;
+          patchHint.textContent = `Local ${isBps ? 'BPS1' : 'IPS'} patch (${formatSize(localPatchBytes.length)}) ready.`;
+        } else {
+          patchHint.textContent = 'Select a .bps or .ips patch file from your computer.';
+        }
+      } else {
+        patchDrop.classList.add('hidden');
+        toggleSourceBtn.textContent = 'Use local file';
+        if (releaseAssets.length === 1) {
+          const asset = releaseAssets[0];
+          releaseSingleName.textContent = asset.name;
+          releaseSingleSize.textContent = `(${formatSize(asset.size)})`;
+          releaseSingle.classList.remove('hidden');
+          releaseMulti.classList.add('hidden');
+          patchRowLabel.removeAttribute('for');
+          patchHint.textContent = releaseHintText;
+        } else {
+          releaseSingle.classList.add('hidden');
+          releaseMulti.classList.remove('hidden');
+          patchRowLabel.setAttribute('for', 'release-select');
+          patchHint.textContent = releaseHintText;
+        }
+      }
+      updatePatchButton();
+    }
+
+    async function handleRomFile(file) {
+      clearBanner();
+      const buf = new Uint8Array(await file.arrayBuffer());
+      romBytes = buf;
+      romInfo = detectMkscRom(buf);
+
+      romFilename.textContent = file.name;
+      romFilename.classList.remove('placeholder');
+      romCrcEl.textContent = hex32(romInfo.crc).toUpperCase();
+      romSha1El.textContent = 'Calculating\u2026';
+
+      const mb = (buf.length / (1024 * 1024)).toFixed(2);
+      romDrop.classList.remove('valid', 'warn');
+      if (romInfo.valid) {
+        romDrop.classList.add('valid');
+        const regionLabel = romInfo.region === 'US' ? 'USA' : 'Europe';
+        romVerifyEl.innerHTML =
+          `<span class="verify-ok">&#10003; Mario Kart: Super Circuit (${regionLabel} &middot; ${escapeHtml(romInfo.gameCode)}, ${mb} MiB)</span>`;
+      } else {
+        romDrop.classList.add('warn');
+        romVerifyEl.innerHTML =
+          `<span class="verify-warn">&#9888; Unrecognized ROM (${mb} MiB) &mdash; expected clean USA or Europe 4 MiB ROM.</span>`;
+      }
+
+      updatePatchButton();
+
+      const sha1 = await computeSha1Hex(buf);
+      if (romBytes === buf) {
+        romSha1El.textContent = sha1 || 'Unavailable';
+      }
+    }
+
+    async function handlePatchFile(file) {
+      clearBanner();
+      const buf = new Uint8Array(await file.arrayBuffer());
+      const isBps =
+        buf.length >= 4 &&
+        buf[0] === 0x42 &&
+        buf[1] === 0x50 &&
+        buf[2] === 0x53 &&
+        buf[3] === 0x31;
+      const isIps =
+        buf.length >= 5 &&
+        buf[0] === 0x50 &&
+        buf[1] === 0x41 &&
+        buf[2] === 0x54 &&
+        buf[3] === 0x43 &&
+        buf[4] === 0x48;
+
+      patchMode = 'local';
+      patchFilename.textContent = file.name;
+      patchFilename.classList.remove('placeholder');
+      patchDrop.classList.remove('valid', 'warn');
+
+      if (isBps || isIps) {
+        localPatchBytes = buf;
+        localPatchName = file.name;
+        patchDrop.classList.add('valid');
+      } else {
+        localPatchBytes = null;
+        localPatchName = '';
+        patchDrop.classList.add('warn');
+        setBanner('err', `<strong>${escapeHtml(file.name)}</strong> is not a valid BPS1 or IPS patch file.`);
+      }
+      renderPatchControls();
+    }
+
+    async function fetchLatestRelease() {
+      releaseBadge.textContent = 'Checking release\u2026';
+      releaseSelect.innerHTML = '<option value="">Loading latest release\u2026</option>';
+      releaseAssets = [];
+      latestRelease = null;
+      selectedReleaseIdx = -1;
+      releaseHintText = 'Fetching latest patch from GitHub Releases\u2026';
+      if (patchMode === 'release') {
+        patchHint.textContent = releaseHintText;
+      }
+
+      try {
+        const res = await fetch(GITHUB_RELEASES_API, {
+          headers: { Accept: 'application/vnd.github+json' },
+        });
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        const rel = await res.json();
+        latestRelease = rel;
+        const assets = (rel.assets || []).filter((a) => /\.(bps|ips)$/i.test(a.name));
+        releaseAssets = assets;
+
+        const tag = rel.tag_name || 'latest';
+        const title = rel.name || tag;
+        const relUrl = rel.html_url || 'https://github.com/SMarioMan/mksc/releases';
+        releaseBadge.textContent = `Latest: ${tag}`;
+
+        if (assets.length === 0) {
+          releaseSelect.innerHTML = '<option value="">No .bps / .ips patch in latest release</option>';
+          releaseHintText = 'No patch asset found in latest release — use a local file instead.';
+          releaseInfo.innerHTML = `<a href="${escapeHtml(relUrl)}" target="_blank" rel="noopener">${escapeHtml(title)}</a> (no patch assets)`;
+        } else {
+          selectedReleaseIdx = selectDefaultReleaseAsset(assets);
+          releaseSelect.innerHTML = assets
+            .map((a, idx) => {
+              const sel = idx === selectedReleaseIdx ? ' selected' : '';
+              return `<option value="${idx}"${sel}>${escapeHtml(a.name)} (${formatSize(a.size)})</option>`;
+            })
+            .join('');
+          releaseHintText =
+            assets.length === 1
+              ? 'Latest release patch preselected automatically.'
+              : `${assets.length} patches in latest release — default preselected.`;
+          releaseInfo.innerHTML =
+            `<a href="${escapeHtml(relUrl)}" target="_blank" rel="noopener">${escapeHtml(title)} (${escapeHtml(tag)})</a>`;
+        }
+      } catch (err) {
+        releaseBadge.textContent = 'Offline / Local';
+        releaseSelect.innerHTML = '<option value="">Unable to reach GitHub Releases</option>';
+        releaseHintText = `Could not reach GitHub (${err.message}) — switch to a local .bps/.ips file.`;
+        releaseInfo.innerHTML =
+          `Unavailable (${escapeHtml(err.message)}) &mdash; <a href="https://github.com/SMarioMan/mksc/releases" target="_blank" rel="noopener">download from Releases</a>`;
+      }
+
+      renderPatchControls();
+    }
+
+    function wirePickerDrop(zone, input, onFile) {
       zone.addEventListener('dragover', (e) => {
         e.preventDefault();
         zone.classList.add('dragover');
@@ -373,6 +620,7 @@ if (typeof document !== 'undefined') {
       zone.addEventListener('dragleave', () => zone.classList.remove('dragover'));
       zone.addEventListener('drop', (e) => {
         e.preventDefault();
+        e.stopPropagation();
         zone.classList.remove('dragover');
         if (e.dataTransfer.files && e.dataTransfer.files[0]) {
           onFile(e.dataTransfer.files[0]);
@@ -385,154 +633,60 @@ if (typeof document !== 'undefined') {
       });
     }
 
-    async function handleRomFile(file) {
-      clearBox(resultStatus);
-      const buf = new Uint8Array(await file.arrayBuffer());
-      romBytes = buf;
-      romInfo = detectMkscRom(buf);
-      const mb = (buf.length / (1024 * 1024)).toFixed(2);
-      if (romInfo.valid) {
-        setBox(
-          romStatus,
-          'ok',
-          `Verified stock <strong>Mario Kart: Super Circuit (${romInfo.region} / ${romInfo.gameCode})</strong> ` +
-            `— <span class="mono">${mb} MiB</span>, CRC32 <span class="mono">0x${hex32(romInfo.crc)}</span>.`
-        );
-      } else {
-        setBox(
-          romStatus,
-          'warn',
-          `Loaded <strong>${file.name}</strong> (<span class="mono">${mb} MiB</span>, CRC32 ` +
-            `<span class="mono">0x${hex32(romInfo.crc)}</span>). Expected stock US ` +
-            `(<span class="mono">0x${hex32(MKSC_US_CRC32)}</span>) or EU ` +
-            `(<span class="mono">0x${hex32(MKSC_EU_CRC32)}</span>) ROM. BPS patching requires a clean base ROM.`
-        );
-      }
-      updatePatchButton();
-    }
+    wirePickerDrop(romDrop, romInput, handleRomFile);
+    wirePickerDrop(patchDrop, patchInput, handlePatchFile);
 
-    async function handlePatchFile(file) {
-      clearBox(resultStatus);
-      const buf = new Uint8Array(await file.arrayBuffer());
-      localPatchBytes = buf;
-      localPatchName = file.name;
-      const isBps =
-        buf.length >= 4 && buf[0] === 0x42 && buf[1] === 0x50 && buf[2] === 0x53 && buf[3] === 0x31;
-      const isIps =
-        buf.length >= 5 &&
-        buf[0] === 0x50 &&
-        buf[1] === 0x41 &&
-        buf[2] === 0x54 &&
-        buf[3] === 0x43 &&
-        buf[4] === 0x48;
-      if (isBps || isIps) {
-        setBox(
-          patchStatus,
-          'ok',
-          `Loaded <strong>${file.name}</strong> (${isBps ? 'BPS1' : 'IPS'}, ` +
-            `<span class="mono">${(buf.length / 1024).toFixed(1)} KiB</span>).`
-        );
-      } else {
-        setBox(
-          patchStatus,
-          'err',
-          `<strong>${file.name}</strong> does not have a valid BPS1 or IPS header.`
-        );
-        localPatchBytes = null;
+    // Whole-cabinet drag & drop routes .gba/.bin -> ROM and .bps/.ips -> local patch
+    cabinet.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      cabinet.classList.add('dragover');
+    });
+    cabinet.addEventListener('dragleave', (e) => {
+      if (!cabinet.contains(e.relatedTarget)) {
+        cabinet.classList.remove('dragover');
       }
-      updatePatchButton();
-    }
-
-    async function fetchLatestRelease() {
-      releaseSelect.innerHTML = '<option value="">Checking GitHub Releases...</option>';
-      releaseAssets = [];
-      clearBox(releaseStatus);
-      try {
-        const res = await fetch(GITHUB_RELEASES_API, {
-          headers: { Accept: 'application/vnd.github+json' },
-        });
-        if (!res.ok) {
-          throw new Error(`HTTP ${res.status}`);
-        }
-        const rel = await res.json();
-        const bpsAssets = (rel.assets || []).filter((a) =>
-          /\.(bps|ips)$/i.test(a.name)
-        );
-        releaseAssets = bpsAssets;
-        if (bpsAssets.length === 0) {
-          releaseSelect.innerHTML = '<option value="">No .bps/.ips release assets found yet</option>';
-          setBox(
-            releaseStatus,
-            'info',
-            'No published <code>.bps</code> release assets were found yet. Switch to ' +
-              '<strong>Local Patch File</strong> to apply a <code>.bps</code> or <code>.ips</code> file from disk.'
-          );
+    });
+    cabinet.addEventListener('drop', (e) => {
+      e.preventDefault();
+      cabinet.classList.remove('dragover');
+      const files = Array.from(e.dataTransfer.files || []);
+      for (const file of files) {
+        if (/\.(bps|ips)$/i.test(file.name)) {
+          handlePatchFile(file);
         } else {
-          releaseSelect.innerHTML = bpsAssets
-            .map(
-              (a, idx) =>
-                `<option value="${idx}">${a.name} (${(a.size / 1024).toFixed(0)} KiB)</option>`
-            )
-            .join('');
-          setBox(
-            releaseStatus,
-            'info',
-            `Loaded <strong>${rel.name || rel.tag_name}</strong> from GitHub Releases ` +
-              `(${bpsAssets.length} patch file${bpsAssets.length === 1 ? '' : 's'}).`
-          );
+          handleRomFile(file);
         }
-      } catch (err) {
-        releaseSelect.innerHTML = '<option value="">Unable to reach GitHub Releases</option>';
-        setBox(
-          releaseStatus,
-          'warn',
-          `Could not fetch latest GitHub release (${err.message}). ` +
-            'Use the <strong>Local Patch File</strong> tab to drop a <code>.bps</code> or <code>.ips</code> file directly.'
-        );
       }
-      updatePatchButton();
-    }
-
-    tabRelease.addEventListener('click', () => {
-      patchMode = 'release';
-      tabRelease.classList.add('active');
-      tabLocal.classList.remove('active');
-      panelRelease.classList.remove('hidden');
-      panelLocal.classList.add('hidden');
-      updatePatchButton();
     });
 
-    tabLocal.addEventListener('click', () => {
-      patchMode = 'local';
-      tabLocal.classList.add('active');
-      tabRelease.classList.remove('active');
-      panelLocal.classList.remove('hidden');
-      panelRelease.classList.add('hidden');
-      updatePatchButton();
+    toggleSourceBtn.addEventListener('click', () => {
+      patchMode = patchMode === 'release' ? 'local' : 'release';
+      clearBanner();
+      renderPatchControls();
     });
 
     refreshBtn.addEventListener('click', fetchLatestRelease);
-    releaseSelect.addEventListener('change', updatePatchButton);
 
-    wireDropzone(romDrop, romInput, handleRomFile);
-    wireDropzone(patchDrop, patchInput, handlePatchFile);
+    releaseSelect.addEventListener('change', () => {
+      selectedReleaseIdx = releaseSelect.value === '' ? -1 : Number(releaseSelect.value);
+      clearBanner();
+      updatePatchButton();
+    });
 
     patchBtn.addEventListener('click', async () => {
       if (!romBytes) return;
       patchBtn.disabled = true;
-      setBox(resultStatus, 'info', 'Patching ROM in browser memory...');
+      setBanner('info', 'Applying patch in browser memory\u2026');
 
       try {
         let patchData = localPatchBytes;
         let outName = 'mksc-definitive.gba';
 
         if (patchMode === 'release') {
-          const asset = releaseAssets[Number(releaseSelect.value)];
+          const asset = releaseAssets[selectedReleaseIdx];
           if (!asset) throw new Error('No release patch selected.');
-          setBox(resultStatus, 'info', `Downloading <strong>${asset.name}</strong>...`);
-          const res = await fetch(asset.browser_download_url);
-          if (!res.ok) throw new Error(`Failed to download patch (HTTP ${res.status}).`);
-          patchData = new Uint8Array(await res.arrayBuffer());
+          setBanner('info', `Downloading <strong>${escapeHtml(asset.name)}</strong>\u2026`);
+          patchData = await downloadReleaseAsset(asset);
           outName = asset.name.replace(/\.(bps|ips)$/i, '.gba');
         } else if (localPatchName) {
           outName = localPatchName.replace(/\.(bps|ips)$/i, '.gba');
@@ -550,15 +704,14 @@ if (typeof document !== 'undefined') {
         setTimeout(() => URL.revokeObjectURL(url), 10000);
 
         const outMb = (result.data.length / (1024 * 1024)).toFixed(2);
-        setBox(
-          resultStatus,
+        setBanner(
           'ok',
-          `Success! Downloaded <strong>${outName}</strong> (${result.format}, ` +
-            `<span class="mono">${outMb} MiB</span>, verified CRC32 ` +
-            `<span class="mono">0x${hex32(result.crc)}</span>).`
+          `<strong>Patched!</strong> Downloaded <strong>${escapeHtml(outName)}</strong> ` +
+            `(${result.format}, <span class="mono">${outMb} MiB</span>, CRC32 ` +
+            `<span class="mono">${hex32(result.crc).toUpperCase()}</span>).`
         );
       } catch (err) {
-        setBox(resultStatus, 'err', `Patch failed: ${err.message}`);
+        setBanner('err', `<strong>Patch failed:</strong> ${escapeHtml(err.message)}`);
       } finally {
         updatePatchButton();
       }

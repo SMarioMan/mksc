@@ -131,6 +131,44 @@ console.log('OK');
             out = self._run_node(script)
             self.assertIn('OK', out)
 
+    def test_select_default_release_asset(self):
+        script = """
+const assert = require('assert');
+const p = require('./docs/patcher.js');
+
+// Empty release
+assert.strictEqual(p.selectDefaultReleaseAsset([]), -1);
+
+// Future single-patch release
+assert.strictEqual(
+  p.selectDefaultReleaseAsset([{ name: 'mksc-definitive.bps' }]),
+  0
+);
+
+// Definitive US + EU pair -> prefers primary mksc-definitive.bps
+assert.strictEqual(
+  p.selectDefaultReleaseAsset([
+    { name: 'mksc-definitive-eu.bps' },
+    { name: 'mksc-definitive.bps' },
+  ]),
+  1
+);
+
+// Legacy v0.1.0 8-patch release -> prefers mksc-ring.ips
+assert.strictEqual(
+  p.selectDefaultReleaseAsset([
+    { name: 'mksc-ring-boot-japanese-sunset.ips' },
+    { name: 'mksc-ring-boot.ips' },
+    { name: 'mksc-ring-shared.ips' },
+    { name: 'mksc-ring.ips' },
+  ]),
+  3
+);
+console.log('OK');
+"""
+        out = self._run_node(script)
+        self.assertIn('OK', out)
+
 
 if __name__ == '__main__':
     unittest.main()

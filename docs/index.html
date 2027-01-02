@@ -3,120 +3,145 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Mario Kart: Super Circuit — Definitive Edition Patcher</title>
+  <title>Mario Kart: Super Circuit — Definitive Edition ROM Patcher</title>
+  <meta name="description" content="Browser BPS and IPS ROM patcher for Mario Kart: Super Circuit — Definitive Edition. Automatically preselects the latest GitHub release patch.">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230e3a82'/%3E%3Crect x='4' y='6' width='6' height='6' fill='%23fff'/%3E%3Crect x='16' y='6' width='6' height='6' fill='%23fff'/%3E%3Crect x='10' y='12' width='6' height='6' fill='%23fff'/%3E%3Crect x='22' y='12' width='6' height='6' fill='%23fff'/%3E%3Crect x='4' y='18' width='6' height='6' fill='%23fff'/%3E%3Crect x='16' y='18' width='6' height='6' fill='%23fff'/%3E%3Crect x='4' y='26' width='24' height='3' fill='%23ffd21f'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <main class="container">
-    <header class="hero">
-      <div class="badge-row">
-        <span class="pill red">8-Player Ring Link</span>
-        <span class="pill gold">60 FPS &amp; High-Quality Audio</span>
-        <span class="pill">Mirror Mode &amp; Retro Arenas</span>
-      </div>
-      <h1>Mario Kart: Super Circuit<br>Definitive Edition</h1>
-      <p class="subtitle">
-        Apply official <span class="mono">.bps</span> or <span class="mono">.ips</span> patches to your
-        legally obtained Mario Kart: Super Circuit ROM directly in your browser.
-      </p>
-    </header>
+  <div class="sky-stage">
+    <div class="checkered-ribbon top" aria-hidden="true"></div>
+    <div class="racing-stripes" aria-hidden="true">
+      <span class="stripe red"></span>
+      <span class="stripe gold"></span>
+      <span class="stripe blue"></span>
+    </div>
 
-    <section class="card">
-      <h2><span class="step-num">1</span> Select Stock MKSC ROM</h2>
-      <div id="rom-drop" class="dropzone">
-        <input id="rom-input" type="file" accept=".gba,.bin">
-        <div class="dropzone-title">Drop your stock <span class="mono">.gba</span> ROM here or click to browse</div>
-        <div class="dropzone-hint">
-          Supports unmodified <strong>USA (AMKE)</strong> &amp; <strong>Europe (AMKP)</strong> 4 MiB ROMs
+    <main class="page-wrap">
+      <header class="promo-header">
+        <h1 class="logo-heading">
+          <img src="mksc-logo.png" alt="Mario Kart: Super Circuit" class="mksc-logo" width="358" height="106">
+        </h1>
+        <div class="de-banner">
+          <span>DEFINITIVE EDITION</span>
         </div>
-      </div>
-      <div id="rom-status" class="status-box"></div>
-    </section>
+      </header>
 
-    <section class="card">
-      <h2><span class="step-num">2</span> Choose Patch File</h2>
-      <div class="mode-tabs">
-        <button id="tab-release" type="button" class="tab-btn active">Latest GitHub Release</button>
-        <button id="tab-local" type="button" class="tab-btn">Local Patch File (.bps / .ips)</button>
-      </div>
-
-      <div id="panel-release">
-        <div class="release-row">
-          <select id="release-select" class="select-input">
-            <option value="">Checking GitHub Releases...</option>
-          </select>
-          <button id="refresh-releases" type="button" class="btn-secondary">Refresh</button>
+      <section class="patcher-cabinet" id="patcher-cabinet" aria-label="ROM Patcher">
+        <div class="cabinet-bar">
+          <div class="cabinet-bar-title">
+            <span class="flag-icon" aria-hidden="true"></span>
+            <span>ROM PATCHER</span>
+          </div>
+          <div class="cabinet-bar-meta" id="release-badge">Checking latest release&hellip;</div>
         </div>
-        <div id="release-status" class="status-box"></div>
-      </div>
 
-      <div id="panel-local" class="hidden">
-        <div id="patch-drop" class="dropzone">
-          <input id="patch-input" type="file" accept=".bps,.ips">
-          <div class="dropzone-title">Drop a <span class="mono">.bps</span> or <span class="mono">.ips</span> patch here or click to browse</div>
-          <div class="dropzone-hint">BPS1 patches are automatically CRC32-verified end to end</div>
+        <div class="cabinet-body">
+          <!-- ROM FILE ROW -->
+          <div class="form-row">
+            <label class="row-label" for="rom-input">ROM file:</label>
+            <div class="row-control">
+              <div class="file-picker" id="rom-drop">
+                <input id="rom-input" type="file" accept=".gba,.bin" aria-label="Select Mario Kart: Super Circuit ROM file">
+                <span class="file-picker-name placeholder" id="rom-filename">Choose or drop stock .gba ROM&hellip;</span>
+                <span class="file-picker-btn">Browse&hellip;</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- LIVE ROM METADATA (RomPatcher.js style) -->
+          <div class="meta-block" id="rom-meta">
+            <div class="meta-row">
+              <span class="meta-label">CRC32:</span>
+              <span class="meta-value mono" id="rom-crc">&mdash;</span>
+            </div>
+            <div class="meta-row">
+              <span class="meta-label">SHA-1:</span>
+              <span class="meta-value mono" id="rom-sha1">&mdash;</span>
+            </div>
+            <div class="meta-row">
+              <span class="meta-label">ROM:</span>
+              <span class="meta-value" id="rom-verify">
+                <span class="verify-muted">Mario Kart: Super Circuit (USA AMKE or Europe AMKP, 4 MiB)</span>
+              </span>
+            </div>
+          </div>
+
+          <hr class="cabinet-divider">
+
+          <!-- PATCH FILE ROW -->
+          <div class="form-row">
+            <label class="row-label" id="patch-row-label" for="release-select">Patch file:</label>
+            <div class="row-control">
+              <!-- Release Mode: Single Preselected Patch -->
+              <div class="preselected-patch hidden" id="release-single">
+                <div class="preselected-main">
+                  <span class="preselected-name mono" id="release-single-name"></span>
+                  <span class="preselected-size" id="release-single-size"></span>
+                </div>
+                <span class="preselected-tag">Auto-selected</span>
+              </div>
+
+              <!-- Release Mode: Multi-Patch Dropdown (current v0.1.0 or multi-asset releases) -->
+              <div class="release-select-wrap" id="release-multi">
+                <select id="release-select" class="select-field" aria-label="Select release patch">
+                  <option value="">Loading latest release&hellip;</option>
+                </select>
+                <button id="refresh-releases" type="button" class="icon-btn" title="Refresh latest GitHub release" aria-label="Refresh latest GitHub release">
+                  &#8635;
+                </button>
+              </div>
+
+              <!-- Local Mode: Custom .bps / .ips File Picker -->
+              <div class="file-picker hidden" id="patch-drop">
+                <input id="patch-input" type="file" accept=".bps,.ips" aria-label="Select local BPS or IPS patch file">
+                <span class="file-picker-name placeholder" id="patch-filename">Choose or drop local .bps / .ips patch&hellip;</span>
+                <span class="file-picker-btn">Browse&hellip;</span>
+              </div>
+
+              <div class="patch-subrow">
+                <span class="patch-hint" id="patch-hint">Fetching latest patch from GitHub Releases&hellip;</span>
+                <button id="toggle-patch-source" type="button" class="link-btn">Use local file</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- PATCH / REQUIREMENTS METADATA -->
+          <div class="meta-block compact">
+            <div class="meta-row">
+              <span class="meta-label">Expected ROM:</span>
+              <span class="meta-value">Unmodified USA (<span class="mono">ED316E37</span>) or Europe (<span class="mono">20025842</span>) 4 MiB ROM</span>
+            </div>
+            <div class="meta-row" id="release-info-row">
+              <span class="meta-label">Release:</span>
+              <span class="meta-value" id="release-info">Checking <a href="https://github.com/SMarioMan/mksc/releases" target="_blank" rel="noopener">SMarioMan/mksc</a>&hellip;</span>
+            </div>
+          </div>
+
+          <!-- APPLY BUTTON -->
+          <div class="action-area">
+            <button id="patch-btn" type="button" class="apply-btn" disabled>
+              Apply patch
+            </button>
+            <div id="result-status" class="status-banner" role="status" aria-live="polite"></div>
+          </div>
         </div>
-        <div id="patch-status" class="status-box"></div>
-      </div>
-    </section>
 
-    <section class="card">
-      <h2><span class="step-num">3</span> Patch &amp; Download</h2>
-      <button id="patch-btn" type="button" class="btn-primary" disabled>
-        Patch &amp; Download .gba
-      </button>
-      <div id="result-status" class="status-box"></div>
-      <p class="privacy-note">
-        100% client-side JavaScript — your ROM never leaves your device. No copyrighted ROM data is hosted here.
-      </p>
-    </section>
-
-    <section class="card">
-      <h2>What's Inside Definitive Edition</h2>
-      <div class="grid-2">
-        <ul class="feature-list">
-          <li><strong>8-Player Ring Link:</strong> Up to 8 racers + 8 spectators/minimap displays over standard GBA link cables or emulator.</li>
-          <li><strong>60 FPS Track &amp; High-Res Emulation:</strong> Native 60fps presentation, adaptive widescreen, and full-res sprites in mGBA.</li>
-          <li><strong>Enhanced Audio &amp; N64 Voices:</strong> 21 kHz music restoration, stereo panning, shared LAN audio mix, and selectable JP/US N64 voices.</li>
-          <li><strong>Rumble Support:</strong> Auto-detecting Game Boy Player &amp; Cart GPIO rumble (works even during 8-player multiplayer).</li>
-        </ul>
-        <ul class="feature-list">
-          <li><strong>Mirror Mode &amp; Retro Battle Arenas:</strong> Brand-new unlockable Mirror Mode + restored SNES Battle Courses 1–4.</li>
-          <li><strong>Smart Battle Bots:</strong> 1P Battle Mode and 4P/8P multiplayer bot backfill with course routing and item AI.</li>
-          <li><strong>40-Track Time Trial Ghosts:</strong> Save personal ghosts on all 20 GBA + 20 SNES courses with stock-safe ghost sharing.</li>
-          <li><strong>Single-Pak &amp; Options Menu:</strong> All 20 SNES courses + full character select in Single-Pak, plus full in-game Options &amp; Sound Test.</li>
-        </ul>
-      </div>
-    </section>
-
-    <section class="card">
-      <h2>Playing on Emulator or Real Hardware</h2>
-      <div class="grid-2">
-        <div>
-          <p style="margin-top:0">
-            <strong>Emulator (PC / LAN):</strong><br>
-            Use the <a href="https://github.com/SMarioMan/mgba/tree/tokenring" target="_blank" rel="noopener">mGBA TokenRing fork</a>
-            for 8-player Ring Link, custom widescreen aspect ratios, high-res sprites, and independent per-window controller rumble.
-          </p>
+        <div class="cabinet-footer">
+          <nav class="footer-links" aria-label="Project links">
+            <a href="https://github.com/SMarioMan/mksc" target="_blank" rel="noopener">GitHub</a>
+            <span class="sep">&middot;</span>
+            <a href="https://github.com/SMarioMan/mksc/releases" target="_blank" rel="noopener">Releases</a>
+            <span class="sep">&middot;</span>
+            <a href="https://github.com/SMarioMan/mgba/tree/tokenring" target="_blank" rel="noopener">mGBA TokenRing</a>
+          </nav>
         </div>
-        <div>
-          <p style="margin-top:0">
-            <strong>Real GBA Hardware:</strong><br>
-            Flash the 8 MiB <span class="mono">.gba</span> ROM to any standard GBA flashcart (supports SRAM, Flash, EEPROM, and batteryless NOR).
-            Connect up to 8 GBAs in a ring with standard GBA link cables.
-          </p>
-        </div>
-      </div>
-    </section>
-
-    <footer>
-      <a href="https://github.com/SMarioMan/mksc" target="_blank" rel="noopener">GitHub Repository</a>
-      &middot;
-      <a href="https://github.com/SMarioMan/mksc/releases" target="_blank" rel="noopener">Releases</a>
-      &middot;
-      <a href="https://github.com/SMarioMan/mgba/tree/tokenring" target="_blank" rel="noopener">mGBA TokenRing</a>
-    </footer>
-  </main>
+      </section>
+    </main>
+  </div>
 
   <script src="patcher.js"></script>
 </body>
