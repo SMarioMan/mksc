@@ -91,20 +91,31 @@ static void playWave(const char* wave, u8 pri)
 
 static void cartSetMotor(u8 on, bool32 forceWrite)
 {
+    extern u8 gRingSaveNorProto;
     if (!sRumble.cartProbed)
     {
-        u16 ime = REG_IME;
-        u16 ctrl;
-        REG_IME = 0;
-        CART_GPIO_CTRL = 1;
-        ctrl = CART_GPIO_CTRL;
-        REG_IME = ime;
-        sRumble.cartProbed = 1;
-        /* Genuine GBA GPIO chips (Nintendo S-3511A, EZ-Flash Omega DE,
-         * InsideGadgets Rumble, mGBA HW_RUMBLE) read back bit 0 = 1 after
-         * CART_GPIO_CTRL = 1. Plain ROM / NOR flashcarts read 0x0000; never
-         * hammer ROM space 0x080000C4 during gameplay on non-GPIO carts. */
-        sRumble.cartPresent = (ctrl & 1u) ? 1 : 0;
+        if (gRingSaveNorProto != 0 && !forceWrite)
+        {
+            /* Never issue writes to ROM space (0x080000C8) on a Batteryless
+             * NOR flashcart where ROM-space writes hit the NOR command bus. */
+            sRumble.cartProbed = 1;
+            sRumble.cartPresent = 0;
+            return;
+        }
+        {
+            u16 ime = REG_IME;
+            u16 ctrl;
+            REG_IME = 0;
+            CART_GPIO_CTRL = 1;
+            ctrl = CART_GPIO_CTRL;
+            REG_IME = ime;
+            sRumble.cartProbed = 1;
+            /* Genuine GBA GPIO chips (Nintendo S-3511A, EZ-Flash Omega DE,
+             * InsideGadgets Rumble, mGBA HW_RUMBLE) read back bit 0 = 1 after
+             * CART_GPIO_CTRL = 1. Plain ROM / NOR flashcarts read 0x0000; never
+             * hammer ROM space 0x080000C4 during gameplay on non-GPIO carts. */
+            sRumble.cartPresent = (ctrl & 1u) ? 1 : 0;
+        }
     }
     if (!sRumble.cartPresent && !forceWrite)
         return;

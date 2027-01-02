@@ -1192,13 +1192,21 @@ static void RING_IRQ ring_timerHandler(void)
 }
 
 /* Fast non-nested UART FIFO service called between 256-byte VBlank DMA chunks
- * with IRQs masked, avoiding nested IRQ-during-DMA prefetch hazards on real GBA. */
+ * or CpuFastSet/CpuSet loops. Always mask REG_IME=0 (with a bus-flush read)
+ * so main-thread callers can never be preempted mid-ring_serialHandler() by
+ * a Serial, Timer 2, or VBlank IRQ on real GBA hardware. */
 void ring_pollUartInVblank(void)
 {
+    u16 ime;
     if (!sRing.enabled || sRing.failed) return;
-    if (!(REG_SIOCNT & RING_UART_RX_EMPTY) ||
-        (sRing.queued && !(REG_SIOCNT & RING_UART_TX_FULL)))
-        ring_serialHandler();
+    if ((REG_SIOCNT & RING_UART_RX_EMPTY) &&
+        (!sRing.queued || (REG_SIOCNT & RING_UART_TX_FULL)))
+        return;
+    ime = REG_IME;
+    REG_IME = 0;
+    (void)REG_IME;
+    ring_serialHandler();
+    REG_IME = ime;
 }
 
 static u8 sLastPollVCount;
