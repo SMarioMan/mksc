@@ -175,6 +175,8 @@ int ring_sharedMusicActive(void)
 }
 int ring_sharedMusicMuted(void)
 {
+    if (ringSettings_musicOff())
+        return TRUE;
     if (!ring_sharedAudioEnabled())
         return FALSE;
     return (sRing.enabled && sRing.count && sRing.id != 0) ||

@@ -33,6 +33,7 @@ OPT_BITS = {
     'minimap_colors': 11,
     'modern_scoring': 12,
     'tt_quick_reset': 13,
+    'music_off': 14,
 }
 
 # Definitive Edition default flag bitmask

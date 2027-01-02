@@ -27,6 +27,12 @@
 #define RING_OPT_MINIMAP_COLORS   (1u << 11) /* Per-user: colored (1) vs original (0) minimap dots */
 #define RING_OPT_MODERN_SCORING   (1u << 12) /* Host-authoritative: Modern (1) vs Original 1-pt (0) */
 #define RING_OPT_TT_QUICK_RESET   (1u << 13) /* Per-user: L+R+SELECT instant Time Trial restart */
+#define RING_OPT_MUSIC_OFF        (1u << 14) /* Per-user: mute BGM, retain SFX & voices */
+
+/* Music playback modes (per-user; stored via RING_OPT_RESTORED_AUDIO + RING_OPT_MUSIC_OFF). */
+#define RING_MUSIC_ORIGINAL       0u
+#define RING_MUSIC_ENHANCED       1u
+#define RING_MUSIC_OFF            2u
 
 /* VS & Battle CPU fill modes (host-authoritative in multiplayer: 0=NONE, 1..7=FILL TO 2..8). */
 #define RING_BATTLE_CPU_OFF       0u
@@ -103,11 +109,14 @@ u8 ringSettings_getRumbleMode(void);
 void ringSettings_setRumbleMode(u8 mode);
 u8 ringSettings_getVoiceMode(void);
 void ringSettings_setVoiceMode(u8 mode);
+u8 ringSettings_getMusicMode(void);
+void ringSettings_setMusicMode(u8 mode);
 
 /* Effective runtime getters (respect host-authoritative overrides in MP) */
 bool32 ringSettings_unlockAll(void);
 bool32 ringSettings_activeSharedAudio(void);
 bool32 ringSettings_restoredAudio(void);
+bool32 ringSettings_musicOff(void);
 bool32 ringSettings_stereoPanning(void);
 bool32 ringSettings_jpSunset(void);
 bool32 ringSettings_activeJpBc2(void);

@@ -381,7 +381,7 @@ static const OptRowMeta sOptMeta[OPT_ROW_COUNT] = {
     { "SHARED AUDIO",    TRUE,  "ONLY P1 PLAYS MUSIC IN LINK" },
     { "AUTO-DRIVE",      TRUE,  "AUTOPILOT FOR ENDURANCE TEST" },
     /* Audio options */
-    { "AUDIO QUALITY",   FALSE, "ORIGINAL OR ENHANCED AUDIO" },
+    { "MUSIC",           FALSE, "ORIGINAL ENHANCED OR OFF" },
     { "STEREO",          FALSE, "MONO OR STEREO SOUND" },
 #ifdef MKSC_RING_N64_VOICES
     { "VOICES",          FALSE, "ORIGINAL N64 US OR N64 JP" },
@@ -449,12 +449,12 @@ static void optValueText(int row, char* out, u8* colorOut)
         }
         break;
     case OPT_ROW_AUDIO:
-#ifdef MKSC_RING_MUSIC_RESTORE
-        if (ringSettings_restoredAudio()) { optCopyStr(out, "ENHANCED"); c = 10; }
-        else { optCopyStr(out, "ORIGINAL"); c = 9; }
-#else
-        optCopyStr(out, "ORIGINAL"); c = 9;
-#endif
+        {
+            u8 mm = ringSettings_getMusicMode();
+            if (mm == RING_MUSIC_OFF) { optCopyStr(out, "OFF"); c = 11; }
+            else if (mm == RING_MUSIC_ENHANCED) { optCopyStr(out, "ENHANCED"); c = 10; }
+            else { optCopyStr(out, "ORIGINAL"); c = 9; }
+        }
         break;
     case OPT_ROW_STEREO:
         if (ringSettings_getFlag(RING_OPT_STEREO_PANNING)) { optCopyStr(out, "ON"); c = 10; }
@@ -593,19 +593,25 @@ static void optToggleRow(int row, int dir, int playingId, bool32 fastTempo)
         }
         break;
     case OPT_ROW_AUDIO:
-#ifdef MKSC_RING_MUSIC_RESTORE
-        ringSettings_setFlag(RING_OPT_RESTORED_AUDIO, !ringSettings_getFlag(RING_OPT_RESTORED_AUDIO));
-        m4aMPlayAllStop();
-        ringSettings_applyAudioMode();
-        if (playingId >= 0)
         {
-            m4aSongNumStart((u16)playingId);
-            m4aMPlayTempoControl(gMPlayTable[gSongTable[playingId].ms].info, fastTempo ? 320 : 256);
-        }
+            int cur = (int)ringSettings_getMusicMode() + dir;
+#ifdef MKSC_RING_MUSIC_RESTORE
+            if (cur < (int)RING_MUSIC_ORIGINAL) cur = (int)RING_MUSIC_OFF;
+            if (cur > (int)RING_MUSIC_OFF) cur = (int)RING_MUSIC_ORIGINAL;
 #else
-        (void)playingId;
-        (void)fastTempo;
+            cur = (ringSettings_getMusicMode() == RING_MUSIC_OFF)
+                ? (int)RING_MUSIC_ORIGINAL
+                : (int)RING_MUSIC_OFF;
 #endif
+            ringSettings_setMusicMode((u8)cur);
+            m4aMPlayAllStop();
+            ringSettings_applyAudioMode();
+            if (playingId >= 0 && !ringSettings_musicOff())
+            {
+                m4aSongNumStart((u16)playingId);
+                m4aMPlayTempoControl(gMPlayTable[gSongTable[playingId].ms].info, fastTempo ? 320 : 256);
+            }
+        }
         break;
     case OPT_ROW_STEREO:
         /* SoundMainRAM reads gRingStereoEnabled every audio frame; keep playing
