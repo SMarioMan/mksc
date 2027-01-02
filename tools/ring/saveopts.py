@@ -14,32 +14,29 @@ import subprocess
 import tempfile
 
 MKST_MAGIC = 0x54534B4D
-MKST_VERSION = 2
+MKST_VERSION = 3
 MKST_SAVE_OFFSET = 0x8D0
 
 # Bit positions matching include/ringSettings.h
 OPT_BITS = {
     'unlock_all': 0,
     'shared_audio': 1,
-    'restored_audio': 2,
-    'stereo': 3,
-    'jp_sunset': 4,
-    'jp_bc2': 5,
-    'tt_splits': 6,
-    'director_audio': 7,
-    'boot_ring': 8,
-    'balloon_colors': 9,
-    'player_markers': 10,
-    'minimap_colors': 11,
-    'modern_scoring': 12,
-    'tt_quick_reset': 13,
-    'music_off': 14,
+    'stereo': 2,
+    'jp_sunset': 3,
+    'jp_bc2': 4,
+    'tt_splits': 5,
+    'director_audio': 6,
+    'boot_ring': 7,
+    'balloon_colors': 8,
+    'player_markers': 9,
+    'minimap_colors': 10,
+    'modern_scoring': 11,
+    'tt_quick_reset': 12,
 }
 
 # Definitive Edition default flag bitmask
 DEFAULT_FLAGS = (
-    (1 << OPT_BITS['restored_audio'])
-    | (1 << OPT_BITS['stereo'])
+    (1 << OPT_BITS['stereo'])
     | (1 << OPT_BITS['jp_sunset'])
     | (1 << OPT_BITS['jp_bc2'])
     | (1 << OPT_BITS['tt_splits'])
@@ -53,6 +50,7 @@ DEFAULT_FLAGS = (
 COLOR_PROFILES = {'auto': 0, 'gba': 1, 'ds': 2, 'gbp': 3}
 AUTO_DRIVE = {'off': 0, 'all': 1, 'peers': 2}
 SPRITE_LOD = {'auto': 0, 'full': 1, 'stock': 2}
+MUSIC_MODES = {'original': 0, 'enhanced': 1, 'off': 2}
 
 
 FLASH_CHECKSUM_XOR = 0x2CB4
@@ -75,9 +73,10 @@ def patch_flash64_options(
     sprite_lod: str | int | None = None,
     rumble_mode: int | None = None,
     voice_mode: int | None = None,
+    music_mode: str | int | None = None,
     **flag_overrides: bool,
 ) -> bytes:
-    """Patch MKST v2 settings inside every active main-save sector (0x10/0x11)
+    """Patch MKST v3 settings inside every active main-save sector (0x10/0x11)
     of a 64 KiB Flash64 image and update each sector's 16-bit checksum."""
     assert len(sav_bytes) == 65536, f'Expected 64 KiB Flash64 save, got {len(sav_bytes)} B'
     buf = bytearray(sav_bytes)
@@ -91,12 +90,12 @@ def patch_flash64_options(
             continue
         # Main save record (0x02032B80) maps directly to sector + 0; RingSettings is at +0x8D0.
         m_off = off + MKST_SAVE_OFFSET
-        magic, ver, cur_fill, flags, cur_lod, cur_col, cur_ad, cur_rmb, cur_vox = struct.unpack_from(
-            '<IBBHBBBBB', buf, m_off
+        magic, ver, cur_fill, flags, cur_lod, cur_col, cur_ad, cur_rmb, cur_vox, cur_mus = struct.unpack_from(
+            '<IBBHBBBBBB', buf, m_off
         )
         if magic != MKST_MAGIC or ver != MKST_VERSION:
             magic, ver, cur_fill, flags = MKST_MAGIC, MKST_VERSION, 0, DEFAULT_FLAGS
-            cur_lod, cur_col, cur_ad, cur_rmb, cur_vox = 0, 0, 0, 0, 1
+            cur_lod, cur_col, cur_ad, cur_rmb, cur_vox, cur_mus = 0, 0, 0, 0, 1, 1
         for k, v in flag_overrides.items():
             if k not in OPT_BITS:
                 raise KeyError(f'Unknown MKST option flag: {k}')
@@ -117,9 +116,11 @@ def patch_flash64_options(
             cur_rmb = int(rumble_mode) & 0xFF
         if voice_mode is not None:
             cur_vox = int(voice_mode) & 0xFF
+        if music_mode is not None:
+            cur_mus = MUSIC_MODES[music_mode] if isinstance(music_mode, str) else int(music_mode)
         struct.pack_into(
-            '<IBBHBBBBB3B', buf, m_off,
-            magic, ver, cur_fill, flags, cur_lod, cur_col, cur_ad, cur_rmb, cur_vox, 0, 0, 0,
+            '<IBBHBBBBBB2B', buf, m_off,
+            magic, ver, cur_fill, flags, cur_lod, cur_col, cur_ad, cur_rmb, cur_vox, cur_mus, 0, 0,
         )
         _recompute_flash_sector_checksum(buf, off)
         patched += 1

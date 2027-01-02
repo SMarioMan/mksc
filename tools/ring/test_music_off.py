@@ -79,15 +79,15 @@ def main():
     with tempfile.TemporaryDirectory() as sav_td_str:
         sav_td = Path(sav_td_str)
         sav_sp_off = saveopts.build_options_save(
-            a.runner, a.bios, a.rom, sav_td / "sp_off.sav", music_off=True
+            a.runner, a.bios, a.rom, sav_td / "sp_off.sav", music_mode="off"
         )
         sav_p1_off = saveopts.build_options_save(
             a.runner, a.bios, a.rom, sav_td / "p1_off.sav", base_sav=sav_sp_off,
-            shared_audio=True, music_off=True
+            shared_audio=True, music_mode="off"
         )
         sav_p2_on = saveopts.build_options_save(
             a.runner, a.bios, a.rom, sav_td / "p2_on.sav", base_sav=sav_sp_off,
-            shared_audio=True, music_off=False
+            shared_audio=True, music_mode="enhanced"
         )
 
         # 1. Single Player Time Trial with MUSIC: OFF -> BGM silent, engine SFX active

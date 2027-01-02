@@ -10,26 +10,24 @@
  * Stock MKSC save regions (0x000..0x8AF) are never altered. */
 #define RING_SETTINGS_SAVE_OFFSET 0x8D0
 #define RING_SETTINGS_MAGIC       0x54534B4Du /* "MKST" */
-#define RING_SETTINGS_VERSION     2
+#define RING_SETTINGS_VERSION     3
 
-/* Local persisted setting flags (u16). */
+/* Local persisted boolean setting flags (u16). */
 #define RING_OPT_UNLOCK_ALL       (1u << 0)  /* Non-destructive: never mutates save progress */
 #define RING_OPT_SHARED_AUDIO     (1u << 1)  /* Host-authoritative in multiplayer */
-#define RING_OPT_RESTORED_AUDIO   (1u << 2)  /* Per-user: Original (0) vs Enhanced (1) */
-#define RING_OPT_STEREO_PANNING   (1u << 3)  /* Per-user: Mono (0) vs Stereo (1) */
-#define RING_OPT_JP_SUNSET        (1u << 4)  /* Per-user: US (0) vs JP Sunset Wilds (1) */
-#define RING_OPT_JP_BC2           (1u << 5)  /* Host-authoritative: US (0) vs JP BC2 (1) */
-#define RING_OPT_TT_LAP_DELTAS    (1u << 6)  /* Per-user: Time Trial lap split deltas */
-#define RING_OPT_DIRECTOR_AUDIO   (1u << 7)  /* Per-user: unmute Console 9+ broadcast audio */
-#define RING_OPT_RING_BOOT        (1u << 8)  /* Per-user: boot directly into Ring Link */
-#define RING_OPT_BALLOON_COLORS   (1u << 9)  /* Per-user: colored (1) vs original red (0) balloons */
-#define RING_OPT_PLAYER_MARKERS   (1u << 10) /* Per-user: overhead P1-P8 tags over karts */
-#define RING_OPT_MINIMAP_COLORS   (1u << 11) /* Per-user: colored (1) vs original (0) minimap dots */
-#define RING_OPT_MODERN_SCORING   (1u << 12) /* Host-authoritative: Modern (1) vs Original 1-pt (0) */
-#define RING_OPT_TT_QUICK_RESET   (1u << 13) /* Per-user: L+R+SELECT instant Time Trial restart */
-#define RING_OPT_MUSIC_OFF        (1u << 14) /* Per-user: mute BGM, retain SFX & voices */
+#define RING_OPT_STEREO_PANNING   (1u << 2)  /* Per-user: Mono (0) vs Stereo (1) */
+#define RING_OPT_JP_SUNSET        (1u << 3)  /* Per-user: US (0) vs JP Sunset Wilds (1) */
+#define RING_OPT_JP_BC2           (1u << 4)  /* Host-authoritative: US (0) vs JP BC2 (1) */
+#define RING_OPT_TT_LAP_DELTAS    (1u << 5)  /* Per-user: Time Trial lap split deltas */
+#define RING_OPT_DIRECTOR_AUDIO   (1u << 6)  /* Per-user: unmute Console 9+ broadcast audio */
+#define RING_OPT_RING_BOOT        (1u << 7)  /* Per-user: boot directly into Ring Link */
+#define RING_OPT_BALLOON_COLORS   (1u << 8)  /* Per-user: colored (1) vs original red (0) balloons */
+#define RING_OPT_PLAYER_MARKERS   (1u << 9)  /* Per-user: overhead P1-P8 tags over karts */
+#define RING_OPT_MINIMAP_COLORS   (1u << 10) /* Per-user: colored (1) vs original (0) minimap dots */
+#define RING_OPT_MODERN_SCORING   (1u << 11) /* Host-authoritative: Modern (1) vs Original 1-pt (0) */
+#define RING_OPT_TT_QUICK_RESET   (1u << 12) /* Per-user: L+R+SELECT instant Time Trial restart */
 
-/* Music playback modes (per-user; stored via RING_OPT_RESTORED_AUDIO + RING_OPT_MUSIC_OFF). */
+/* Music playback modes (per-user; dedicated u8 musicMode field). */
 #define RING_MUSIC_ORIGINAL       0u
 #define RING_MUSIC_ENHANCED       1u
 #define RING_MUSIC_OFF            2u
@@ -71,7 +69,8 @@ typedef struct
     u8 autoDrive;
     u8 rumbleMode;
     u8 voiceMode;
-    u8 reserved[3];
+    u8 musicMode;
+    u8 reserved[2];
 } RingSettings; /* 16 bytes: 0x8D0..0x8DF */
 
 /* Fast EWRAM mirrors read by hot render/audio paths. */

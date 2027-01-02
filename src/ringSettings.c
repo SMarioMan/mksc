@@ -166,9 +166,6 @@ static u16 defaultFlags(void)
 #if MKSC_RING_DEFAULT_SHARED_AUDIO
     flags |= RING_OPT_SHARED_AUDIO;
 #endif
-#if MKSC_RING_DEFAULT_RESTORED_AUDIO && defined(MKSC_RING_MUSIC_RESTORE)
-    flags |= RING_OPT_RESTORED_AUDIO;
-#endif
 #if MKSC_RING_DEFAULT_STEREO
     flags |= RING_OPT_STEREO_PANNING;
 #endif
@@ -202,9 +199,6 @@ static u16 defaultFlags(void)
 #if MKSC_RING_DEFAULT_TT_QUICK_RESET
     flags |= RING_OPT_TT_QUICK_RESET;
 #endif
-#if MKSC_RING_DEFAULT_MUSIC_OFF
-    flags |= RING_OPT_MUSIC_OFF;
-#endif
     return flags;
 }
 
@@ -230,7 +224,14 @@ void ringSettings_ensureInit(void)
 #else
     s->voiceMode = RING_VOICE_ORIGINAL;
 #endif
-    for (i = 0; i < 3; i++)
+#if MKSC_RING_DEFAULT_MUSIC_OFF
+    s->musicMode = RING_MUSIC_OFF;
+#elif MKSC_RING_DEFAULT_RESTORED_AUDIO && defined(MKSC_RING_MUSIC_RESTORE)
+    s->musicMode = RING_MUSIC_ENHANCED;
+#else
+    s->musicMode = RING_MUSIC_ORIGINAL;
+#endif
+    for (i = 0; i < 2; i++)
         s->reserved[i] = 0;
     syncRuntimeMirrors(s->flags);
 }
@@ -390,39 +391,26 @@ void ringSettings_setVoiceMode(u8 mode)
 
 u8 ringSettings_getMusicMode(void)
 {
-    if (ringSettings_getFlag(RING_OPT_MUSIC_OFF))
-        return RING_MUSIC_OFF;
-#ifdef MKSC_RING_MUSIC_RESTORE
-    if (ringSettings_getFlag(RING_OPT_RESTORED_AUDIO))
-        return RING_MUSIC_ENHANCED;
+    u8 mode;
+    ringSettings_ensureInit();
+    mode = settingsPtr()->musicMode;
+#ifndef MKSC_RING_MUSIC_RESTORE
+    if (mode == RING_MUSIC_ENHANCED)
+        return RING_MUSIC_ORIGINAL;
 #endif
-    return RING_MUSIC_ORIGINAL;
+    return mode <= RING_MUSIC_OFF ? mode : RING_MUSIC_ORIGINAL;
 }
 
 void ringSettings_setMusicMode(u8 mode)
 {
-    if (mode == RING_MUSIC_OFF)
-    {
-        ringSettings_setFlag(RING_OPT_MUSIC_OFF, TRUE);
-#ifdef MKSC_RING_MUSIC_RESTORE
-        /* Retain high-rate mixer for crisp SFX and N64 voices when BGM is off. */
-        ringSettings_setFlag(RING_OPT_RESTORED_AUDIO, TRUE);
+    ringSettings_ensureInit();
+#ifndef MKSC_RING_MUSIC_RESTORE
+    if (mode == RING_MUSIC_ENHANCED)
+        mode = RING_MUSIC_ORIGINAL;
 #endif
-    }
-    else if (mode == RING_MUSIC_ENHANCED)
-    {
-        ringSettings_setFlag(RING_OPT_MUSIC_OFF, FALSE);
-#ifdef MKSC_RING_MUSIC_RESTORE
-        ringSettings_setFlag(RING_OPT_RESTORED_AUDIO, TRUE);
-#else
-        ringSettings_setFlag(RING_OPT_RESTORED_AUDIO, FALSE);
-#endif
-    }
-    else
-    {
-        ringSettings_setFlag(RING_OPT_MUSIC_OFF, FALSE);
-        ringSettings_setFlag(RING_OPT_RESTORED_AUDIO, FALSE);
-    }
+    if (mode > RING_MUSIC_OFF)
+        mode = RING_MUSIC_ORIGINAL;
+    settingsPtr()->musicMode = mode;
 }
 
 /* Effective runtime getters */
@@ -442,7 +430,8 @@ bool32 ringSettings_activeSharedAudio(void)
 bool32 ringSettings_restoredAudio(void)
 {
 #ifdef MKSC_RING_MUSIC_RESTORE
-    return ringSettings_getFlag(RING_OPT_RESTORED_AUDIO);
+    /* Keep the 21 kHz mixer active for crisp SFX/N64 voices in both ENHANCED and OFF modes. */
+    return ringSettings_getMusicMode() != RING_MUSIC_ORIGINAL;
 #else
     return FALSE;
 #endif
@@ -450,7 +439,7 @@ bool32 ringSettings_restoredAudio(void)
 
 bool32 ringSettings_musicOff(void)
 {
-    return ringSettings_getFlag(RING_OPT_MUSIC_OFF);
+    return ringSettings_getMusicMode() == RING_MUSIC_OFF;
 }
 
 bool32 ringSettings_stereoPanning(void)
