@@ -123,9 +123,6 @@ bool32 ringSettings_ttLapDeltas(void);
 bool32 ringSettings_ttQuickReset(void);
 bool32 ringSettings_directorAudio(void);
 bool32 ringSettings_ringBoot(void);
-bool32 ringSettings_balloonColors(void);
-bool32 ringSettings_playerMarkers(void);
-bool32 ringSettings_minimapColors(void);
 bool32 ringSettings_activeModernScoring(void);
 u8 ringSettings_activeBattleCpuFill(void);
 u8 ringSettings_activeAutoDrive(void);
@@ -134,7 +131,6 @@ u8 ringSettings_activeAutoDrive(void);
 u16 ringSettings_packHostWord(void);
 void ringSettings_applyHostWord(u16 hostBits);
 void ringSettings_clearHostOverrides(void);
-bool32 ringSettings_hasHostOverrides(void);
 
 /* Runtime asset & audio routing */
 void ringSettings_applyAudioMode(void);

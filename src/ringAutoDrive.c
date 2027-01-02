@@ -46,18 +46,6 @@ typedef struct
 
 static AutoDriveState sAutoDrive;
 
-void ringAutoDrive_reset(void)
-{
-    sAutoDrive.trackData = 0;
-    sAutoDrive.nrCheckpoints = 0;
-    sAutoDrive.motionStep = 0;
-    sAutoDrive.recovering = 0;
-    sAutoDrive.retreating = 0;
-    sAutoDrive.prevDriverState = 0;
-    sAutoDrive.prevWallHitTimer = 0;
-    sAutoDrive.prevYaw = 0;
-}
-
 static bool32 autoDriveEnabledForLocal(bool32 inRingLink, u32 localPlayerId)
 {
     u8 mode = ringSettings_activeAutoDrive();

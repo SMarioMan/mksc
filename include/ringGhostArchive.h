@@ -127,9 +127,8 @@ u32 ringGhost_xchgShouldPromptOverwrite(u8* xchgMenu);
 #define RING_GHOST_XCHG_MAGIC_W1        0x4B4Du /* "MK" */
 #define RING_GHOST_XCHG_MAGIC_W2        0xDE01u /* Definitive Edition Ghost Exchange v1 */
 
-/* Stock-safety classification from a 32-byte ghost header or saved slot. */
+/* Stock-safety classification from a 32-byte ghost header. */
 bool32 ringGhost_isStockSafeHeader(const u8* hdr32);
-bool32 ringGhost_isStockSafeSlot(u8 slot);
 
 /* Unified 0..39 cup-ordered track index mapping (0..19 GBA, 20..39 Extra). */
 u32 ringGhost_trackIdToMenuIdx(u8 trackId);
@@ -148,7 +147,6 @@ void ringGhost_xchgReset(void);
 void ringGhost_xchgPrepLobbySend(u16* sendBuf4);
 void ringGhost_xchgClearExtraSend(u16* sendBuf4);
 void ringGhost_xchgInspectLobbyRecv(u32 connectedCount, u32 localId, u32 sioStatus, const u16* recvBuf);
-u32 ringGhost_xchgPeerIsDefinitive(void);
 u32 ringGhost_xchgTrackCount(void);
 u32 ringGhost_xchgListCount(void);
 u32 ringGhost_xchgMaxScroll(void);

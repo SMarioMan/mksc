@@ -112,19 +112,19 @@ void m4aSoundInit(void)
 
     SoundInit(&gSoundInfo);
     MPlayExtender(gCgbChans);
-#if defined(MKSC_RING_MUSIC_RESTORE) && MKSC_RING_AUDIO_FREQ == 21024
+#if defined(MKSC_RING) && MKSC_RING_AUDIO_FREQ == 21024
     m4aSoundMode(SOUND_MODE_DA_BIT_9 | SOUND_MODE_FREQ_21024 |
                  (12 << SOUND_MODE_MASVOL_SHIFT) |
                  (6 << SOUND_MODE_MAXCHN_SHIFT));
-#elif defined(MKSC_RING_MUSIC_RESTORE) && MKSC_RING_AUDIO_FREQ == 18157
+#elif defined(MKSC_RING) && MKSC_RING_AUDIO_FREQ == 18157
     m4aSoundMode(SOUND_MODE_DA_BIT_9 | SOUND_MODE_FREQ_18157 |
                  (12 << SOUND_MODE_MASVOL_SHIFT) |
                  (6 << SOUND_MODE_MAXCHN_SHIFT));
-#elif defined(MKSC_RING_MUSIC_RESTORE) && MKSC_RING_AUDIO_FREQ == 15768
+#elif defined(MKSC_RING) && MKSC_RING_AUDIO_FREQ == 15768
     m4aSoundMode(SOUND_MODE_DA_BIT_8 | SOUND_MODE_FREQ_15768 |
                  (12 << SOUND_MODE_MASVOL_SHIFT) |
                  (6 << SOUND_MODE_MAXCHN_SHIFT));
-#elif defined(MKSC_RING_MUSIC_RESTORE) && MKSC_RING_AUDIO_FREQ == 13379
+#elif defined(MKSC_RING) && MKSC_RING_AUDIO_FREQ == 13379
     m4aSoundMode(SOUND_MODE_DA_BIT_8 | SOUND_MODE_FREQ_13379 |
                  (12 << SOUND_MODE_MASVOL_SHIFT) |
                  (6 << SOUND_MODE_MAXCHN_SHIFT));
@@ -712,7 +712,7 @@ void MPlayStart(struct MusicPlayerInfo* mplayInfo, struct SongHeader* songHeader
         mplayInfo->ident++;
         mplayInfo->status = 0;
         mplayInfo->songHeader = songHeader;
-#ifdef MKSC_RING_MUSIC_RESTORE
+#ifdef MKSC_RING
         mplayInfo->tone = (struct ToneData*)ringSettings_remapToneBank(songHeader->tone);
 #else
         mplayInfo->tone = songHeader->tone;

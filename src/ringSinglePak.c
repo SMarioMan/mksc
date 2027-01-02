@@ -3,12 +3,6 @@
 #include "ringSinglePak.h"
 #include "ringSettings.h"
 
-#ifdef MKSC_RING_SINGLEPAK_BOOT
-/* Embedded Resident Ring Bootloader built from tools/ring/bootloader/ */
-extern const u8 ring_bootloader_bin[];
-extern const u8 ring_bootloader_bin_end[];
-#endif
-
 /* Embedded Single-Pak mbChild EWRAM patch payloads (tools/ring/singlepak_child/) */
 extern const u8 ring_singlePakChildPatch_bin[];
 extern const u8 ring_singlePakChildPatch_bin_end[];
@@ -31,9 +25,6 @@ extern int track_getRetroTrack(int index);
 
 u8 gSinglePakCup;
 u8 gSinglePakRoster;
-#ifdef MKSC_RING_SINGLEPAK_BOOT
-u8 gRingMbBootedCount;
-#endif
 
 /* 5 SNES Cups x 4 courses = all 20 SNES race tracks (courseData_bin indices 0..19). */
 static const u8 sCupCourses[RING_SINGLEPAK_CUP_COUNT][4] = {
@@ -50,14 +41,6 @@ static const char* const sCupNames[RING_SINGLEPAK_CUP_COUNT] = {
     "LIGHTNING CUP",
     "STAR CUP     ",
     "SPECIAL CUP  ",
-};
-
-/* 3 presets of 4 distinct characters (characterTiles.bin / characterPalettes.bin IDs:
- * 0=Mario, 1=Luigi, 2=Bowser, 3=Toad, 4=DK, 5=Peach, 6=Wario, 7=Yoshi). */
-static const u8 sRosterChars[RING_SINGLEPAK_ROSTER_COUNT][4] = {
-    { 0, 1, 5, 7 }, /* Classic: Mario, Luigi, Peach, Yoshi */
-    { 2, 4, 6, 3 }, /* Heavy/Mix: Bowser, DK, Wario, Toad */
-    { 7, 7, 7, 7 }, /* Stock: 4 Yoshis */
 };
 
 typedef struct {
@@ -198,12 +181,6 @@ const u8* ringSinglePak_getCupCourses(u32 cup)
 {
     if (cup >= RING_SINGLEPAK_CUP_COUNT) cup = 0;
     return sCupCourses[cup];
-}
-
-const u8* ringSinglePak_getRosterChars(u32 roster)
-{
-    if (roster >= RING_SINGLEPAK_ROSTER_COUNT) roster = 0;
-    return sRosterChars[roster];
 }
 
 /* Map mbChild's 4 Mushroom Cup trackDef indices (32..35) onto the active SNES cup
@@ -682,126 +659,5 @@ void ringSinglePak_onLobbyInput(u16 trigger)
         m4aSongNumStart(0x8E);
     }
 }
-
-#ifdef MKSC_RING_SINGLEPAK_BOOT
-/* =========================================================================
- * GBA BIOS SWI 0x25 (MultiBoot) Master Driver for Ring-Screen Auto-Boot
- * ========================================================================= */
-
-/* Nintendo SDK MultiBoot functions already linked in the ROM */
-extern void sub_8011D5C(struct MultiBootParam* mp);
-extern void sub_8011B0C(struct MultiBootParam* mp, const u8* srcp, int length, u8 palette_color, s8 palette_speed);
-extern int sub_8011524(struct MultiBootParam* mp);
-
-static u32 count_bits(u32 mask)
-{
-    u32 n = 0;
-    if (mask & 2) n++;
-    if (mask & 4) n++;
-    if (mask & 8) n++;
-    return n;
-}
-
-u32 gRingMbDiag[4];
-
-u32 ringSinglePak_probeAndBoot(void)
-{
-    const u8* payload = ring_bootloader_bin;
-    u32 payloadSize = (u32)(ring_bootloader_bin_end - ring_bootloader_bin);
-    struct MultiBootParam mb;
-    u16 savedIe;
-    u32 frame;
-    bool32 started = FALSE;
-    u8 detectedMask = 0;
-
-    if (payloadSize < 0x100) return 0;
-
-    /* Mask Serial and Timer 2 IRQs with REG_IME=0 so ringLink's UART ISR does
-     * not interfere with Multi-16 while Nintendo's MultiBootMain drives AGB-005. */
-    {
-        u16 ime = REG_IME;
-        REG_IME = 0;
-        savedIe = REG_IE;
-        REG_IE = savedIe & ~(0x0080 | 0x0020);
-        REG_IF = 0x0080 | 0x0020;
-        REG_IME = ime;
-    }
-
-    CpuFill32(0, &mb, sizeof(mb));
-    mb.masterp = payload;
-    mb.server_type = 0;
-    sub_8011D5C(&mb);
-
-    /* Probe for up to 35 frames; if BIOS slaves respond, continue up to 400 frames
-     * for the full header + SWI 0x25 MultiBoot transfer. */
-    for (frame = 0; frame < 400; frame++)
-    {
-        extern void ring_serviceAudio(void);
-        int err;
-        VBlankIntrWait();
-        ring_serviceAudio();
-        if (mb.probe_count == 0xD1)
-        {
-            extern void m4aSoundVSyncOff(void);
-            extern void m4aSoundVSyncOn(void);
-            u16 ime = REG_IME;
-            gRingMbDiag[1] = mb.handshake_data | ((u32)mb.palette_data << 8) | ((u32)mb.client_bit << 16) | ((u32)mb.client_data[0] << 24);
-            gRingMbDiag[2] = REG_SIOMULTI1 | ((u32)REG_SIOMULTI2 << 16);
-            gRingMbDiag[3] = (u32)(mb.boot_endp - mb.boot_srcp);
-            /* Real GBA BIOS SWI 0x25 aborts with error 1 if any DMA0..3 channel
-             * has bit 15 (DMA_ENABLE) set (e.g. DirectSound DMA1/DMA2). */
-            REG_IME = 0;
-            m4aSoundVSyncOff();
-            DmaStop(0);
-            DmaStop(1);
-            DmaStop(2);
-            DmaStop(3);
-            err = sub_8011524(&mb);
-            m4aSoundVSyncOn();
-            REG_IME = ime;
-            if (err) gRingMbDiag[0] = (u32)err;
-        }
-        else
-        {
-            err = sub_8011524(&mb);
-            if (err && !gRingMbDiag[0]) gRingMbDiag[0] = (u32)err;
-        }
-
-        if (mb.probe_count == 0xE0)
-        {
-            /* MultiBoot completed cleanly on all slaves! */
-            u32 booted = count_bits(detectedMask ? detectedMask : mb.client_bit);
-            u16 ime = REG_IME;
-            gRingMbBootedCount = (u8)(gRingMbBootedCount + booted);
-            gRingMbDiag[3] = booted;
-            REG_IME = 0;
-            REG_IE = savedIe;
-            REG_IME = ime;
-            return booted;
-        }
-
-        if (!started && (mb.client_bit & 0x0E) && mb.probe_count == 0 && mb.check_wait == 0)
-        {
-            detectedMask = (u8)(mb.client_bit & 0x0E);
-            sub_8011B0C(&mb, payload + 0xC0, (int)(payloadSize - 0xC0), 4, 1);
-            started = TRUE;
-        }
-
-        if (!started && ((~REG_KEYINPUT) & (START_BUTTON | B_BUTTON)))
-            break;
-
-        if (!started && frame >= 35 && !(mb.client_bit & 0x0E) && !(mb.response_bit & 0x0E))
-            break;
-    }
-
-    {
-        u16 ime = REG_IME;
-        REG_IME = 0;
-        REG_IE = savedIe;
-        REG_IME = ime;
-    }
-    return 0;
-}
-#endif
 
 #endif /* MKSC_RING */

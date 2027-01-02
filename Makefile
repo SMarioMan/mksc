@@ -39,60 +39,20 @@ SYMBOL_FILE := symbols.txt
 COMPARE_TARGET := compare
 
 ifeq ($(RING),1)
-RING_MUSIC ?= normal
-RING_SUNSET_ART ?= japanese
-RING_JP_BC2 ?= 1
-RING_MUSIC_RESTORE ?= 1
-ifneq ($(filter-out normal shared,$(RING_MUSIC)),)
-$(error RING_MUSIC must be normal or shared)
-endif
-ifneq ($(filter-out original japanese us jp,$(RING_SUNSET_ART)),)
-$(error RING_SUNSET_ART must be original/us or japanese/jp)
-endif
-ifneq ($(filter japanese jp,$(RING_SUNSET_ART)),)
-CPPFLAGS += -DMKSC_RING_JAPANESE_SUNSET=1 -DMKSC_RING_DEFAULT_JP_SUNSET=1
-ASFLAGS += --defsym MKSC_RING_JAPANESE_SUNSET=1
-else
-CPPFLAGS += -DMKSC_RING_DEFAULT_JP_SUNSET=0
-endif
-ifeq ($(RING_JP_BC2),1)
-CPPFLAGS += -DMKSC_RING_JP_BC2=1
-endif
-CPPFLAGS += -DMKSC_RING_FAST_MIXER=1
-ASFLAGS += --defsym MKSC_RING_FAST_MIXER=1
-ifeq ($(RING_MUSIC_RESTORE),1)
+ROM := mksc-ring.gba
+COMPARE_TARGET :=
+OBJ_DIR := build-ring
 RING_AUDIO_FREQ ?= 21024
 ifeq ($(filter $(RING_AUDIO_FREQ),10512 13379 15768 18157 21024),)
 $(error RING_AUDIO_FREQ must be 10512, 13379, 15768, 18157, or 21024)
 endif
-CPPFLAGS += -DMKSC_RING_MUSIC_RESTORE=1 -DMKSC_RING_AUDIO_FREQ=$(RING_AUDIO_FREQ)
-ASFLAGS += --defsym MKSC_RING_MUSIC_RESTORE=1
-endif
-ifeq ($(RING_N64_VOICES),1)
-CPPFLAGS += -DMKSC_RING_N64_VOICES=1
-ASFLAGS += --defsym MKSC_RING_N64_VOICES=1 -I sound
-endif
-ifeq ($(RING_UNLOCK_ALL),1)
-CPPFLAGS += -DMKSC_UNLOCK_ALL=1
-ASFLAGS += --defsym MKSC_UNLOCK_ALL=1
-endif
+CPPFLAGS += -DMKSC_RING=1 -DMKSC_RING_AUDIO_FREQ=$(RING_AUDIO_FREQ) -I$(OBJ_DIR)
+ASFLAGS += --defsym MKSC_RING=1 -I sound
 ifneq ($(RING_BUILD_HASH),)
 CPPFLAGS += -DMKSC_RING_BUILD_HASH=\"$(RING_BUILD_HASH)\"
 endif
-ROM := mksc-ring.gba
-COMPARE_TARGET :=
-OBJ_DIR := build-ring
-CPPFLAGS += -DMKSC_RING=1 -DMKSC_RING_BOOT=$(or $(RING_BOOT),0) -I$(OBJ_DIR)
-ifeq ($(RING_MUSIC),shared)
-CPPFLAGS += -DMKSC_RING_MUSIC_SHARED=1
-endif
 ifneq ($(RING_DEFAULTS),)
 CPPFLAGS += $(RING_DEFAULTS)
-endif
-ASFLAGS += --defsym MKSC_RING=1
-ifeq ($(RING_SINGLEPAK_BOOT),1)
-CPPFLAGS += -DMKSC_RING_SINGLEPAK_BOOT=1
-ASFLAGS += --defsym MKSC_RING_SINGLEPAK_BOOT=1
 endif
 LD_SCRIPT := build-ring/ld_script.ld
 SYMBOL_FILE := build-ring/symbols.txt
@@ -221,13 +181,6 @@ $(ASM_BUILDDIR)/%.o: $(ASM_SUBDIR)/%.s
 	$(AS) $(ASFLAGS) -o $@ $<
 
 ifeq ($(RING),1)
-$(OBJ_DIR)/ringBootloader.mb: tools/ring/bootloader/crt0.s tools/ring/bootloader/main.c tools/ring/bootloader/link.ld
-	$(BIN_DIR)/./$(PREFIX)as -mcpu=arm7tdmi -o $(OBJ_DIR)/ringBootloader_crt0.o tools/ring/bootloader/crt0.s
-	$(BIN_DIR)/./$(PREFIX)gcc -mcpu=arm7tdmi -mthumb -mthumb-interwork -Os -fno-jump-tables -ffreestanding -fno-builtin -c tools/ring/bootloader/main.c -o $(OBJ_DIR)/ringBootloader_main.o
-	$(BIN_DIR)/./$(PREFIX)ld -T tools/ring/bootloader/link.ld -o $(OBJ_DIR)/ringBootloader.elf $(OBJ_DIR)/ringBootloader_crt0.o $(OBJ_DIR)/ringBootloader_main.o
-	$(OBJCOPY) -O binary $(OBJ_DIR)/ringBootloader.elf $@
-	$(FIX) $@ -p -t"MKSC RING" -cAMKE -m01 -r0 --silent
-
 $(OBJ_DIR)/singlepak-chars.inc: data/characterTiles.bin tools/ring/generate_singlepak_sprites.py
 	python3 tools/ring/generate_singlepak_sprites.py --char-tiles data/characterTiles.bin --output $(OBJ_DIR)
 
@@ -245,10 +198,10 @@ $(OBJ_DIR)/singlepakChildStats.bin: tools/ring/singlepak_child/stats.c tools/rin
 	$(BIN_DIR)/./$(PREFIX)ld -T tools/ring/singlepak_child/stats.ld -o $(OBJ_DIR)/singlepakChildStats.elf $(OBJ_DIR)/singlepak_child_stats.o
 	$(OBJCOPY) -O binary $(OBJ_DIR)/singlepakChildStats.elf $@
 
-$(OBJ_DIR)/asm/ringBootloaderData.o: $(if $(filter 1,$(RING_SINGLEPAK_BOOT)),$(OBJ_DIR)/ringBootloader.mb) $(OBJ_DIR)/singlepak-chars.inc $(OBJ_DIR)/singlepakChildPatch.bin $(OBJ_DIR)/singlepakChildStats.bin $(OBJ_DIR)/ringColorLutGBP.bin $(OBJ_DIR)/ringColorLutDS.bin
+$(OBJ_DIR)/asm/ringBootloaderData.o: $(OBJ_DIR)/singlepak-chars.inc $(OBJ_DIR)/singlepakChildPatch.bin $(OBJ_DIR)/singlepakChildStats.bin $(OBJ_DIR)/ringColorLutGBP.bin $(OBJ_DIR)/ringColorLutDS.bin
 
 $(OBJ_DIR)/retro-battle.stamp: baserom.gba tools/ring/restore_battle_assets.py tools/ring/fixtures/snes-battle-restoration.bps tools/ring/restore_sunset_assets.py tools/ring/fixtures/japanese-sunset-art.bps tools/ring/restore_jp_bc2.py tools/ring/fixtures/japanese-bc2-layout.bps
-	python3 tools/ring/restore_battle_assets.py --rom baserom.gba --output $(OBJ_DIR) $(if $(filter japanese,$(RING_SUNSET_ART)),--japanese-sunset) $(if $(filter 1,$(RING_JP_BC2)),--jp-bc2)
+	python3 tools/ring/restore_battle_assets.py --rom baserom.gba --output $(OBJ_DIR) --japanese-sunset --jp-bc2
 	@touch $@
 
 $(OBJ_DIR)/data/courseData.o: $(OBJ_DIR)/retro-battle.stamp
@@ -288,16 +241,12 @@ $(ROM): $(ELF)
 	$(OBJCOPY) -O binary $< $@
 	$(FIX) $@ -p -t"$(TITLE)" -c$(GAME_CODE) -m$(MAKER_CODE) -r$(REVISION) --silent
 
-ifeq ($(RING_MUSIC_RESTORE),1)
 ifeq ($(RING),1)
 RING_MUSIC_MAX_RATE ?= 26280
 $(OBJ_DIR)/restored-banks.s $(OBJ_DIR)/restored-samples.bin: data/restored-audio/manifest.json data/restored-audio/samples.bin tools/ring/generate_dual_audio.py
 	python3 tools/ring/generate_dual_audio.py --input-dir data/restored-audio --output $(OBJ_DIR)/restored-banks.s --samples-output $(OBJ_DIR)/restored-samples.bin --map-output $(OBJ_DIR)/restored-samples-map.json --max-rate $(RING_MUSIC_MAX_RATE)
 $(OBJ_DIR)/asm/ringRestoredAudio.o: $(OBJ_DIR)/restored-samples.bin $(OBJ_DIR)/restored-banks.s
-endif
-ifeq ($(RING_N64_VOICES),1)
 $(OBJ_DIR)/asm/ringN64Voices.o: $(OBJ_DIR)/n64-voices.s $(OBJ_DIR)/n64-voices.bin
-endif
 endif
 
 -include $(C_DEPS)

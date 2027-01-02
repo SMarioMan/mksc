@@ -10,7 +10,4 @@
  * state directly. Pressing any physical button overrides Auto-Drive immediately. */
 u16 ringAutoDrive_sampleKeys(u16 physicalKeys, bool32 inRingLink, u32 localPlayerId);
 
-/* Reset stuck/retreat state (called when entering a new race/scene). */
-void ringAutoDrive_reset(void);
-
 #endif /* MKSC_RING_AUTO_DRIVE_H */

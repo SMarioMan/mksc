@@ -2190,14 +2190,6 @@ u32 ringGhost_resolveDetailTrack(u32 idx)
     return track_getMKSCTrack((int)idx);
 }
 
-bool32 ringGhost_isStockSafeSlot(u8 slot)
-{
-    u8 hdr[32];
-    if (sub_805C680(hdr, slot) != 0)
-        return FALSE;
-    return ringGhost_isStockSafeHeader(hdr);
-}
-
 u32 ringGhost_trackIdToMenuIdx(u8 trackId)
 {
     u32 i;
@@ -2268,11 +2260,6 @@ void ringGhost_xchgInspectLobbyRecv(u32 connectedCount, u32 localId, u32 sioStat
     sGhostXchgPeerDefinitive =
         (peer[1] == RING_GHOST_XCHG_MAGIC_W1 &&
          peer[2] == RING_GHOST_XCHG_MAGIC_W2) ? 1u : 0u;
-}
-
-u32 ringGhost_xchgPeerIsDefinitive(void)
-{
-    return (u32)sGhostXchgPeerDefinitive;
 }
 
 u32 ringGhost_xchgTrackCount(void)

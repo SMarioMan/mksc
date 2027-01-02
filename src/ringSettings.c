@@ -14,7 +14,6 @@ extern int sub_805C9A4(void);
 extern void m4aSoundMode(u32 mode);
 extern void stopAllSongs(void);
 
-#ifdef MKSC_RING_MUSIC_RESTORE
 typedef struct
 {
     const void* stock;
@@ -23,36 +22,19 @@ typedef struct
 
 extern const RestoredBankPair gRestoredBankRemap[];
 extern const u32 gRestoredBankRemapCount;
-#endif
 
 /* Build-time default overrides (every option defaults to Definitive Edition
  * values and may be overridden at build time via MKSC_RING_DEFAULT_* macros). */
 #ifndef MKSC_RING_DEFAULT_UNLOCK_ALL
-#ifdef MKSC_UNLOCK_ALL
-#define MKSC_RING_DEFAULT_UNLOCK_ALL 1
-#else
 #define MKSC_RING_DEFAULT_UNLOCK_ALL 0
-#endif
 #endif
 
 #ifndef MKSC_RING_DEFAULT_SHARED_AUDIO
-#ifdef MKSC_RING_MUSIC_SHARED
-#define MKSC_RING_DEFAULT_SHARED_AUDIO 1
-#else
 #define MKSC_RING_DEFAULT_SHARED_AUDIO 0
 #endif
-#endif
 
-#ifndef MKSC_RING_DEFAULT_RESTORED_AUDIO
-#ifdef MKSC_RING_MUSIC_RESTORE
-#define MKSC_RING_DEFAULT_RESTORED_AUDIO 1
-#else
-#define MKSC_RING_DEFAULT_RESTORED_AUDIO 0
-#endif
-#endif
-
-#ifndef MKSC_RING_DEFAULT_MUSIC_OFF
-#define MKSC_RING_DEFAULT_MUSIC_OFF 0
+#ifndef MKSC_RING_DEFAULT_MUSIC_MODE
+#define MKSC_RING_DEFAULT_MUSIC_MODE RING_MUSIC_ENHANCED
 #endif
 
 #ifndef MKSC_RING_DEFAULT_STEREO
@@ -60,19 +42,11 @@ extern const u32 gRestoredBankRemapCount;
 #endif
 
 #ifndef MKSC_RING_DEFAULT_JP_SUNSET
-#ifdef MKSC_RING_JAPANESE_SUNSET
 #define MKSC_RING_DEFAULT_JP_SUNSET 1
-#else
-#define MKSC_RING_DEFAULT_JP_SUNSET 1
-#endif
 #endif
 
 #ifndef MKSC_RING_DEFAULT_JP_BC2
-#ifdef MKSC_RING_JP_BC2
 #define MKSC_RING_DEFAULT_JP_BC2 1
-#else
-#define MKSC_RING_DEFAULT_JP_BC2 0
-#endif
 #endif
 
 #ifndef MKSC_RING_DEFAULT_TT_SPLITS
@@ -84,11 +58,7 @@ extern const u32 gRestoredBankRemapCount;
 #endif
 
 #ifndef MKSC_RING_DEFAULT_RING_BOOT
-#ifdef MKSC_RING_BOOT
-#define MKSC_RING_DEFAULT_RING_BOOT MKSC_RING_BOOT
-#else
 #define MKSC_RING_DEFAULT_RING_BOOT 0
-#endif
 #endif
 
 #ifndef MKSC_RING_DEFAULT_BALLOON_COLORS
@@ -125,6 +95,14 @@ extern const u32 gRestoredBankRemapCount;
 
 #ifndef MKSC_RING_DEFAULT_AUTO_DRIVE
 #define MKSC_RING_DEFAULT_AUTO_DRIVE RING_AUTO_DRIVE_OFF
+#endif
+
+#ifndef MKSC_RING_DEFAULT_VOICE_MODE
+#define MKSC_RING_DEFAULT_VOICE_MODE RING_VOICE_N64_US
+#endif
+
+#ifndef MKSC_RING_DEFAULT_RUMBLE_MODE
+#define MKSC_RING_DEFAULT_RUMBLE_MODE 0u
 #endif
 
 /* Active multiplayer host-authoritative overrides (RAM only; never saved). */
@@ -172,7 +150,7 @@ static u16 defaultFlags(void)
 #if MKSC_RING_DEFAULT_JP_SUNSET
     flags |= RING_OPT_JP_SUNSET;
 #endif
-#if MKSC_RING_DEFAULT_JP_BC2 && defined(MKSC_RING_JP_BC2)
+#if MKSC_RING_DEFAULT_JP_BC2
     flags |= RING_OPT_JP_BC2;
 #endif
 #if MKSC_RING_DEFAULT_TT_SPLITS
@@ -218,19 +196,9 @@ void ringSettings_ensureInit(void)
     s->spriteLod = (u8)MKSC_RING_DEFAULT_SPRITE_LOD;
     s->colorProfile = (u8)MKSC_RING_DEFAULT_COLOR_PROFILE;
     s->autoDrive = (u8)MKSC_RING_DEFAULT_AUTO_DRIVE;
-    s->rumbleMode = 0; /* RING_RUMBLE_AUTO */
-#ifdef MKSC_RING_N64_VOICES
-    s->voiceMode = RING_VOICE_N64_US;
-#else
-    s->voiceMode = RING_VOICE_ORIGINAL;
-#endif
-#if MKSC_RING_DEFAULT_MUSIC_OFF
-    s->musicMode = RING_MUSIC_OFF;
-#elif MKSC_RING_DEFAULT_RESTORED_AUDIO && defined(MKSC_RING_MUSIC_RESTORE)
-    s->musicMode = RING_MUSIC_ENHANCED;
-#else
-    s->musicMode = RING_MUSIC_ORIGINAL;
-#endif
+    s->rumbleMode = (u8)MKSC_RING_DEFAULT_RUMBLE_MODE;
+    s->voiceMode = (u8)MKSC_RING_DEFAULT_VOICE_MODE;
+    s->musicMode = (u8)MKSC_RING_DEFAULT_MUSIC_MODE;
     for (i = 0; i < 2; i++)
         s->reserved[i] = 0;
     syncRuntimeMirrors(s->flags);
@@ -371,14 +339,10 @@ void ringSettings_setRumbleMode(u8 mode)
 
 u8 ringSettings_getVoiceMode(void)
 {
-#ifdef MKSC_RING_N64_VOICES
     u8 mode;
     ringSettings_ensureInit();
     mode = settingsPtr()->voiceMode;
     return mode <= RING_VOICE_N64_JP ? mode : RING_VOICE_N64_US;
-#else
-    return RING_VOICE_ORIGINAL;
-#endif
 }
 
 void ringSettings_setVoiceMode(u8 mode)
@@ -394,20 +358,12 @@ u8 ringSettings_getMusicMode(void)
     u8 mode;
     ringSettings_ensureInit();
     mode = settingsPtr()->musicMode;
-#ifndef MKSC_RING_MUSIC_RESTORE
-    if (mode == RING_MUSIC_ENHANCED)
-        return RING_MUSIC_ORIGINAL;
-#endif
     return mode <= RING_MUSIC_OFF ? mode : RING_MUSIC_ORIGINAL;
 }
 
 void ringSettings_setMusicMode(u8 mode)
 {
     ringSettings_ensureInit();
-#ifndef MKSC_RING_MUSIC_RESTORE
-    if (mode == RING_MUSIC_ENHANCED)
-        mode = RING_MUSIC_ORIGINAL;
-#endif
     if (mode > RING_MUSIC_OFF)
         mode = RING_MUSIC_ORIGINAL;
     settingsPtr()->musicMode = mode;
@@ -429,12 +385,8 @@ bool32 ringSettings_activeSharedAudio(void)
 
 bool32 ringSettings_restoredAudio(void)
 {
-#ifdef MKSC_RING_MUSIC_RESTORE
     /* Keep the 21 kHz mixer active for crisp SFX/N64 voices in both ENHANCED and OFF modes. */
     return ringSettings_getMusicMode() != RING_MUSIC_ORIGINAL;
-#else
-    return FALSE;
-#endif
 }
 
 bool32 ringSettings_musicOff(void)
@@ -454,16 +406,12 @@ bool32 ringSettings_jpSunset(void)
 
 bool32 ringSettings_activeJpBc2(void)
 {
-#ifdef MKSC_RING_JP_BC2
     extern bool32 ringMirror_hasMultiPakStockPeer(void);
     if (ringMirror_hasMultiPakStockPeer())
         return FALSE;
     if (sHostActive)
         return sHostJpBc2 != 0;
     return ringSettings_getFlag(RING_OPT_JP_BC2);
-#else
-    return 0;
-#endif
 }
 
 bool32 ringSettings_ttLapDeltas(void)
@@ -484,21 +432,6 @@ bool32 ringSettings_directorAudio(void)
 bool32 ringSettings_ringBoot(void)
 {
     return ringSettings_getFlag(RING_OPT_RING_BOOT);
-}
-
-bool32 ringSettings_balloonColors(void)
-{
-    return ringSettings_getFlag(RING_OPT_BALLOON_COLORS);
-}
-
-bool32 ringSettings_playerMarkers(void)
-{
-    return ringSettings_getFlag(RING_OPT_PLAYER_MARKERS);
-}
-
-bool32 ringSettings_minimapColors(void)
-{
-    return ringSettings_getFlag(RING_OPT_MINIMAP_COLORS);
 }
 
 bool32 ringSettings_activeModernScoring(void)
@@ -535,10 +468,8 @@ u16 ringSettings_packHostWord(void)
     fill = ringSettings_getBattleCpuFill();
     if (ringSettings_getFlag(RING_OPT_SHARED_AUDIO))
         bits |= 1u << 0;
-#ifdef MKSC_RING_JP_BC2
     if (ringSettings_getFlag(RING_OPT_JP_BC2))
         bits |= 1u << 1;
-#endif
     bits |= (u16)((fill & 3u) << 2);
     if (ringSettings_getFlag(RING_OPT_MODERN_SCORING))
         bits |= 1u << 4;
@@ -568,11 +499,6 @@ void ringSettings_clearHostOverrides(void)
     sHostActive = 0;
 }
 
-bool32 ringSettings_hasHostOverrides(void)
-{
-    return sHostActive != 0;
-}
-
 /* Audio mode switching (Stock 10.5 kHz vs Restored 21.0 kHz, always fast ARM mixer) */
 
 void ringSettings_applyAudioMode(void)
@@ -581,15 +507,15 @@ void ringSettings_applyAudioMode(void)
     ring_installAudioMixer();
     if (ringSettings_restoredAudio())
     {
-#if defined(MKSC_RING_MUSIC_RESTORE) && MKSC_RING_AUDIO_FREQ == 13379
+#if MKSC_RING_AUDIO_FREQ == 13379
         m4aSoundMode(SOUND_MODE_DA_BIT_8 | SOUND_MODE_FREQ_13379 |
                      (12 << SOUND_MODE_MASVOL_SHIFT) |
                      (6 << SOUND_MODE_MAXCHN_SHIFT));
-#elif defined(MKSC_RING_MUSIC_RESTORE) && MKSC_RING_AUDIO_FREQ == 15768
+#elif MKSC_RING_AUDIO_FREQ == 15768
         m4aSoundMode(SOUND_MODE_DA_BIT_8 | SOUND_MODE_FREQ_15768 |
                      (12 << SOUND_MODE_MASVOL_SHIFT) |
                      (6 << SOUND_MODE_MAXCHN_SHIFT));
-#elif defined(MKSC_RING_MUSIC_RESTORE) && MKSC_RING_AUDIO_FREQ == 18157
+#elif MKSC_RING_AUDIO_FREQ == 18157
         m4aSoundMode(SOUND_MODE_DA_BIT_9 | SOUND_MODE_FREQ_18157 |
                      (12 << SOUND_MODE_MASVOL_SHIFT) |
                      (6 << SOUND_MODE_MAXCHN_SHIFT));
@@ -609,7 +535,6 @@ void ringSettings_applyAudioMode(void)
 
 const void* ringSettings_remapToneBank(const void* tone)
 {
-#ifdef MKSC_RING_N64_VOICES
     if (tone)
     {
         extern const u8 bank_013[];
@@ -619,8 +544,6 @@ const void* ringSettings_remapToneBank(const void* tone)
         if (tone == (const void*)bank_013 && vmode != RING_VOICE_ORIGINAL)
             return vmode == RING_VOICE_N64_JP ? (const void*)ring_n64VoiceBank0_JP : (const void*)ring_n64VoiceBank0_US;
     }
-#endif
-#ifdef MKSC_RING_MUSIC_RESTORE
     {
         u32 i;
         if (!tone || !ringSettings_restoredAudio())
@@ -631,7 +554,6 @@ const void* ringSettings_remapToneBank(const void* tone)
                 return gRestoredBankRemap[i].restored;
         }
     }
-#endif
     return tone;
 }
 
@@ -641,10 +563,8 @@ u32 ringSettings_getCourseOffset(u32 courseId)
 {
     if (courseId == 26 && ringSettings_jpSunset())
         return RING_JP_SUNSET_COURSE_OFFSET;
-#ifdef MKSC_RING_JP_BC2
     if (courseId == 45 && ringSettings_activeJpBc2())
         return RING_JP_BC2_COURSE_OFFSET;
-#endif
     return ((const u32*)courseData_bin)[courseId];
 }
 

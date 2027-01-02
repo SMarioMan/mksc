@@ -1,13 +1,9 @@
 #!/usr/bin/env python3
-"""Default-independent, explicit-flag master test suite for MKSC Definitive Edition.
+"""Default-independent master test suite for MKSC Definitive Edition.
 
-Builds dedicated explicit-flag ROMs for every test category so changing user-facing
-fresh-save defaults can never break a test or silently soften performance coverage:
-  - definitive.gba      (--profile definitive): options, mixed-settings, saves, audio, menus
-  - max-stress.gba      (--profile max-stress): ALL performance, 8P rendering, audio & fault tests
-  - original-vis.gba    (--balloon-colors original --player-markers off --minimap-markers original --link-scoring original)
-  - sunset-us.gba       (--sunset-art us)
-  - shared-boot.gba     (--music shared --boot-ring)
+Builds the unified 8 MiB Definitive Edition ROM once and configures per-test
+options explicitly via saveopts.py so changing fresh-save defaults can never
+break a test or silently soften performance coverage.
 """
 import argparse
 import hashlib
@@ -321,10 +317,15 @@ def main():
     step('singlepak-edges',
          ['python3', 'tools/ring/test_singlepak_edges.py', '--runner', runner, '--bios', bios,
           '--rom', def_rom, '--sym', def_sym])
-    if 'ring_n64VoiceSamples' in def_sym.read_text():
-        step('audio-pcm-audit',
-             ['python3', 'tools/ring/test_audio_pcm_audit.py', '--runner', runner, '--bios', bios,
-              '--rom', def_rom, '--sym', def_sym])
+    step('audio-pcm-audit',
+         ['python3', 'tools/ring/test_audio_pcm_audit.py', '--runner', runner, '--bios', bios,
+          '--rom', def_rom, '--sym', def_sym])
+    step('music-off',
+         ['python3', 'tools/ring/test_music_off.py', '--runner', runner, '--bios', bios,
+          '--rom', def_rom, '--sym', def_sym])
+    step('stereo-sfx-unit',
+         ['python3', 'tools/ring/test_stereo_sfx_unit.py', '--runner', runner, '--bios', bios,
+          '--rom', def_rom, '--elf', def_elf])
     step('release-matrix-stress',
          ['python3', 'tools/ring/test_release_matrix_stress.py', '--runner', runner, '--bios', bios,
           '--rom', def_rom, '--elf', def_elf])

@@ -15,16 +15,6 @@
 extern u8 gSinglePakCup;
 extern u8 gSinglePakRoster;
 
-#ifdef MKSC_RING_SINGLEPAK_BOOT
-/* Number of cartless GBAs booted into ringBootloader via auto-multiboot this session. */
-extern u8 gRingMbBootedCount;
-
-/* Probe conventional Multi-16 link for cartless GBAs in BIOS MultiBoot mode.
- * If any respond (0x720x), automatically send ringBootloader via SWI 0x25.
- * Returns number of GBAs booted in this wave (0 if none detected or failed). */
-u32 ringSinglePak_probeAndBoot(void);
-#endif
-
 /* Populate Single-Pak handoff table at 0x02037850..0x020378A0 for gSinglePakCup. */
 void ringSinglePak_populateHandoff(void);
 
@@ -42,9 +32,6 @@ u32 ringSinglePak_loadSky(u32 stockTrackIdx, void* dst);
 
 /* Returns the 4 course IDs in the given Single-Pak cup (0..4). */
 const u8* ringSinglePak_getCupCourses(u32 cup);
-
-/* Returns the 4 character IDs in the given Single-Pak roster preset (0..2). */
-const u8* ringSinglePak_getRosterChars(u32 roster);
 
 #endif /* MKSC_RING */
 

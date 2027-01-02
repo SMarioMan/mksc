@@ -1,6 +1,6 @@
-@ Optional high-resolution Mario Kart 64 US & JP character voice banks.
+@ High-resolution Mario Kart 64 US & JP character voice banks.
 @ Generated into build-ring/n64-voices.{bin,s} by tools/ring/generate_n64_voices.py.
 .section .rodata
-.ifdef MKSC_RING_N64_VOICES
+.ifdef MKSC_RING
 .include "build-ring/n64-voices.s"
 .endif

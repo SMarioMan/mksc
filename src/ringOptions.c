@@ -331,21 +331,15 @@ static const u16 sOptPalette[16] = {
 
 enum {
     /* Host-authoritative link options */
-#ifdef MKSC_RING_JP_BC2
     OPT_ROW_BC2 = 0,
     OPT_ROW_BATTLE_CPU,
-#else
-    OPT_ROW_BATTLE_CPU = 0,
-#endif
     OPT_ROW_LINK_SCORING,
     OPT_ROW_SHARED_AUDIO,
     OPT_ROW_AUTO_DRIVE,
     /* Audio options */
     OPT_ROW_AUDIO,
     OPT_ROW_STEREO,
-#ifdef MKSC_RING_N64_VOICES
     OPT_ROW_VOICES,
-#endif
     OPT_ROW_CON9_AUDIO,
     /* HUD & visual options */
     OPT_ROW_BALLOONS,
@@ -373,9 +367,7 @@ typedef struct
 
 static const OptRowMeta sOptMeta[OPT_ROW_COUNT] = {
     /* Host-authoritative link options */
-#ifdef MKSC_RING_JP_BC2
     { "BATTLE COURSE 2", TRUE,  "JP OR US TRACK LAYOUT" },
-#endif
     { "CPU FILL",        TRUE,  "ADD CPUS TO VS AND BATTLE" },
     { "LINK SCORING",    TRUE,  "MODERN POINTS OR 1 PER WIN" },
     { "SHARED AUDIO",    TRUE,  "ONLY P1 PLAYS MUSIC IN LINK" },
@@ -383,9 +375,7 @@ static const OptRowMeta sOptMeta[OPT_ROW_COUNT] = {
     /* Audio options */
     { "MUSIC",           FALSE, "ORIGINAL ENHANCED OR OFF" },
     { "STEREO",          FALSE, "MONO OR STEREO SOUND" },
-#ifdef MKSC_RING_N64_VOICES
     { "VOICES",          FALSE, "ORIGINAL N64 US OR N64 JP" },
-#endif
     { "SPECTATOR AUDIO", FALSE, "SOUND FOR VIEWER CONSOLES" },
     /* HUD & visual options */
     { "BATTLE BALLOONS", FALSE, "COLORED OR RED BALLOONS" },
@@ -414,12 +404,10 @@ static void optValueText(int row, char* out, u8* colorOut)
     u8 c = 6; /* default white */
     switch (row)
     {
-#ifdef MKSC_RING_JP_BC2
     case OPT_ROW_BC2:
         if (ringSettings_getFlag(RING_OPT_JP_BC2)) { optCopyStr(out, "JP"); c = 6; }
         else { optCopyStr(out, "US"); c = 9; }
         break;
-#endif
     case OPT_ROW_BATTLE_CPU:
         {
             u8 fill = ringSettings_getBattleCpuFill();
@@ -522,7 +510,6 @@ static void optValueText(int row, char* out, u8* colorOut)
             else { optCopyStr(out, "AUTO"); c = 10; }
         }
         break;
-#ifdef MKSC_RING_N64_VOICES
     case OPT_ROW_VOICES:
         {
             u8 vm = ringSettings_getVoiceMode();
@@ -531,7 +518,6 @@ static void optValueText(int row, char* out, u8* colorOut)
             else { optCopyStr(out, "ORIGINAL"); c = 9; }
         }
         break;
-#endif
     default:
         out[0] = 0;
         break;
@@ -565,11 +551,9 @@ static void optToggleRow(int row, int dir, int playingId, bool32 fastTempo)
 {
     switch (row)
     {
-#ifdef MKSC_RING_JP_BC2
     case OPT_ROW_BC2:
         ringSettings_setFlag(RING_OPT_JP_BC2, !ringSettings_getFlag(RING_OPT_JP_BC2));
         break;
-#endif
     case OPT_ROW_BATTLE_CPU:
         {
             int cur = (int)ringSettings_getBattleCpuFill() + dir;
@@ -595,14 +579,8 @@ static void optToggleRow(int row, int dir, int playingId, bool32 fastTempo)
     case OPT_ROW_AUDIO:
         {
             int cur = (int)ringSettings_getMusicMode() + dir;
-#ifdef MKSC_RING_MUSIC_RESTORE
             if (cur < (int)RING_MUSIC_ORIGINAL) cur = (int)RING_MUSIC_OFF;
             if (cur > (int)RING_MUSIC_OFF) cur = (int)RING_MUSIC_ORIGINAL;
-#else
-            cur = (ringSettings_getMusicMode() == RING_MUSIC_OFF)
-                ? (int)RING_MUSIC_ORIGINAL
-                : (int)RING_MUSIC_OFF;
-#endif
             ringSettings_setMusicMode((u8)cur);
             m4aMPlayAllStop();
             ringSettings_applyAudioMode();
@@ -674,7 +652,6 @@ static void optToggleRow(int row, int dir, int playingId, bool32 fastTempo)
             else ringRumble_testPulse();
         }
         break;
-#ifdef MKSC_RING_N64_VOICES
     case OPT_ROW_VOICES:
         {
             int cur = (int)ringSettings_getVoiceMode() + dir;
@@ -683,7 +660,6 @@ static void optToggleRow(int row, int dir, int playingId, bool32 fastTempo)
             ringSettings_setVoiceMode((u8)cur);
         }
         break;
-#endif
     }
 }
 
